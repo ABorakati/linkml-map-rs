@@ -1,0 +1,119 @@
+name: Verus formal verification
+
+# Machine-checked proofs of the Idealised LinkML-Map specification and core
+# Rust kernels under `verification/verus/*.rs`.
+#
+# Runs on PRs / pushes touching `verification/**`, this workflow, or the lexer
+# state machine, plus a weekly scheduled check and manual dispatch.
+# Fails if any proof fails or introduces `admit(` or `assume(false)`.
+
+on:
+  push:
+    branches: [ master ]
+    paths:
+      - 'verification/**'
+      - '.github/workflows/verus.yml'
+      - 'crates/linkml-map-core/src/expr/lexer.rs'
+  pull_request:
+    branches: [ master ]
+    paths:
+      - 'verification/**'
+      - '.github/workflows/verus.yml'
+      - 'crates/linkml-map-core/src/expr/lexer.rs'
+  schedule:
+    - cron: '17 4 * * 0'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  VERUS_VERSION: '0.2026.12.13.c2ee748'
+  VERUS_TAG: 'release/0.2026.12.13.c2ee748'
+  VERUS_TOOLCHAIN: '1.100.1-x86_64-unknown-linux-gnu'
+
+jobs:
+  verus:
+    name: Verus proofs
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Cache Verus release
+      id: verus-cache
+      uses: actions/cache@v4
+      with:
+        path: ~/.verus
+        key: verus-${{ env.VERUS_VERSION }}-x86-linux
+
+    - name: Download Verus ${{ env.VERUS_VERSION }}
+      if: steps.verus-cache.outputs.cache-hit != 'true'
+      run: |
+        mkdir -p "$HOME/.verus"
+        curl -fsSL \
+          "https://github.com/verus-lang/verus/releases/download/${VERUS_TAG}/verus-${VERUS_VERSION}-x86-linux.zip" \
+          -o "$RUNNER_TEMP/verus.zip"
+        unzip -q -o "$RUNNER_TEMP/verus.zip" -d "$HOME/.verus"
+        chmod +x "$HOME/.verus/verus-x86-linux/verus" \
+                 "$HOME/.verus/verus-x86-linux/rust_verify" \
+                 "$HOME/.verus/verus-x86-linux/z3"
+
+    - name: Install Verus Rust toolchain (${{ env.VERUS_TOOLCHAIN }})
+      run: |
+        rustup toolchain install "${VERUS_TOOLCHAIN}" --profile minimal
+
+    - name: Forbid admit() and assume(false)
+      run: |
+        python3 - <<'PY'
+        import glob, re, sys
+
+        files = sorted(glob.glob("verification/verus/*.rs"))
+        if not files:
+            print("ERROR: no verification/verus/*.rs files found", file=sys.stderr)
+            sys.exit(1)
+
+        # Strip // line comments and /* ... */ block comments before scanning so
+        # doc comments describing the policy do not trigger false positives.
+        comment_re = re.compile(r"//[^\n]*|/\*.*?\*/", re.DOTALL)
+        forbidden_re = re.compile(r"\badmit\s*\(|\bassume\s*\(\s*false\s*\)")
+
+        failed = False
+        for path in files:
+            with open(path, encoding="utf-8") as fh:
+                stripped = comment_re.sub("", fh.read())
+            for match in forbidden_re.finditer(stripped):
+                print(
+                    f"ERROR: forbidden `{match.group(0)}` found in {path}",
+                    file=sys.stderr,
+                )
+                failed = True
+
+        if failed:
+            sys.exit(1)
+        print(f"Checked {len(files)} proof file(s): zero admit() / assume(false).")
+        PY
+
+    - name: Run Verus on verification/verus/*.rs
+      run: |
+        set -euo pipefail
+        VERUS_BIN="$HOME/.verus/verus-x86-linux/verus"
+        "$VERUS_BIN" --version
+
+        shopt -s nullglob
+        files=(verification/verus/*.rs)
+        if [ "${#files[@]}" -eq 0 ]; then
+          echo "ERROR: no verification/verus/*.rs files found" >&2
+          exit 1
+        fi
+
+        failed=0
+        for f in "${files[@]}"; do
+          echo "=== Verifying $f ==="
+          if ! "$VERUS_BIN" "$f"; then
+            echo "FAILED: $f" >&2
+            failed=1
+          fi
+        done
+        exit "$failed"
