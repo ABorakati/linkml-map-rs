@@ -24,6 +24,10 @@
 use std::sync::Arc;
 
 use indexmap::IndexMap;
+use linkml_map_verified::merged_row::{
+    ColumnLookup, ColumnOrigin, JOINED_TABLE, PARENT_TABLE, lookup_unqualified,
+    merge_column_origin, merge_optional_column,
+};
 
 use super::{ObjectTransformer, join_source_key};
 use crate::{
@@ -63,21 +67,47 @@ impl<'a> MergedRow<'a> {
         let mut ambiguous: Vec<String> = Vec::new();
         let mut map = IndexMap::with_capacity(parent.len() + joined_row.len());
         for (k, v) in parent {
-            if k != join_key && joined_row.contains_key(k) {
-                ambiguous.push(k.clone());
-            } else {
-                map.insert(k.clone(), v.clone());
+            let origin = merge_optional_column(
+                ColumnOrigin::Unique(PARENT_TABLE),
+                JOINED_TABLE,
+                joined_row.contains_key(k),
+                k == join_key,
+            );
+            match lookup_unqualified(origin) {
+                ColumnLookup::Resolved(PARENT_TABLE) => {
+                    map.insert(k.clone(), v.clone());
+                }
+                ColumnLookup::Ambiguous => {
+                    ambiguous.push(k.clone());
+                }
+                ColumnLookup::Missing | ColumnLookup::Resolved(_) => {}
             }
         }
         for (k, v) in joined_row {
             // `if k not in merged`: a name the parent has (ambiguous or not) stays.
-            if !parent.contains_key(k) && !inherited.is_some_and(|names| names.contains(k)) {
+            let existing = if inherited.is_some_and(|names| names.contains(k)) {
+                ColumnOrigin::Ambiguous
+            } else if parent.contains_key(k) {
+                ColumnOrigin::Unique(PARENT_TABLE)
+            } else {
+                ColumnOrigin::Absent
+            };
+            let origin = merge_column_origin(existing, JOINED_TABLE, k == join_key);
+            if lookup_unqualified(origin) == ColumnLookup::Resolved(JOINED_TABLE) {
                 map.insert(k.clone(), v.clone());
             }
         }
         if let Some(names) = inherited {
             for name in names {
-                if !ambiguous.contains(name) {
+                let origin = merge_optional_column(
+                    ColumnOrigin::Ambiguous,
+                    JOINED_TABLE,
+                    joined_row.contains_key(name),
+                    name == join_key,
+                );
+                if lookup_unqualified(origin) == ColumnLookup::Ambiguous
+                    && !ambiguous.contains(name)
+                {
                     ambiguous.push(name.clone());
                 }
             }

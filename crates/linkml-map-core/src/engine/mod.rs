@@ -2186,6 +2186,31 @@ impl<'s> ObjectTransformer<'s> {
 
     // ── Collection reshape (dictionary_key / cast_collection_as) ─────────────
 
+    /// Classify a runtime `Value` into the verified `ValueShape` domain.
+    fn value_shape(v: &Value) -> linkml_map_verified::collection_cast::ValueShape {
+        use linkml_map_verified::collection_cast::{ValueShape, list_shape};
+        match v {
+            Value::Null => ValueShape::Null,
+            Value::List(items) => list_shape(items.len()),
+            Value::Map(_) | Value::Dict(_) => ValueShape::Map,
+            _ => ValueShape::Scalar,
+        }
+    }
+
+    /// Map an optional `CollectionType` to the verified `CastTarget` domain.
+    fn cast_target_of(
+        cast: Option<&CollectionType>,
+    ) -> linkml_map_verified::collection_cast::CastTarget {
+        use linkml_map_verified::collection_cast::CastTarget;
+        match cast {
+            None => CastTarget::None,
+            Some(CollectionType::SingleValued) => CastTarget::SingleValued,
+            Some(CollectionType::MultiValued) => CastTarget::MultiValued,
+            Some(CollectionType::MultiValuedList) => CastTarget::MultiValuedList,
+            Some(CollectionType::MultiValuedDict) => CastTarget::MultiValuedDict,
+        }
+    }
+
     /// Mirror of Python `ObjectTransformer._reshape_collection`.
     ///
     /// Two directions:
@@ -2210,6 +2235,12 @@ impl<'s> ObjectTransformer<'s> {
         sd: &SlotDerivation,
         source_slot: &SlotDef,
     ) -> Result<Value> {
+        use linkml_map_verified::collection_cast::{
+            ReshapePlan, needs_identifier_dict_key, plan_reshape,
+        };
+
+        let cast = Self::cast_target_of(sd.cast_collection_as.as_ref());
+
         // ── List → keyed dict ────────────────────────────────────────────────
         //
         // If `dictionary_key` is explicitly set, use it directly.
@@ -2217,12 +2248,7 @@ impl<'s> ObjectTransformer<'s> {
         // the identifier slot of the source range class.
         let dict_key: Option<String> = if let Some(dk) = &sd.dictionary_key {
             Some(dk.clone())
-        } else if sd
-            .cast_collection_as
-            .as_ref()
-            .map(|c| matches!(c, CollectionType::MultiValuedDict))
-            .unwrap_or(false)
-        {
+        } else if needs_identifier_dict_key(false, cast) {
             // Try to find the identifier slot from the source range class.
             if let Some(range_class) = source_slot.range_class() {
                 if let Some(src_schema) = self.source_schema {
@@ -2241,89 +2267,80 @@ impl<'s> ObjectTransformer<'s> {
             None
         };
 
-        if let Some(key_slot) = dict_key
-            && let Value::List(items) = v
-        {
-            // The key keeps its type (`{v1[dictionary_key]: v1 for v1 in v}`): an
-            // integer identifier is an integer key, which YAML output shows
-            // as such; a dict with only string keys is a record map.
-            let mut result = crate::value::PyDict::new();
-            for item in items {
-                if let Value::Map(mut m) = item {
-                    let key_val = m
-                        .shift_remove(&key_slot)
-                        .unwrap_or_else(|| Value::Str(String::new()));
-                    result
-                        .insert(key_val, Value::Map(m))
-                        .map_err(Error::Python)?;
-                }
-                // Non-map items in a list being keyed: skip (no key to extract).
-            }
-            return Ok(Value::Dict(Box::new(result)).into_record_form());
-        }
-
-        // ── Keyed dict → list ────────────────────────────────────────────────
-        if let Some(CollectionType::MultiValuedList) = &sd.cast_collection_as
-            && let Value::Dict(d) = &v
-        {
-            // A dict with non-string keys: the key keeps its type when re-injected.
-            let id_slot_name: Option<String> = source_slot
-                .range_class()
-                .and_then(|range_class| {
-                    self.source_schema
-                        .and_then(|ss| ss.identifier_slot(range_class).ok())
-                })
-                .flatten()
-                .map(|s| s.name);
-            let list: Vec<Value> = d
-                .iter()
-                .map(|(k, val)| match (&id_slot_name, val) {
-                    (Some(id_slot), Value::Map(inner)) => {
-                        let mut inner = inner.clone();
-                        inner.insert(id_slot.clone(), k.clone());
-                        Value::Map(inner)
-                    }
-                    _ => val.clone(),
-                })
-                .collect();
-            return Ok(Value::List(list));
-        }
-        if let Some(CollectionType::MultiValuedList) = &sd.cast_collection_as
-            && let Value::Map(m) = v
-        {
-            // Look up the identifier slot of the source range class so we
-            // can re-inject the key into each value object.
-            let id_slot_name: Option<String> = if let Some(range_class) = source_slot.range_class()
-            {
-                self.source_schema
-                    .and_then(|ss| ss.identifier_slot(range_class).ok())
-                    .flatten()
-                    .map(|s| s.name)
-            } else {
-                None
-            };
-
-            let list: Vec<Value> = m
-                .into_iter()
-                .map(|(k, val)| {
-                    if let Some(ref id_slot) = id_slot_name {
-                        // Re-inject key into the value map.
-                        if let Value::Map(mut inner) = val {
-                            inner.insert(id_slot.clone(), Value::Str(k));
-                            Value::Map(inner)
-                        } else {
-                            val
+        match plan_reshape(Self::value_shape(&v), cast, dict_key.is_some()) {
+            ReshapePlan::ListToDict => match (dict_key, v) {
+                (Some(key_slot), Value::List(items)) => {
+                    // The key keeps its type (`{v1[dictionary_key]: v1 for v1 in v}`): an
+                    // integer identifier is an integer key, which YAML output shows
+                    // as such; a dict with only string keys is a record map.
+                    let mut result = crate::value::PyDict::new();
+                    for item in items {
+                        if let Value::Map(mut m) = item {
+                            let key_val = m
+                                .shift_remove(&key_slot)
+                                .unwrap_or_else(|| Value::Str(String::new()));
+                            result
+                                .insert(key_val, Value::Map(m))
+                                .map_err(Error::Python)?;
                         }
-                    } else {
-                        // No identifier slot — return bare values.
-                        val
+                        // Non-map items in a list being keyed: skip (no key to extract).
                     }
-                })
-                .collect();
-            return Ok(Value::List(list));
-        }
+                    Ok(Value::Dict(Box::new(result)).into_record_form())
+                }
+                (_, v) => Ok(v),
+            },
+            ReshapePlan::DictToList => {
+                // ── Keyed dict → list ────────────────────────────────────────
+                let id_slot_name: Option<String> = source_slot
+                    .range_class()
+                    .and_then(|range_class| {
+                        self.source_schema
+                            .and_then(|ss| ss.identifier_slot(range_class).ok())
+                    })
+                    .flatten()
+                    .map(|s| s.name);
 
-        Ok(v)
+                match v {
+                    Value::Dict(d) => {
+                        // A dict with non-string keys: the key keeps its type when re-injected.
+                        let list: Vec<Value> = d
+                            .iter()
+                            .map(|(k, val)| match (&id_slot_name, val) {
+                                (Some(id_slot), Value::Map(inner)) => {
+                                    let mut inner = inner.clone();
+                                    inner.insert(id_slot.clone(), k.clone());
+                                    Value::Map(inner)
+                                }
+                                _ => val.clone(),
+                            })
+                            .collect();
+                        Ok(Value::List(list))
+                    }
+                    Value::Map(m) => {
+                        let list: Vec<Value> = m
+                            .into_iter()
+                            .map(|(k, val)| {
+                                if let Some(ref id_slot) = id_slot_name {
+                                    // Re-inject key into the value map.
+                                    if let Value::Map(mut inner) = val {
+                                        inner.insert(id_slot.clone(), Value::Str(k));
+                                        Value::Map(inner)
+                                    } else {
+                                        val
+                                    }
+                                } else {
+                                    // No identifier slot — return bare values.
+                                    val
+                                }
+                            })
+                            .collect();
+                        Ok(Value::List(list))
+                    }
+                    other => Ok(other),
+                }
+            }
+            _ => Ok(v),
+        }
     }
 
     // ── Nested object derivations ─────────────────────────────────────────────
@@ -2539,22 +2556,26 @@ impl<'s> ObjectTransformer<'s> {
         class_deriv: &ClassDerivation,
         ts: Option<&TargetSlot>,
     ) -> Result<Value> {
+        use linkml_map_verified::collection_cast::{CardinalityAction, plan_cardinality_coercion};
+
         // PARITY: object_transformer.py::_coerce_cardinality — a scalar bound
         // for a multivalued target is "single to multivalued" even when the
         // slot also carries a (non-reversed) `stringification`, in which case the
         // scalar is *split* on the delimiter (`_singlevalued_to_multivalued`).
-        if !matches!(v, Value::Null | Value::List(_))
-            && self.is_coerce_to_multivalued(slot_deriv, class_deriv, ts)
-        {
-            return self.single_to_multivalued(v, slot_deriv);
+        let shape = Self::value_shape(&v);
+        let coerce_to_multi = !matches!(v, Value::Null | Value::List(_))
+            && self.is_coerce_to_multivalued(slot_deriv, class_deriv, ts);
+        let coerce_to_single = matches!(v, Value::List(_))
+            && self.is_coerce_to_singlevalued(slot_deriv, class_deriv, ts);
+
+        match plan_cardinality_coercion(shape, coerce_to_multi, coerce_to_single) {
+            CardinalityAction::SingleToMultivalued => self.single_to_multivalued(v, slot_deriv),
+            CardinalityAction::MultivaluedToSingle => match v {
+                Value::List(items) => self.multivalued_to_single(items, slot_deriv),
+                other => Ok(other),
+            },
+            CardinalityAction::Keep => Ok(v),
         }
-        if let Value::List(items) = v {
-            if self.is_coerce_to_singlevalued(slot_deriv, class_deriv, ts) {
-                return self.multivalued_to_single(items, slot_deriv);
-            }
-            return Ok(Value::List(items));
-        }
-        Ok(v)
     }
 
     /// Mirror of `Transformer._is_coerce_to_multivalued`.
@@ -2564,23 +2585,24 @@ impl<'s> ObjectTransformer<'s> {
         cd: &ClassDerivation,
         ts: Option<&TargetSlot>,
     ) -> bool {
+        use linkml_map_verified::collection_cast::should_coerce_to_multivalued;
+
         // PARITY: transformer.py::_is_coerce_to_multivalued lists
         // `MultiValued, MultiValuedDict, MultiValuedDict` (the second a typo for
         // `MultiValuedList`), so `MultiValuedList` never forces a wrap.
-        if matches!(
-            sd.cast_collection_as,
-            Some(CollectionType::MultiValued | CollectionType::MultiValuedDict)
-        ) {
-            return true;
-        }
-        if sd
+        let cast = Self::cast_target_of(sd.cast_collection_as.as_ref());
+        let reversed_str = sd
             .stringification
             .as_ref()
-            .is_some_and(|s| s.reversed.unwrap_or(false))
-        {
+            .is_some_and(|s| s.reversed.unwrap_or(false));
+        if should_coerce_to_multivalued(cast, reversed_str, None) {
             return true;
         }
-        self.target_slot_multivalued(&cd.name, &sd.name, ts) == Some(true)
+        should_coerce_to_multivalued(
+            cast,
+            reversed_str,
+            self.target_slot_multivalued(&cd.name, &sd.name, ts),
+        )
     }
 
     /// Mirror of `Transformer._is_coerce_to_singlevalued`.
@@ -2590,17 +2612,21 @@ impl<'s> ObjectTransformer<'s> {
         cd: &ClassDerivation,
         ts: Option<&TargetSlot>,
     ) -> bool {
-        if matches!(sd.cast_collection_as, Some(CollectionType::SingleValued)) {
-            return true;
-        }
-        if sd
+        use linkml_map_verified::collection_cast::should_coerce_to_singlevalued;
+
+        let cast = Self::cast_target_of(sd.cast_collection_as.as_ref());
+        let forward_str = sd
             .stringification
             .as_ref()
-            .is_some_and(|s| !s.reversed.unwrap_or(false))
-        {
+            .is_some_and(|s| !s.reversed.unwrap_or(false));
+        if should_coerce_to_singlevalued(cast, forward_str, None) {
             return true;
         }
-        self.target_slot_multivalued(&cd.name, &sd.name, ts) == Some(false)
+        should_coerce_to_singlevalued(
+            cast,
+            forward_str,
+            self.target_slot_multivalued(&cd.name, &sd.name, ts),
+        )
     }
 
     /// Mirror of `ObjectTransformer._singlevalued_to_multivalued`.
@@ -2693,16 +2719,21 @@ impl<'s> ObjectTransformer<'s> {
                 crate::expr::eval::py_str(&Value::List(items))
             )));
         }
-        if items.len() > 1 {
-            return Err(Error::Cardinality {
+        use linkml_map_verified::collection_cast::{
+            SingleCastAction, list_shape, plan_single_valued_cast,
+        };
+
+        match plan_single_valued_cast(list_shape(items.len())) {
+            SingleCastAction::ErrorMultiToSingle => Err(Error::Cardinality {
                 slot: sd.name.clone(),
                 msg: format!(
                     "Cannot coerce multiple values {}",
                     crate::expr::eval::py_str(&Value::List(items))
                 ),
-            });
+            }),
+            SingleCastAction::UnwrapSingle => Ok(items.into_iter().next().unwrap_or(Value::Null)),
+            SingleCastAction::NullFromEmptyList | SingleCastAction::Keep => Ok(Value::Null),
         }
-        Ok(items.into_iter().next().unwrap_or(Value::Null))
     }
 
     // ── Enum transformation ───────────────────────────────────────────────────

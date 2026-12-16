@@ -11,7 +11,12 @@
 //! `Transformer._get_class_derivation` (per object) and, since upstream
 //! `cd395ff`, once per block by `transform_spec` (streaming tabular input).
 
+use std::collections::HashMap;
+
 use indexmap::IndexMap;
+use linkml_map_verified::inheritance::{
+    ClassParents, InheritanceError, ParentRef, resolve_ancestors,
+};
 
 use crate::datamodel::ClassDerivation;
 use crate::error::{Error, Result};
@@ -50,34 +55,82 @@ pub fn class_derivation_ancestors<'a>(
     cd: &ClassDerivation,
     all: &'a [ClassDerivation],
 ) -> Result<IndexMap<String, &'a ClassDerivation>> {
-    fn walk<'a>(
-        cd: &ClassDerivation,
-        all: &'a [ClassDerivation],
-        stack: &mut Vec<String>,
-        out: &mut IndexMap<String, &'a ClassDerivation>,
-    ) -> Result<()> {
-        if stack.contains(&cd.name) {
-            return Err(Error::CyclicInheritance(cd.name.clone()));
-        }
-        stack.push(cd.name.clone());
-        let parents = cd
-            .mixins
-            .iter()
-            .flatten()
-            .chain(cd.is_a.iter())
-            .cloned()
-            .collect::<Vec<_>>();
-        for parent in parents {
-            let parent_cd = find_class_derivation_by_name(all, &parent)?;
-            out.insert(parent, parent_cd);
-            walk(parent_cd, all, stack, out)?;
-        }
-        stack.pop();
-        Ok(())
+    // First-match index table matching `find_class_derivation_by_name`.
+    let mut name_to_idx: HashMap<&str, usize> = HashMap::with_capacity(all.len());
+    for (i, c) in all.iter().enumerate() {
+        name_to_idx.entry(c.name.as_str()).or_insert(i);
     }
 
-    let mut out = IndexMap::new();
-    walk(cd, all, &mut Vec::new(), &mut out)?;
+    fn resolve_ref<'b>(
+        name: &'b str,
+        name_to_idx: &HashMap<&str, usize>,
+        missing: &mut Vec<&'b str>,
+    ) -> ParentRef {
+        if let Some(&idx) = name_to_idx.get(name) {
+            ParentRef::Node(idx)
+        } else {
+            let id = missing.len();
+            missing.push(name);
+            ParentRef::Missing(id)
+        }
+    }
+
+    fn build_parents<'b>(
+        c: &'b ClassDerivation,
+        name_to_idx: &HashMap<&str, usize>,
+        missing: &mut Vec<&'b str>,
+    ) -> ClassParents {
+        ClassParents {
+            mixins: c
+                .mixins
+                .iter()
+                .flatten()
+                .map(|m| resolve_ref(m.as_str(), name_to_idx, missing))
+                .collect(),
+            is_a: c
+                .is_a
+                .as_deref()
+                .map(|p| resolve_ref(p, name_to_idx, missing)),
+        }
+    }
+
+    let mut missing_names: Vec<&str> = Vec::new();
+    let mut graph: Vec<ClassParents> = Vec::with_capacity(all.len() + 1);
+    for c in all {
+        graph.push(build_parents(c, &name_to_idx, &mut missing_names));
+    }
+
+    let root = if let Some(&idx) = name_to_idx.get(cd.name.as_str()) {
+        // Use `cd`'s own parent edges at `idx` (matching upstream walking `cd`
+        // first while detecting any cycle back to `cd.name`).
+        graph[idx] = build_parents(cd, &name_to_idx, &mut missing_names);
+        idx
+    } else {
+        let idx = graph.len();
+        graph.push(build_parents(cd, &name_to_idx, &mut missing_names));
+        idx
+    };
+
+    let order = resolve_ancestors(&graph, root).map_err(|err| match err {
+        InheritanceError::Cycle(c) => {
+            let name = if c < all.len() {
+                all[c].name.clone()
+            } else {
+                cd.name.clone()
+            };
+            Error::CyclicInheritance(name)
+        }
+        InheritanceError::MissingParent(id) => Error::NoClassDerivation {
+            source_type: missing_names[id].to_string(),
+            count: 0,
+        },
+    })?;
+
+    let mut out = IndexMap::with_capacity(order.len());
+    for idx in order {
+        let ancestor = &all[idx];
+        out.insert(ancestor.name.clone(), ancestor);
+    }
     Ok(out)
 }
 

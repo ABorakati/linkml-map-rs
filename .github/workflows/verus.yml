@@ -22,6 +22,10 @@ on:
       - 'crates/linkml-map-core/src/expr/parser.rs'
       - 'crates/linkml-map-core/src/engine/sources.rs'
       - 'crates/linkml-map-core/src/decimal.rs'
+      - 'crates/linkml-map-core/src/normalize/inheritance.rs'
+      - 'crates/linkml-map-core/src/inference/schema_mapper.rs'
+      - 'crates/linkml-map-core/src/engine/merged_row.rs'
+      - 'crates/linkml-map-core/src/engine/mod.rs'
   pull_request:
     branches: [ master ]
     paths:
@@ -32,6 +36,10 @@ on:
       - 'crates/linkml-map-core/src/expr/parser.rs'
       - 'crates/linkml-map-core/src/engine/sources.rs'
       - 'crates/linkml-map-core/src/decimal.rs'
+      - 'crates/linkml-map-core/src/normalize/inheritance.rs'
+      - 'crates/linkml-map-core/src/inference/schema_mapper.rs'
+      - 'crates/linkml-map-core/src/engine/merged_row.rs'
+      - 'crates/linkml-map-core/src/engine/mod.rs'
   schedule:
     - cron: '17 4 * * 0'
   workflow_dispatch:

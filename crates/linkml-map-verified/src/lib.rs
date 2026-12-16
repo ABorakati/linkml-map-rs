@@ -25,7 +25,11 @@ macro_rules! verus_only {
     };
 }
 
+pub mod collection_cast;
 pub mod decimal_exp;
+pub mod inheritance;
 pub mod lexer_brackets;
+pub mod merged_row;
 pub mod parser_depth;
+pub mod schema_rules;
 pub mod slot_precedence;
