@@ -137,6 +137,7 @@ pub fn lex(src: &str) -> ExprResult<Vec<Token>> {
         src,
         pos: 0,
         level: 0,
+        bracket_floor: 0,
         fstring_level: 0,
     };
     let mut tokens = Vec::with_capacity(src.len() / 3 + 2);
@@ -236,6 +237,9 @@ struct Lexer<'a> {
     pos: usize,
     /// Open brackets, counting the braces of f-string replacement fields.
     level: usize,
+    /// Minimum `level` that closing brackets in the current f-string field may
+    /// decrement down to, so unmatched `)`/`]`/`}` cannot underflow the field's `{`.
+    bracket_floor: usize,
     /// Replacement fields being lexed (nested f-strings).
     fstring_level: usize,
 }
@@ -394,7 +398,7 @@ impl Lexer<'_> {
                 }
             }
             ')' | ']' | '}' => {
-                self.level = self.level.saturating_sub(1);
+                self.level = self.level.saturating_sub(1).max(self.bracket_floor);
                 match c {
                     ')' => Token::RParen,
                     ']' => Token::RBracket,
@@ -802,12 +806,16 @@ impl Lexer<'_> {
         if self.fstring_level >= MAX_FSTRING_LEVEL {
             return Err(err("f-string: expressions nested too deeply"));
         }
+        let saved_level = self.level;
+        let saved_floor = self.bracket_floor;
+        self.open_bracket()?;
+        self.bracket_floor = self.level;
         self.fstring_level += 1;
         let field_start = self.pos;
-        self.open_bracket()?;
         let mut tokens = Vec::new();
         let result = self.fstring_field_parts(quote, triple, raw, field_start, &mut tokens);
-        self.level -= 1;
+        self.level = saved_level;
+        self.bracket_floor = saved_floor;
         self.fstring_level -= 1;
         let (conversion, spec, debug) = result?;
         Ok(FStrField {
@@ -1265,9 +1273,17 @@ mod tests {
             r#"f"{a!x}""#,
             r#"f"{a"#,
             r#"f"{a:"#,
+            // Fuzz reproducer: unmatched closing brackets inside an f-string field
+            // must not underflow `Lexer::level`.
+            "f'{ta(=mVo})\n",
+            "f'{a)))\n",
         ] {
             assert!(lex(bad).is_err(), "{bad:?} lexed");
         }
+        // Unmatched `)` inside an otherwise closed f-string field lexes without
+        // panicking (the parser rejects the unmatched `)`).
+        assert!(lex(r#"f"{a)}""#).is_ok());
+        assert!(lex(r#"f"{(f'{a)}')}""#).is_ok());
     }
 
     #[test]

@@ -1,0 +1,13 @@
+id: https://example.org/spec
+title: fuzz spec
+class_derivations:
+  Container:
+    populated_from: Container
+    slot_derivations:
+      persons:
+        populated_from: persons
+  Agent:
+    populated_from: Person
+    slot_derivations:
+      out_a:
+        expr: target = src.order_ref.count

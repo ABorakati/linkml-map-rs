@@ -19,6 +19,12 @@ pub fn config(default_cases: u32) -> ProptestConfig {
     if std::env::var_os("PROPTEST_CASES").is_none() {
         config.cases = default_cases;
     }
+    // Scale the global-reject cap with `cases`: proptest's default (1024) is fixed
+    // regardless of `PROPTEST_CASES`, so long runs (e.g. 20k cases) with a steady
+    // `prop_assume!` filter rate would otherwise abort on `Too many global rejects`.
+    config.max_global_rejects = config
+        .max_global_rejects
+        .max(config.cases.saturating_mul(2));
     // No `*.proptest-regressions` files: a stale seed for a known (ignored) bug would
     // fail the property for good. A failure prints its input and seed instead.
     config.failure_persistence = None;

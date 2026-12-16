@@ -1,0 +1,2 @@
+persons:
+- out_a: !!python/name:None.count ''

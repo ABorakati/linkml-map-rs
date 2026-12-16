@@ -1,0 +1,5 @@
+{
+  "exit_code": 1,
+  "class": "TypeError",
+  "message": "Object of type builtin_function_or_method is not JSON serializable"
+}

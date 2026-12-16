@@ -402,7 +402,7 @@ def build_block(draw, w_classes, enums, feats, src: str, has_target: bool, tgt_n
                 joinrefs.append(f"{{{alias}.{oc.name}}}")
     refpfs: list[str] = []
     if "refs" in feats:
-        refexprs, refpfs = _reference_expressions(w_classes, srcslots, names)
+        refexprs, refpfs = _reference_expressions(w_classes, srcslots, names, feats)
         joinrefs = joinrefs + refexprs
     tslots: list[TSlot] = []
     used: set[str] = set()
@@ -453,7 +453,7 @@ def build_block(draw, w_classes, enums, feats, src: str, has_target: bool, tgt_n
     return Block(tgt_name, src, tslots, joins=joins, mint_ids=mint, alias_files=alias_files)
 
 
-def _reference_expressions(classes, srcslots, names):
+def _reference_expressions(classes, srcslots, names, feats=()):
     """Expressions reading through the reference slots of ``srcslots``, and the ``populated_from`` paths through them.
 
     ``{ref.slot}`` (restricted evaluator), ``target = src.ref.slot`` (statement block), a chain through a second
@@ -461,21 +461,28 @@ def _reference_expressions(classes, srcslots, names):
     """
     exprs: list[str] = []
     pfs: list[str] = []
+    knownfree = "knownfree" in feats
+    # On an unresolved (str) or multivalued (list) reference, reading a slot whose name
+    # collides with a Python str/list method (e.g. `count`) leaks a bound
+    # `builtin_function_or_method` object upstream (cases 4e8eaa56153c / 8279939099b6).
+    safe_attr = lambda name: not (knownfree and (hasattr("", name) or hasattr([], name)))  # noqa: E731
     for r in [x for x in srcslots if x.range in names]:
         inner = _induced(classes, r.range)
         scal = [x for x in inner if x.range not in names][:3]
         for t in scal:
-            exprs += [f"{{{r.name}.{t.name}}}", f"target = src.{r.name}.{t.name}"]
+            if safe_attr(t.name):
+                exprs += [f"{{{r.name}.{t.name}}}", f"target = src.{r.name}.{t.name}"]
             if not r.multivalued:
                 pfs.append(f"{r.name}.{t.name}")
         if r.multivalued:
             exprs += [f"len({{{r.name}}})"]
-            if scal:
+            if scal and safe_attr(scal[0].name):
                 exprs += [f"target = [x.{scal[0].name} for x in src.{r.name}]"]
         else:
             for r2 in [x for x in inner if x.range in names and not x.multivalued]:
                 for t in [x for x in _induced(classes, r2.range) if x.range not in names][:2]:
-                    exprs += [f"{{{r.name}.{r2.name}.{t.name}}}", f"target = src.{r.name}.{r2.name}.{t.name}"]
+                    if safe_attr(t.name):
+                        exprs += [f"{{{r.name}.{r2.name}.{t.name}}}", f"target = src.{r.name}.{r2.name}.{t.name}"]
     return exprs, pfs
 
 
