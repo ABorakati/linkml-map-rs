@@ -15,6 +15,11 @@
 use std::cmp::Ordering;
 use std::fmt;
 
+use linkml_map_verified::decimal_exp::{
+    CONTEXT_EMAX, MAX_EMAX, MAX_FIXED_LEN, MIN_ETINY, adjusted_exp, checked_add_exp_range,
+    checked_shift_exp_range, normalize_drop_count, validate_parsed_exp,
+};
+
 /// An exact, finite decimal number.
 ///
 /// Equality and ordering are numeric, as in Python (`Decimal("52.30") ==
@@ -27,24 +32,6 @@ pub struct Decimal {
     coeff: String,
     exp: i64,
 }
-
-/// Python's `decimal.MAX_EMAX`: the largest adjusted exponent a `Decimal` can be
-/// constructed with.
-const MAX_EMAX: i128 = 999_999_999_999_999_999;
-/// Python's `decimal.MIN_ETINY`: the smallest exponent a `Decimal` can be
-/// constructed with.
-const MIN_ETINY: i128 = -1_999_999_999_999_999_997;
-
-/// The default context's `prec`, `Emax` and `Etiny` (`Emin - prec + 1`), which
-/// operations such as [`Decimal::normalize`] apply (construction does not).
-const CONTEXT_PRECISION: usize = 28;
-const CONTEXT_EMAX: i64 = 999_999;
-const CONTEXT_ETINY: i64 = -999_999 - 27;
-
-/// The longest fixed-point spelling [`Decimal::to_fixed_string`] will build.
-/// Python would try to allocate it (and raise `MemoryError` or exhaust memory
-/// for the largest exponents); this keeps a stray `1E+999999999` from doing so.
-const MAX_FIXED_LEN: i64 = 1 << 28;
 
 /// `decimal.Overflow`: the result of a context operation has an adjusted
 /// exponent above `Emax` (999999 in the default context).
@@ -120,7 +107,7 @@ impl Decimal {
         if int_digits.is_empty() && frac_digits.is_empty() {
             return Err(DecimalError::Invalid);
         }
-        let exp: i128 = match exponent {
+        let raw_exp: i128 = match exponent {
             None => 0,
             Some(e) => {
                 let (eneg, edigits) = match e.strip_prefix('-') {
@@ -144,15 +131,13 @@ impl Decimal {
                 };
                 if eneg { -magnitude } else { magnitude }
             }
-        } - frac_digits.len() as i128;
+        };
+        let frac_len = frac_digits.len();
         let mut digits = int_digits;
         digits.push_str(&frac_digits);
-        let coeff_len = digits.trim_start_matches('0').len().max(1) as i128;
+        let coeff_len = digits.trim_start_matches('0').len().max(1);
         // `Decimal(text)` is exact; only the absolute limits of the library apply.
-        if exp < MIN_ETINY || exp + coeff_len - 1 > MAX_EMAX {
-            return Err(DecimalError::Invalid);
-        }
-        let exp = i64::try_from(exp).map_err(|_| DecimalError::Invalid)?;
+        let exp = validate_parsed_exp(raw_exp, frac_len, coeff_len).ok_or(DecimalError::Invalid)?;
         Ok(Self::from_parts(negative, &digits, exp))
     }
 
@@ -218,15 +203,15 @@ impl Decimal {
     /// Python `str(d)` (to-scientific-string): plain notation for modest
     /// exponents, `d.dddE+X` otherwise (`1E-7`, `1E+3`, `0E+2`).
     pub fn to_sci_string(&self) -> String {
-        let n = self.coeff.len() as i64;
+        let n = self.coeff.len();
         let exp = self.exp;
-        let adjusted = exp + n - 1;
+        let adjusted = adjusted_exp(exp, n).unwrap_or(i64::MAX);
         let sign = if self.negative { "-" } else { "" };
         let body = if exp <= 0 && adjusted >= -6 {
             if exp == 0 {
                 self.coeff.clone()
             } else {
-                let point = n + exp; // digits before the point
+                let point = checked_shift_exp_range(exp, n, MIN_ETINY, i64::MAX).unwrap_or(0);
                 if point > 0 {
                     let (int, frac) = self.coeff.split_at(point as usize);
                     format!("{int}.{frac}")
@@ -243,7 +228,7 @@ impl Decimal {
             format!(
                 "{mantissa}E{}{}",
                 if adjusted < 0 { '-' } else { '+' },
-                adjusted.abs()
+                adjusted.unsigned_abs()
             )
         };
         format!("{sign}{body}")
@@ -265,24 +250,24 @@ impl Decimal {
     /// [`Decimal::to_fixed_string`], or `None` when the spelling would be longer
     /// than 2**28 characters.
     pub fn try_to_fixed_string(&self) -> Option<String> {
-        let n = self.coeff.len() as i64;
+        let n = self.coeff.len();
         let exp = self.exp;
         let sign = if self.negative { "-" } else { "" };
         let body = if exp >= 0 {
             if self.is_zero() {
                 // PARITY: format(Decimal('0E+2'), 'f') is '0' (libmpdec).
                 "0".to_owned()
-            } else if exp.saturating_add(n) > MAX_FIXED_LEN {
+            } else if checked_shift_exp_range(exp, n, 0, MAX_FIXED_LEN).is_none() {
                 return None;
             } else {
                 format!("{}{}", self.coeff, "0".repeat(exp as usize))
             }
         } else {
-            let point = n + exp;
+            let point = checked_shift_exp_range(exp, n, MIN_ETINY, i64::MAX)?;
             if point > 0 {
                 let (int, frac) = self.coeff.split_at(point as usize);
                 format!("{int}.{frac}")
-            } else if (-point).saturating_add(n) > MAX_FIXED_LEN {
+            } else if checked_shift_exp_range(-point, n, 0, MAX_FIXED_LEN).is_none() {
                 return None;
             } else {
                 format!("0.{}{}", "0".repeat((-point) as usize), self.coeff)
@@ -311,16 +296,14 @@ impl Decimal {
         }
         let mut coeff = self.coeff.clone().into_bytes();
         let mut exp = self.exp;
-        if exp + coeff.len() as i64 - 1 > CONTEXT_EMAX {
+        if adjusted_exp(exp, coeff.len()).is_none_or(|adj| adj > CONTEXT_EMAX) {
             return Err(DecimalOverflow);
         }
         // Digits to drop: down to the precision, and down to Etiny.
-        let to_precision = coeff.len().saturating_sub(CONTEXT_PRECISION) as i64;
-        let to_etiny = (CONTEXT_ETINY - exp).max(0);
-        let drop = to_precision.max(to_etiny);
+        let drop = normalize_drop_count(exp, coeff.len()).ok_or(DecimalOverflow)?;
         if drop > 0 {
-            (coeff, exp) = round_half_even(coeff, exp, drop);
-            if exp + coeff.len() as i64 - 1 > CONTEXT_EMAX {
+            (coeff, exp) = round_half_even(coeff, exp, drop)?;
+            if adjusted_exp(exp, coeff.len()).is_none_or(|adj| adj > CONTEXT_EMAX) {
                 return Err(DecimalOverflow);
             }
         }
@@ -338,10 +321,17 @@ impl Decimal {
             return Self::from_parts(self.negative, "0", 0);
         }
         let stripped = self.coeff.trim_end_matches('0');
+        let exp = checked_shift_exp_range(
+            self.exp,
+            self.coeff.len() - stripped.len(),
+            MIN_ETINY,
+            MAX_EMAX,
+        )
+        .unwrap_or(self.exp);
         Self {
             negative: self.negative,
             coeff: stripped.to_owned(),
-            exp: self.exp + (self.coeff.len() - stripped.len()) as i64,
+            exp,
         }
     }
 
@@ -365,12 +355,16 @@ impl Decimal {
 /// Drop the last `drop` digits of `coeff` (whose exponent is `exp`), rounding
 /// half to even; returns the new coefficient and exponent. Dropping every
 /// digit leaves `0` or, past the half, `1`.
-fn round_half_even(coeff: Vec<u8>, exp: i64, drop: i64) -> (Vec<u8>, i64) {
+fn round_half_even(
+    coeff: Vec<u8>,
+    exp: i64,
+    drop: i64,
+) -> Result<(Vec<u8>, i64), DecimalOverflow> {
     let len = coeff.len() as i64;
-    let new_exp = exp + drop;
+    let new_exp = checked_add_exp_range(exp, drop, MIN_ETINY, i64::MAX).ok_or(DecimalOverflow)?;
     if drop > len {
         // Less than half of one unit in the last place: rounds to zero.
-        return (b"0".to_vec(), new_exp);
+        return Ok((b"0".to_vec(), new_exp));
     }
     let keep = (len - drop) as usize;
     let (kept, dropped) = coeff.split_at(keep);
@@ -404,7 +398,7 @@ fn round_half_even(coeff: Vec<u8>, exp: i64, drop: i64) -> (Vec<u8>, i64) {
             }
         }
     }
-    (digits, new_exp)
+    Ok((digits, new_exp))
 }
 
 /// `s` itself when it is all ASCII digits (possibly none).
@@ -465,7 +459,7 @@ impl Ord for Decimal {
                 Ordering::Greater
             };
         }
-        let adj = |d: &Self| d.exp + d.coeff.len() as i64;
+        let adj = |d: &Self| adjusted_exp(d.exp, d.coeff.len()).unwrap_or(d.exp);
         let magnitude = adj(&a).cmp(&adj(&b)).then_with(|| {
             let width = a.coeff.len().max(b.coeff.len());
             let pad = |d: &Self| format!("{:0<width$}", d.coeff);

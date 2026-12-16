@@ -1,25 +1,37 @@
 name: Verus formal verification
 
-# Machine-checked proofs of the Idealised LinkML-Map specification and core
-# Rust kernels under `verification/verus/*.rs`.
+# Machine-checked proofs across two tiers:
+#   1. Directly-verified production crate (`crates/linkml-map-verified`),
+#      compiled into `linkml-map-core` by Cargo and verified on the exact same
+#      source files by `verus --crate-type=lib crates/linkml-map-verified/src/lib.rs`.
+#   2. Standalone Idealised LinkML-Map spec proofs (`verification/verus/*.rs`).
 #
-# Runs on PRs / pushes touching `verification/**`, this workflow, or the lexer
-# state machine, plus a weekly scheduled check and manual dispatch.
-# Fails if any proof fails or introduces `admit(` or `assume(false)`.
+# Runs on PRs / pushes touching `verification/**`, `crates/linkml-map-verified/**`,
+# this workflow, or the `linkml-map-core` call sites, plus a weekly scheduled
+# check and manual dispatch.
+# Fails if any proof fails or introduces `admit(`, `assume(false)`, or `external_body`.
 
 on:
   push:
     branches: [ master ]
     paths:
       - 'verification/**'
+      - 'crates/linkml-map-verified/**'
       - '.github/workflows/verus.yml'
       - 'crates/linkml-map-core/src/expr/lexer.rs'
+      - 'crates/linkml-map-core/src/expr/parser.rs'
+      - 'crates/linkml-map-core/src/engine/sources.rs'
+      - 'crates/linkml-map-core/src/decimal.rs'
   pull_request:
     branches: [ master ]
     paths:
       - 'verification/**'
+      - 'crates/linkml-map-verified/**'
       - '.github/workflows/verus.yml'
       - 'crates/linkml-map-core/src/expr/lexer.rs'
+      - 'crates/linkml-map-core/src/expr/parser.rs'
+      - 'crates/linkml-map-core/src/engine/sources.rs'
+      - 'crates/linkml-map-core/src/decimal.rs'
   schedule:
     - cron: '17 4 * * 0'
   workflow_dispatch:
@@ -64,20 +76,29 @@ jobs:
       run: |
         rustup toolchain install "${VERUS_TOOLCHAIN}" --profile minimal
 
-    - name: Forbid admit() and assume(false)
+    - name: Forbid admit(), assume(false), and external_body
       run: |
         python3 - <<'PY'
         import glob, re, sys
 
-        files = sorted(glob.glob("verification/verus/*.rs"))
-        if not files:
-            print("ERROR: no verification/verus/*.rs files found", file=sys.stderr)
-            sys.exit(1)
+        globs = [
+            "crates/linkml-map-verified/src/*.rs",
+            "verification/verus/*.rs",
+        ]
+        files = []
+        for pattern in globs:
+            matched = sorted(glob.glob(pattern))
+            if not matched:
+                print(f"ERROR: no {pattern} files found", file=sys.stderr)
+                sys.exit(1)
+            files.extend(matched)
 
         # Strip // line comments and /* ... */ block comments before scanning so
         # doc comments describing the policy do not trigger false positives.
         comment_re = re.compile(r"//[^\n]*|/\*.*?\*/", re.DOTALL)
-        forbidden_re = re.compile(r"\badmit\s*\(|\bassume\s*\(\s*false\s*\)")
+        forbidden_re = re.compile(
+            r"\badmit\s*\(|\bassume\s*\(\s*false\s*\)|\bexternal_body\b"
+        )
 
         failed = False
         for path in files:
@@ -92,8 +113,24 @@ jobs:
 
         if failed:
             sys.exit(1)
-        print(f"Checked {len(files)} proof file(s): zero admit() / assume(false).")
+        print(
+            f"Checked {len(files)} file(s): zero admit() / assume(false) / external_body."
+        )
         PY
+
+    - name: Build and test production crate (linkml-map-verified) with Cargo
+      env:
+        RUSTFLAGS: "-D warnings"
+      run: |
+        cargo test -p linkml-map-verified
+
+    - name: Run Verus on production crate (crates/linkml-map-verified)
+      run: |
+        set -euo pipefail
+        VERUS_BIN="$HOME/.verus/verus-x86-linux/verus"
+        "$VERUS_BIN" --version
+        echo "=== Verifying crates/linkml-map-verified/src/lib.rs ==="
+        "$VERUS_BIN" --crate-type=lib crates/linkml-map-verified/src/lib.rs
 
     - name: Run Verus on verification/verus/*.rs
       run: |

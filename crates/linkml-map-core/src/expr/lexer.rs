@@ -116,13 +116,8 @@ pub struct FStrField {
     pub debug: Option<String>,
 }
 
-/// How many brackets (`(`, `[`, `{`) may be open at once. CPython's tokenizer
-/// (`MAXLEVEL` in `tokenizer.c`) raises `SyntaxError: too many nested
-/// parentheses` for a 201st; stopping here also bounds the parser's recursion.
-pub const MAX_BRACKET_LEVEL: usize = 200;
-
-/// How deeply f-string fields may nest (CPython's `MAXFSTRINGLEVEL`).
-const MAX_FSTRING_LEVEL: usize = 150;
+pub use linkml_map_verified::lexer_brackets::MAX_BRACKET_LEVEL;
+use linkml_map_verified::lexer_brackets::{BracketTracker, FStringEnterError};
 
 /// Tokenize `src` into a token stream terminated by [`Token::Eof`].
 pub fn lex(src: &str) -> ExprResult<Vec<Token>> {
@@ -136,9 +131,7 @@ pub fn lex(src: &str) -> ExprResult<Vec<Token>> {
     let mut lexer = Lexer {
         src,
         pos: 0,
-        level: 0,
-        bracket_floor: 0,
-        fstring_level: 0,
+        brackets: BracketTracker::new(),
     };
     let mut tokens = Vec::with_capacity(src.len() / 3 + 2);
     lexer.tokens(&mut tokens, false)?;
@@ -235,13 +228,8 @@ fn string_prefix(b: &[u8]) -> Option<(Prefix, usize)> {
 struct Lexer<'a> {
     src: &'a str,
     pos: usize,
-    /// Open brackets, counting the braces of f-string replacement fields.
-    level: usize,
-    /// Minimum `level` that closing brackets in the current f-string field may
-    /// decrement down to, so unmatched `)`/`]`/`}` cannot underflow the field's `{`.
-    bracket_floor: usize,
-    /// Replacement fields being lexed (nested f-strings).
-    fstring_level: usize,
+    /// Open brackets, f-string field bracket floor, and nested f-string depth.
+    brackets: BracketTracker,
 }
 
 impl Lexer<'_> {
@@ -260,7 +248,7 @@ impl Lexer<'_> {
         loop {
             match self.byte(0) {
                 Some(b'\n' | b'\r') => {
-                    newline |= self.level == 0;
+                    newline |= self.brackets.is_top_level();
                     self.pos += 1;
                 }
                 Some(b' ' | b'\t' | b'\x0c') => self.pos += 1,
@@ -288,7 +276,7 @@ impl Lexer<'_> {
     /// replacement field) up to, not including, the `}`, `:`, `!` or `=` that
     /// ends the expression at the field's own bracket level.
     fn tokens(&mut self, out: &mut Vec<Token>, in_field: bool) -> ExprResult<()> {
-        let base = self.level;
+        let base = self.brackets.level();
         loop {
             if self.skip_blanks()? && !matches!(out.last(), None | Some(Token::Newline)) {
                 out.push(Token::Newline);
@@ -299,7 +287,7 @@ impl Lexer<'_> {
                 }
                 return Ok(());
             };
-            if in_field && self.level == base {
+            if in_field && self.brackets.level() == base {
                 let next = self.byte(1);
                 match c {
                     '}' | ':' => return Ok(()),
@@ -398,7 +386,7 @@ impl Lexer<'_> {
                 }
             }
             ')' | ']' | '}' => {
-                self.level = self.level.saturating_sub(1).max(self.bracket_floor);
+                self.brackets.close_bracket();
                 match c {
                     ')' => Token::RParen,
                     ']' => Token::RBracket,
@@ -416,11 +404,9 @@ impl Lexer<'_> {
     }
 
     fn open_bracket(&mut self) -> ExprResult<()> {
-        if self.level >= MAX_BRACKET_LEVEL {
-            return Err(err("too many nested parentheses"));
-        }
-        self.level += 1;
-        Ok(())
+        self.brackets
+            .open_bracket()
+            .map_err(|()| err("too many nested parentheses"))
     }
 
     // === numbers ==========================================================
@@ -803,20 +789,14 @@ impl Lexer<'_> {
 
     /// A replacement field; the opening `{` is consumed.
     fn fstring_field(&mut self, quote: u8, triple: bool, raw: bool) -> ExprResult<FStrField> {
-        if self.fstring_level >= MAX_FSTRING_LEVEL {
-            return Err(err("f-string: expressions nested too deeply"));
-        }
-        let saved_level = self.level;
-        let saved_floor = self.bracket_floor;
-        self.open_bracket()?;
-        self.bracket_floor = self.level;
-        self.fstring_level += 1;
+        let save = self.brackets.enter_fstring_field().map_err(|e| match e {
+            FStringEnterError::TooManyFStrings => err("f-string: expressions nested too deeply"),
+            FStringEnterError::TooManyBrackets => err("too many nested parentheses"),
+        })?;
         let field_start = self.pos;
         let mut tokens = Vec::new();
         let result = self.fstring_field_parts(quote, triple, raw, field_start, &mut tokens);
-        self.level = saved_level;
-        self.bracket_floor = saved_floor;
-        self.fstring_level -= 1;
+        self.brackets.exit_fstring_field(save);
         let (conversion, spec, debug) = result?;
         Ok(FStrField {
             tokens,

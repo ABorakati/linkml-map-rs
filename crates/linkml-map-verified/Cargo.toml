@@ -1,0 +1,11 @@
+[package]
+name = "linkml-map-verified"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Zero-dependency formally verified kernels for linkml-map-rs, compiled by Cargo and directly verified by Verus"
+
+[dependencies]
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(verus_keep_ghost)'] }

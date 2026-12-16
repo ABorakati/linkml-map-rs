@@ -14,6 +14,7 @@
 [[owners]]
 name = "transform-engine-engineer"
 paths = [
+  "crates/linkml-map-verified/**",
   "crates/linkml-map-core/**",
   "crates/linkml-map-schemaview/**",
   "crates/linkml-map-duckdb/**",

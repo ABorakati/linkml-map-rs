@@ -1,22 +1,50 @@
-# Idealised LinkML-Map Formal Verification Suite
+# LinkML-Map Formal Verification Suite
 
-This directory holds machine-checked [Verus](https://github.com/verus-lang/verus)
-formal specifications and proofs for the **Idealised LinkML-Map** semantics and
-critical pure kernels of `linkml-map-core`.
+`linkml-map-rs` uses [Verus](https://github.com/verus-lang/verus) in a **two-tier
+formal verification architecture** enforced by CI
+([`.github/workflows/verus.yml`](../.github/workflows/verus.yml)). Both tiers
+are required to pass with **0 errors** and **zero `admit()`, `assume(false)`,
+or `external_body` axioms**.
 
-Every proof file in `verification/verus/` is self-contained, verified by CI
-([`.github/workflows/verus.yml`](../.github/workflows/verus.yml)), and required
-to pass with **0 errors** and **zero `admit()` or `assume(false)` axioms**.
+## Two-Tier Architecture
 
-## Proof Modules (`verification/verus/`)
+### Tier 1 — Directly-Verified Production Crate (`crates/linkml-map-verified`)
+
+[`crates/linkml-map-verified`](../crates/linkml-map-verified) is a
+**zero-dependency** Rust crate that closes the model-to-code gap: the exact
+same `.rs` source files are:
+
+1. **Compiled directly into `linkml-map-core` by `cargo`** (with zero runtime
+   overhead and zero external dependencies), and
+2. **Formally verified directly by Verus** via
+   `verus --crate-type=lib crates/linkml-map-verified/src/lib.rs`.
+
+Dual compilation is achieved with `#[cfg_attr(verus_keep_ghost, verus_verify)]`
+and `#[cfg_attr(verus_keep_ghost, verus_spec(...))]` on production types and
+functions, plus the crate's `verus_only!` macro for ghost specifications and
+proof lemmas (which expands to nothing under Cargo and to `vstd::prelude::verus!`
+under Verus).
+
+| Module (`crates/linkml-map-verified/src/`) | Called From (`linkml-map-core`) | Proved Properties |
+| --- | --- | --- |
+| [`lexer_brackets.rs`](../crates/linkml-map-verified/src/lexer_brackets.rs) | [`src/expr/lexer.rs`](../crates/linkml-map-core/src/expr/lexer.rs) | F-string & bracket nesting tracker (`BracketTracker`, `BracketSave`): invariant `bracket_floor <= level <= MAX_BRACKET_LEVEL` and `fstring_level <= MAX_FSTRING_LEVEL`, panic-freedom (no overflow/underflow), and exact state restoration across f-string fields. |
+| [`parser_depth.rs`](../crates/linkml-map-verified/src/parser_depth.rs) | [`src/expr/parser.rs`](../crates/linkml-map-core/src/expr/parser.rs) | Expression parser recursion depth guard (`DepthTracker`): invariant `depth <= max_depth`, overflow-free `enter()`, underflow-free `exit()`, and exact `enter()`/`exit()` depth restoration. |
+| [`slot_precedence.rs`](../crates/linkml-map-verified/src/slot_precedence.rs) | [`src/engine/sources.rs`](../crates/linkml-map-core/src/engine/sources.rs) | Multi-source resolution (`SourceCell`, `resolve_single_source_index`) and slot strategy classification (`SlotStrategy`, `classify_slot_strategy`): `_AMBIGUOUS` sentinel non-leakage, single-present soundness, multi-source conflict detection, and total unambiguous slot precedence (`Expr > Value > Sources > PopulatedFrom > ImplicitCopy > Omit`). |
+| [`decimal_exp.rs`](../crates/linkml-map-verified/src/decimal_exp.rs) | [`src/decimal.rs`](../crates/linkml-map-core/src/decimal.rs) | Checked `i64` decimal exponent arithmetic: zero overflow/underflow across all `i64` inputs, bounded exponent range enforcement, and exact equivalence with mathematical `int` arithmetic. |
+
+### Tier 2 — Standalone Idealised LinkML-Map Spec Proofs (`verification/verus/*.rs`)
+
+Self-contained Verus files formalising the broader **Idealised LinkML-Map**
+semantics and end-to-end properties that span schema derivation, inheritance
+normalisation, and data transformation:
 
 | File | Scope & Proved Properties |
 | --- | --- |
-| [`lexer_brackets.rs`](verus/lexer_brackets.rs) | **F-string & bracket nesting state machine** (mirroring `crates/linkml-map-core/src/expr/lexer.rs`): panic-freedom (no integer overflow/underflow), bracket floor invariant (`bracket_floor <= level <= MAX_BRACKET_LEVEL`), exact state restoration on both `Ok` and `Err`, and guaranteed termination. |
 | [`schema_soundness.rs`](verus/schema_soundness.rs) | **Idealised LinkML schema & `derive_schema` ↔ `map_object` type soundness**: well-typed source instances transform into target instances conforming to the derived schema; proves `copy_directive` preservation, cardinality casts (single ↔ multivalued), and enum / `value_mappings` preservation. |
 | [`spec_inheritance.rs`](verus/spec_inheritance.rs) | **`is_a` + `mixins` specification normalisation**: cycle-safe termination over arbitrary class-derivation inheritance graphs, preservation of explicit slot derivations over inherited ones, absence of duplicate slot derivations, and idempotence of normalisation. |
 | [`slot_precedence.rs`](verus/slot_precedence.rs) | **Slot-derivation precedence, multi-source merging, join ambiguity & ID minting** (inspired by `crates/linkml-map-core/src/engine/sources.rs` and `lookup_index.rs`): totality and exact priority order (`expr > value > sources > populated_from > implicit copy`), `_AMBIGUOUS` sentinel non-leakage on joins/sources, multi-source conflict detection, and deterministic injective ID minting. |
 | [`expr_decimal_kernels.rs`](verus/expr_decimal_kernels.rs) | **Core pure kernels** (mirroring `expr/parser.rs`, `decimal.rs`, and `value.rs`): bounded-depth recursive-descent expression parser termination and depth restoration, checked `i64` decimal exponent arithmetic with canonical zero preservation, and Python-compatible `Value::py_eq` algebraic laws (symmetry, non-NaN reflexivity, NaN irreflexivity, `Bool`/`Int`/`Float` coherence). |
+| [`lexer_brackets.rs`](verus/lexer_brackets.rs) | **F-string & bracket nesting state machine** (standalone model of `crates/linkml-map-core/src/expr/lexer.rs`): panic-freedom (no integer overflow/underflow), bracket floor invariant (`bracket_floor <= level <= MAX_BRACKET_LEVEL`), exact state restoration on both `Ok` and `Err`, and guaranteed termination. |
 
 ## Running Verus Locally
 
@@ -38,21 +66,26 @@ unzip -q -o /tmp/verus.zip -d ~/.verus
 export PATH="$HOME/.verus/verus-x86-linux:$PATH"
 ```
 
-### Verify a Single Module
+### Verify Tier 1 (Production Crate)
 
 ```bash
-verus verification/verus/<file>.rs
+# Verify the entire production crate directly with Verus
+verus --crate-type=lib crates/linkml-map-verified/src/lib.rs
+
+# Or verify a single module
+verus --crate-type=lib --verify-module lexer_brackets crates/linkml-map-verified/src/lib.rs
+
+# Build and run unit tests under Cargo (with warnings denied)
+RUSTFLAGS="-D warnings" cargo test -p linkml-map-verified
 ```
 
-For example:
+### Verify Tier 2 (Standalone Spec Proofs)
 
 ```bash
-verus verification/verus/lexer_brackets.rs
-```
+# Verify a single proof file
+verus verification/verus/schema_soundness.rs
 
-### Verify the Entire Suite
-
-```bash
+# Verify all standalone proof files
 for f in verification/verus/*.rs; do
   echo "=== $f ==="
   verus "$f"

@@ -1084,6 +1084,7 @@ dependencies = [
  "deunicode",
  "foldhash 0.2.0",
  "indexmap",
+ "linkml-map-verified",
  "log",
  "num-bigint",
  "num-complex",
@@ -1176,6 +1177,10 @@ dependencies = [
  "serde_yaml",
  "thiserror 2.0.21",
 ]
+
+[[package]]
+name = "linkml-map-verified"
+version = "0.1.54"
 
 [[package]]
 name = "linkml_meta"

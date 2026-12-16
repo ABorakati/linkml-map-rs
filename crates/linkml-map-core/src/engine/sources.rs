@@ -14,6 +14,9 @@
 //! engine's stand-in for the induction.
 
 use indexmap::IndexMap;
+use linkml_map_verified::slot_precedence::{
+    SourceCell, SourceResolveError, resolve_single_source_index,
+};
 
 use super::{
     MergedRow, ObjectTransformer, merged_row::ambiguous_column_error, populated_from::Populated,
@@ -64,28 +67,44 @@ impl<'s> ObjectTransformer<'s> {
                 present.insert(name, Some(v));
             }
         }
-        let mut found = present.iter();
-        let Some((&name, &v)) = found.next() else {
-            return Ok((Value::Null, None));
-        };
-        if found.next().is_some() {
-            let vmap: Vec<String> = present
-                .iter()
-                .map(|(k, v)| {
-                    let repr = v.map_or_else(|| "<AMBIGUOUS>".to_owned(), py_repr);
-                    format!("{}: {repr}", py_repr_str(k))
-                })
-                .collect();
-            return Err(Error::Python(format!(
-                "ValueError: Multiple sources for {}: {{{}}}",
-                slot_deriv.name,
-                vmap.join(", ")
-            )));
-        }
-        let slot = self.require_source_slot(name, source_type)?;
-        match v {
-            Some(v) => Ok((v.clone(), slot)),
-            None => Err(ambiguous_column_error(name)),
+        let cells: Vec<SourceCell> = present
+            .values()
+            .map(|v| match v {
+                Some(_) => SourceCell::Present,
+                None => SourceCell::Ambiguous,
+            })
+            .collect();
+        match resolve_single_source_index(&cells) {
+            Ok(None) => Ok((Value::Null, None)),
+            Err(SourceResolveError::Multiple) => {
+                let vmap: Vec<String> = present
+                    .iter()
+                    .map(|(k, v)| {
+                        let repr = v.map_or_else(|| "<AMBIGUOUS>".to_owned(), py_repr);
+                        format!("{}: {repr}", py_repr_str(k))
+                    })
+                    .collect();
+                Err(Error::Python(format!(
+                    "ValueError: Multiple sources for {}: {{{}}}",
+                    slot_deriv.name,
+                    vmap.join(", ")
+                )))
+            }
+            Err(SourceResolveError::Ambiguous(idx)) => {
+                let (&name, _) = present
+                    .get_index(idx)
+                    .expect("verified resolve_single_source_index returns in-bounds idx");
+                let _slot = self.require_source_slot(name, source_type)?;
+                Err(ambiguous_column_error(name))
+            }
+            Ok(Some(idx)) => {
+                let (&name, &v) = present
+                    .get_index(idx)
+                    .expect("verified resolve_single_source_index returns in-bounds idx");
+                let slot = self.require_source_slot(name, source_type)?;
+                let v = v.expect("verified resolve_single_source_index never leaks Ambiguous");
+                Ok((v.clone(), slot))
+            }
         }
     }
 }

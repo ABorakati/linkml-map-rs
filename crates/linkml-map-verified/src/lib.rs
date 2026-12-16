@@ -1,0 +1,31 @@
+//! Zero-dependency formally verified kernels for `linkml-map-rs`.
+//!
+//! Every module in this crate is **both**:
+//! 1. Compiled directly into `linkml-map-core` by `cargo` with zero external dependencies, and
+//! 2. Formally verified directly on the exact same Rust source by Verus:
+//!    ```bash
+//!    verus --crate-type=lib crates/linkml-map-verified/src/lib.rs
+//!    ```
+//!
+//! Dual compilation uses `#[cfg_attr(verus_keep_ghost, verus_verify)]` and
+//! `#[cfg_attr(verus_keep_ghost, verus_spec(...))]` on production types and functions,
+//! plus the [`verus_only!`] macro for ghost specs and proof lemmas.
+
+#[cfg(not(verus_keep_ghost))]
+#[macro_export]
+macro_rules! verus_only {
+    ($($tt:tt)*) => {};
+}
+
+#[cfg(verus_keep_ghost)]
+#[macro_export]
+macro_rules! verus_only {
+    ($($tt:tt)*) => {
+        ::vstd::prelude::verus! { $($tt)* }
+    };
+}
+
+pub mod decimal_exp;
+pub mod lexer_brackets;
+pub mod parser_depth;
+pub mod slot_precedence;

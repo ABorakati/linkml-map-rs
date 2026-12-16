@@ -17,6 +17,8 @@
 //! display of exactly one name or attribute (`{x}`, `{Table.col}`, `{ x }`, `{x,}`)
 //! becomes [`Ast::Brace`]; every other set display is [`Ast::Set`].
 
+use linkml_map_verified::parser_depth::DepthTracker;
+
 use super::error::{ExprError, ExprResult};
 use super::lexer::{FStrField, FStrPart, Token, lex};
 
@@ -423,7 +425,8 @@ pub fn parse(src: &str) -> ExprResult<Ast> {
     let mut p = Parser {
         tokens,
         pos: 0,
-        lambda_depth: 0,
+        depth: DepthTracker::new(MAX_AST_DEPTH),
+        lambda_depth: DepthTracker::new(MAX_LAMBDA_NESTING),
     };
     let ast = p.parse_expr()?;
     // A trailing newline ends the expression, as in `ast.parse(.., mode="eval")`.
@@ -440,9 +443,11 @@ type CallArgs = (Vec<Ast>, Vec<(String, Ast)>);
 struct Parser {
     tokens: Vec<Token>,
     pos: usize,
+    /// Expression recursion depth, bounded by [`MAX_AST_DEPTH`].
+    depth: DepthTracker,
     /// Lambdas being parsed: `lambda: lambda: ...` recurses without a bracket,
     /// which is all the lexer's bracket limit bounds.
-    lambda_depth: usize,
+    lambda_depth: DepthTracker,
 }
 
 impl Parser {
@@ -501,6 +506,13 @@ impl Parser {
     // stack; the tree it builds is bounded by [`MAX_AST_DEPTH`] (checked here,
     // once per expression, so every nested expression is checked too).
     fn parse_expr(&mut self) -> ExprResult<Ast> {
+        self.depth.enter().map_err(|()| too_deep())?;
+        let res = self.parse_expr_inner();
+        self.depth.exit();
+        res
+    }
+
+    fn parse_expr_inner(&mut self) -> ExprResult<Ast> {
         let mut arms: Vec<(Ast, Ast)> = Vec::new();
         let mut result = loop {
             // `lambdef` is an `expression` too, and swallows the rest.
@@ -951,12 +963,9 @@ impl Parser {
 
     // lambdef := 'lambda' [parameters] ':' expression
     fn parse_lambda(&mut self) -> ExprResult<Ast> {
-        self.lambda_depth += 1;
-        if self.lambda_depth > MAX_LAMBDA_NESTING {
-            return Err(too_deep());
-        }
+        self.lambda_depth.enter().map_err(|()| too_deep())?;
         let lambda = self.parse_lambda_inner();
-        self.lambda_depth -= 1;
+        self.lambda_depth.exit();
         lambda
     }
 
@@ -1443,7 +1452,8 @@ fn fstring_parts(parts: Vec<FStrPart>) -> ExprResult<Vec<FPart>> {
                 let mut parser = Parser {
                     tokens,
                     pos: 0,
-                    lambda_depth: 0,
+                    depth: DepthTracker::new(MAX_AST_DEPTH),
+                    lambda_depth: DepthTracker::new(MAX_LAMBDA_NESTING),
                 };
                 // `star_expressions`: `f"{1, 2}"` is a tuple.
                 let first = parser.parse_star_named()?;
