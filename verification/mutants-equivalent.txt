@@ -1,0 +1,20 @@
+# Surviving mutants reviewed as equivalent: the change cannot alter any result,
+# so no spec could kill it. mutate.py reports these separately and does not
+# fail on them. Each entry is the `mutant:` line mutate.py prints for the
+# survivor, then a `reason:` line. Remove an entry when the code it names
+# changes; a new survivor must be reviewed before it is added here.
+
+mutant: decimal_exp::normalize_drop_count: let to_etiny: i128 = if to_etiny_diff >= 0 { to_etiny_diff } else { 0 };
+reason: at to_etiny_diff == 0 both arms yield 0.
+
+mutant: pyset_probe::next_capacity: while newsize <= cap && newsize < usize::MAX / 2 {
+reason: newsize is a power of two and usize::MAX / 2 is 2^63 - 1, so newsize never equals the bound.
+
+mutant: temporal_calendar::is_valid_date: if !(1..=13).contains(&month) {
+reason: days_in_month returns 0 for month 13, so `day >= 1 && day <= 0` still rejects it.
+
+mutant: decimal_exp::normalize_drop_count: let to_precision: i128 = if coeff_len >= CONTEXT_PRECISION {
+reason: at coeff_len == CONTEXT_PRECISION the subtraction yields 0, the same as the else arm.
+
+mutant: decimal_exp::normalize_drop_count: let drop: i128 = if to_precision > to_etiny {
+reason: this takes the maximum; when to_precision == to_etiny either arm gives the same value.

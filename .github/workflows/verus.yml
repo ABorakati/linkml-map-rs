@@ -143,3 +143,50 @@ jobs:
           fi
         done
         exit "$failed"
+
+  mutation:
+    name: Mutation testing of Verus specs
+    # Slow (several hundred Verus runs): weekly and manual only, never per PR.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Cache Verus release
+      id: verus-cache
+      uses: actions/cache@v4
+      with:
+        path: ~/.verus
+        key: verus-${{ env.VERUS_VERSION }}-x86-linux
+
+    - name: Download Verus ${{ env.VERUS_VERSION }}
+      if: steps.verus-cache.outputs.cache-hit != 'true'
+      run: |
+        mkdir -p "$HOME/.verus"
+        curl -fsSL \
+          "https://github.com/verus-lang/verus/releases/download/${VERUS_TAG}/verus-${VERUS_VERSION}-x86-linux.zip" \
+          -o "$RUNNER_TEMP/verus.zip"
+        unzip -q -o "$RUNNER_TEMP/verus.zip" -d "$HOME/.verus"
+        chmod +x "$HOME/.verus/verus-x86-linux/verus" \
+                 "$HOME/.verus/verus-x86-linux/rust_verify" \
+                 "$HOME/.verus/verus-x86-linux/z3"
+
+    - name: Install Verus Rust toolchain (${{ env.VERUS_TOOLCHAIN }})
+      run: |
+        rustup toolchain install "${VERUS_TOOLCHAIN}" --profile minimal
+
+    - name: Mutate the verified kernels (fails on a survivor in a production-claimed function)
+      run: |
+        set -o pipefail
+        python3 verification/mutate.py \
+          --verus "$HOME/.verus/verus-x86-linux/verus" \
+          --jobs 4 | tee mutation-results.txt
+
+    - name: Upload mutation report
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: mutation-results
+        path: mutation-results.txt

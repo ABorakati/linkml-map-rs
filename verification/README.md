@@ -53,7 +53,7 @@ suite (`tests/differential/`), not on the proof.
 | [`reorder_buffer.rs`](../crates/linkml-map-verified/src/reorder_buffer.rs) | [`pipeline/src/driver.rs`](../crates/linkml-map-pipeline/src/driver.rs) | `ReorderBuffer` holds the ordered collector's pending rows. `insert` never overwrites: it refuses a stale, duplicate, out-of-window or `usize::MAX` sequence number with its reason and leaves the buffer unchanged. `drain_ready` emits `next_seq, next_seq + 1, ...` in order, each with the row stored under it, and stops only at a missing row, so a row whose predecessors have all arrived is emitted by the next drain. Nothing is pending below `next_seq`, so no row is emitted twice. `is_empty` is exact. | That the driver forwards `drain_ready`'s output in order and keeps dispatched rows within the window (one window-semaphore permit per row, returned on drain); a breach is a fatal error, not silent. The window semaphore and `catch_unwind` worker-panic handling are unverified glue, covered by the pipeline proptests and driver unit tests. There is no proof over a whole run. |
 | [`temporal_calendar.rs`](../crates/linkml-map-verified/src/temporal_calendar.rs) | [`temporal.rs`](../crates/linkml-map-core/src/temporal.rs) | `is_leap_year` (4/100/400) and `is_valid_date` / `is_valid_time` / `is_valid_tz_offset_minutes`: exact ranges, no overflow. `cmp_ymd` is a total order (`Equal` iff equal, antisymmetric, transitive). `ordinal_days` is defined exactly on valid dates. | Parsing of the text into fields stays in core. |
 | [`unit_dimensions.rs`](../crates/linkml-map-verified/src/unit_dimensions.rs) | [`engine/units.rs`](../crates/linkml-map-core/src/engine/units.rs) | `make_ratio_dim`, `check_conversion_with_bridge` (with its private helper `dims_compatible`): a conversion is accepted only between equal dimensions or through an authorised molecular-weight / valence bridge; anything else is rejected. | Conversion factors, temperature offsets and the numeric result. There is no dimension arithmetic in the module. |
-| [`pyset_probe.rs`](../crates/linkml-map-verified/src/pyset_probe.rs) | [`pyset.rs`](../crates/linkml-map-core/src/pyset.rs) | `probe_index` / `next_probe` stay within `mask`; `next_perturb` decreases to 0; `needs_grow` returning false implies `fill < cap`; `next_capacity` is a larger power of two; no overflow. | The table invariant `fill < slots.len()` across `add` / `resize` / `merge` / `discard`, and that the probe sequence visits every slot, so probe-loop termination is **not** proved. |
+| [`pyset_probe.rs`](../crates/linkml-map-verified/src/pyset_probe.rs) | [`pyset.rs`](../crates/linkml-map-core/src/pyset.rs) | `probe_index` / `next_probe` stay within `mask`, and `next_probe` equals CPython's `(i * 5 + 1 + perturb) & mask` in 64-bit wrapping arithmetic (`spec_probe_mix`); `next_perturb` decreases to 0; `needs_grow` returning false implies `fill < cap`; `next_capacity` is the smallest power of two (at least `MIN_SIZE`) above `cap`, as CPython's resize loop computes it; no overflow. | The table invariant `fill < slots.len()` across `add` / `resize` / `merge` / `discard`, and that the probe sequence visits every slot, so probe-loop termination is **not** proved. |
 | [`enum_coerce.rs`](../crates/linkml-map-verified/src/enum_coerce.rs) | [`enum_index.rs`](../crates/linkml-map-core/src/enum_index.rs), [`engine/coerce.rs`](../crates/linkml-map-core/src/engine/coerce.rs) | `resolve_match_count`: 0 matches unresolved, 1 unique, 2+ ambiguous. `select_tier_resolution`: the first resolved tier (key, meaning, title, alias) wins. `plan_scalar_coerce` / `plan_map_object_coerce`: total and panic-free. | The coercion tables' specs mirror their bodies; parity with upstream is a unit test. |
 <!-- production-claims:end -->
 
@@ -161,6 +161,29 @@ for f in verification/verus/*.rs; do
   verus "$f"
 done
 ```
+
+### Mutation testing (do the specs notice a wrong body?)
+
+A proof is only as strong as its `ensures`. [`mutate.py`](mutate.py) makes
+small changes to the executable code of each verified function (swapped
+comparisons, `&&`/`||`, `+`/`-`, constants, enum variants, swapped `if` arms,
+deleted state updates) and re-runs Verus on each one. A mutant that still
+verifies has *survived*: the spec could not tell the wrong code from the right
+one. Ghost code (specs, lemmas, invariants, `proof!` blocks) is never mutated.
+
+```bash
+VERUS=~/.verus/verus-x86-linux/verus python3 verification/mutate.py --jobs 4
+python3 verification/mutate.py --module pyset_probe   # one module
+python3 verification/mutate.py --list                 # show mutants, run nothing
+```
+
+The run fails if a survivor lies in a function the production-claims table
+cites. Some survivors cannot change behaviour (for example `<=` to `<` against
+a bound that a power of two never equals); after review these are recorded with
+their reason in [`mutants-equivalent.txt`](mutants-equivalent.txt), reported
+separately and not counted as failures. CI runs it weekly and on manual
+dispatch (the `mutation` job), since a full run takes several hundred Verus
+invocations.
 
 ## Idealised Spec (Verus) vs Upstream Python Parity (`tests/differential/`)
 
