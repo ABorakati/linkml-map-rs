@@ -26,7 +26,7 @@ type FastSet<K> = HashSet<K, foldhash::fast::RandomState>;
 
 use linkml_map_core::schema::{
     ClassDef, EnumDef, PermissibleValue, RangeKind, SchemaError, SchemaProvider, SchemaResult,
-    SlotDef,
+    SlotDef, underscore,
 };
 use linkml_schemaview::Converter;
 use linkml_schemaview::identifier::Identifier;
@@ -992,13 +992,61 @@ impl SchemaProvider for SchemaViewProvider {
         class.slot_index.get(slot_name).map(|&i| &class.slots[i])
     }
 
+    // PARITY: `SchemaView.get_slot(slot_name, attributes=False)`, which `induced_slot` reads
+    // (linkml_runtime `schemaview.py` L1846): only the top-level `slots:` of the schema and its
+    // imports. The backend's `get_slot` also finds class attributes, so an attribute of an
+    // unrelated class passed for a slot definition (differential case c6cd74111a2c).
     fn has_slot_definition(&self, slot_name: &str) -> bool {
+        self.sv.with_schema_definitions(|schemas| {
+            schemas.values().any(|schema| {
+                schema
+                    .slot_definitions
+                    .as_ref()
+                    .is_some_and(|slots| slots.contains_key(slot_name))
+            })
+        })
+    }
+
+    // PARITY: `induced_slot(slot_name, class_name)` of a top-level slot the class does not
+    // use is the slot's own definition (linkml_runtime `schemaview.py` L1846-1880). The
+    // backend's `get_slot` prefers the top-level view (no owner) over attributes.
+    fn top_level_slot(&self, slot_name: &str) -> Option<SlotDef> {
+        if !self.has_slot_definition(slot_name) {
+            return None;
+        }
         self.sv
             .get_slot(
                 &Identifier::Name(slot_name.to_owned()),
                 &self.cache.converter,
             )
-            .is_ok_and(|slot| slot.is_some())
+            .ok()
+            .flatten()
+            .map(|view| self.slot_view_to_def(&view))
+    }
+
+    // PARITY: `SchemaView.slot_name_mappings()` (linkml_runtime `schemaview.py` L815-822):
+    // `{underscore(s.name): s for s in self.all_slots().values()}`, where `all_slots()` is
+    // the top-level slots, then each class's attributes not already named; a later entry wins
+    // a clash. The backend keeps schemas, slots and attributes in hash maps, so of two slots
+    // whose names differ only in whitespace, `,` or `-`, the one chosen is the last in the
+    // order the maps yield.
+    fn slot_name_mapping(&self, slot_name: &str) -> Option<String> {
+        self.sv.with_schema_definitions(|schemas| {
+            let top_level = schemas
+                .values()
+                .flat_map(|schema| schema.slot_definitions.iter().flat_map(|m| m.keys()));
+            let attributes = schemas
+                .values()
+                .flat_map(|schema| schema.classes.iter().flat_map(|m| m.values()))
+                .flat_map(|class| class.attributes.iter().flat_map(|m| m.keys()));
+            let mut seen = HashSet::new();
+            top_level
+                .chain(attributes)
+                .filter(|name| seen.insert(name.as_str()))
+                .filter(|name| underscore(name) == slot_name)
+                .last()
+                .cloned()
+        })
     }
 
     fn induced_slot(&self, slot_name: &str, class_name: &str) -> SchemaResult<SlotDef> {

@@ -65,7 +65,7 @@ use crate::{
         eval_parsed_gated, parse_expr, with_ambiguous_names, with_declared_slots,
     },
     normalize::inheritance::Inheritance,
-    schema::{RangeKind, SchemaProvider, SlotDef},
+    schema::{RangeKind, SchemaProvider, SlotDef, check_induced_slot, resolve_induced_slot},
     value::{ProxyRow, Value, with_proxy_row},
 };
 use coerce::{TargetSlot, coerce_datatype};
@@ -1289,16 +1289,20 @@ impl<'s> ObjectTransformer<'s> {
         let Some(schema) = self.source_schema else {
             return Ok(None);
         };
-        induced_slot_cow(Some(schema), slot_name, source_type)
-            .map(Some)
-            .ok_or_else(|| {
-                Error::Python(match schema.get_class(source_type) {
-                    Err(_) => format!("ValueError: Class: \"{source_type}\" not found"),
-                    Ok(_) => format!(
-                        "ValueError: No such slot {slot_name} as an attribute of {source_type} ancestors or as a slot definition in the schema"
-                    ),
-                })
-            })
+        if let Some(slot) = induced_slot_cow(Some(schema), slot_name, source_type) {
+            return Ok(Some(slot));
+        }
+        if schema.get_class(source_type).is_err() {
+            return Err(Error::Python(format!(
+                "ValueError: Class: \"{source_type}\" not found"
+            )));
+        }
+        // PARITY: `induced_slot` also resolves a top-level slot definition the class does not
+        // use, and a name `slot_name_mappings()` leads to (linkml_runtime `schemaview.py`
+        // L1840-1876); the value is still read under `slot_name`.
+        resolve_induced_slot(schema, slot_name, source_type)
+            .map(|slot| slot.map(Cow::Owned))
+            .map_err(Error::Python)
     }
 
     /// Upstream raises `ValueError` ("No such slot ...") from `sv.induced_slot` when a
@@ -1899,8 +1903,10 @@ impl<'s> ObjectTransformer<'s> {
             source_map
                 .keys()
                 .filter(|k| {
+                    // `induced_slot` also resolves top-level slot definitions and
+                    // `slot_name_mappings()` names (not other classes' attributes).
                     schema.induced_slot_ref(k, source_type).is_none()
-                        && schema.induced_slot(k, source_type).is_err()
+                        && check_induced_slot(schema, k, source_type).is_err()
                 })
                 .cloned()
                 .collect()
@@ -1925,9 +1931,9 @@ impl<'s> ObjectTransformer<'s> {
             if !is_join && (whole_row || names.contains(key)) {
                 return Err(Error::Python(match schema.get_class(source_type) {
                     Err(_) => format!("ValueError: Class: \"{source_type}\" not found"),
-                    Ok(_) => format!(
-                        "ValueError: No such slot {key} as an attribute of {source_type} ancestors or as a slot definition in the schema"
-                    ),
+                    Ok(_) => check_induced_slot(schema, key, source_type)
+                        .err()
+                        .unwrap_or_default(),
                 }));
             }
         }

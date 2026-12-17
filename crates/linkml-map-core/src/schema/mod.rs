@@ -304,7 +304,8 @@ pub trait SchemaProvider: Send + Sync {
         vec![type_name.to_owned()]
     }
 
-    /// Whether the schema defines a top-level slot named `slot_name`.
+    /// Whether the schema defines a top-level slot named `slot_name`: upstream's
+    /// `SchemaView.get_slot(slot_name, attributes=False)`. An attribute of a class is not one.
     ///
     /// Upstream's `SchemaView.induced_slot(slot, class)` resolves a slot the class does not
     /// use when the schema defines it at the top level (it raises only for a name that is
@@ -313,6 +314,25 @@ pub trait SchemaProvider: Send + Sync {
     fn has_slot_definition(&self, slot_name: &str) -> bool {
         let _ = slot_name;
         false
+    }
+
+    /// The top-level slot definition `slot_name` as `SchemaView.induced_slot` returns it for a
+    /// class that does not use it (its own definition with its `is_a` ancestors' inherited
+    /// metaslots), when [`SchemaProvider::has_slot_definition`] holds. The default is `None`:
+    /// the slot resolves but its shape is unknown.
+    fn top_level_slot(&self, slot_name: &str) -> Option<SlotDef> {
+        let _ = slot_name;
+        None
+    }
+
+    /// The name of the slot `SchemaView.slot_name_mappings().get(slot_name)` returns: the
+    /// slot or attribute (of any class) whose [`underscore`]d name is `slot_name`, a later
+    /// one in `all_slots()` order (top-level slots, then attributes) winning a clash.
+    /// `induced_slot` falls back to it for a name it cannot find. The default is `None`,
+    /// for providers that do not keep slot names apart.
+    fn slot_name_mapping(&self, slot_name: &str) -> Option<String> {
+        let _ = slot_name;
+        None
     }
 
     /// Return the tree-root class name, if exactly one exists.
@@ -373,6 +393,82 @@ pub trait SchemaProvider: Send + Sync {
     fn declared_prefixes(&self) -> Vec<(String, String)> {
         Vec::new()
     }
+}
+
+// ── induced_slot resolution ───────────────────────────────────────────────────
+
+/// `formatutils.underscore`: `ws_pattern.sub("_", txt.strip()).replace(",", "").replace("-", "_")`,
+/// with `ws_pattern = re.compile(r"\s+")`.
+// gate:internal — engine/provider helper, not part of the binding-consumed surface.
+pub fn underscore(txt: &str) -> String {
+    let mut out = String::new();
+    let mut in_ws = false;
+    for c in txt.trim().chars() {
+        if c.is_whitespace() {
+            if !in_ws {
+                out.push('_');
+            }
+            in_ws = true;
+        } else {
+            in_ws = false;
+            out.push(c);
+        }
+    }
+    out.replace(',', "").replace('-', "_")
+}
+
+/// Upstream's `SchemaView.induced_slot(slot_name, class_name)`, for a `class_name` the schema
+/// defines: `Ok(Some(slot))`, or `Ok(None)` for a slot it resolves whose shape the provider
+/// cannot tell (a top-level definition of a provider without
+/// [`SchemaProvider::top_level_slot`]). `Err` holds the `ValueError` text it raises otherwise.
+///
+/// PARITY: `linkml_runtime/utils/schemaview.py::induced_slot` (L1820-1876 of the pinned
+/// `linkml-runtime`): the slot is the top-level definition `get_slot(slot_name,
+/// attributes=False)`, overridden by an attribute of the class or a (reflexive) ancestor,
+/// `is_a` and mixins alike. An attribute of an unrelated class is neither. When both miss,
+/// `slot_name_mappings().get(slot_name)` (keyed by [`underscore`] over every slot and
+/// attribute) names a canonical slot, and a canonical name other than `slot_name` is looked
+/// up once more (recursively; the message then names the canonical slot). No second hop is
+/// possible: a canonical name differs from its key only by containing whitespace, `,` or
+/// `-`, which no key does.
+// gate:internal — engine helper, not part of the binding-consumed surface.
+pub fn resolve_induced_slot(
+    sp: &dyn SchemaProvider,
+    slot_name: &str,
+    class_name: &str,
+) -> Result<Option<SlotDef>, String> {
+    let lookup = |name: &str| match sp.induced_slot(name, class_name) {
+        Ok(slot) => Some(Some(slot)),
+        Err(_) => sp
+            .has_slot_definition(name)
+            .then(|| sp.top_level_slot(name)),
+    };
+    if let Some(found) = lookup(slot_name) {
+        return Ok(found);
+    }
+    let missing = match sp.slot_name_mapping(slot_name) {
+        Some(canonical) if canonical != slot_name => {
+            if let Some(found) = lookup(&canonical) {
+                return Ok(found);
+            }
+            canonical
+        }
+        _ => slot_name.to_owned(),
+    };
+    Err(format!(
+        "ValueError: No such slot {missing} as an attribute of {class_name} ancestors or as a \
+         slot definition in the schema"
+    ))
+}
+
+/// Whether [`resolve_induced_slot`] resolves: `Err` holds upstream's `ValueError` text.
+// gate:internal — engine helper, not part of the binding-consumed surface.
+pub fn check_induced_slot(
+    sp: &dyn SchemaProvider,
+    slot_name: &str,
+    class_name: &str,
+) -> Result<(), String> {
+    resolve_induced_slot(sp, slot_name, class_name).map(|_| ())
 }
 
 // ── InMemorySchema ────────────────────────────────────────────────────────────
@@ -929,6 +1025,87 @@ mod tests {
             schema.induced_slot("nonexistent", "Person").unwrap_err(),
             SchemaError::SlotNotFound { .. }
         ));
+    }
+
+    #[test]
+    fn underscore_matches_formatutils() {
+        // `ws_pattern.sub("_", txt.strip()).replace(",", "").replace("-", "_")`
+        assert_eq!(underscore("lives at"), "lives_at");
+        assert_eq!(underscore("  a \t b  "), "a_b");
+        assert_eq!(underscore("a-b,c"), "a_bc");
+        assert_eq!(underscore("plain"), "plain");
+    }
+
+    /// A provider over [`build_test_schema`] that keeps top-level slots and
+    /// `slot_name_mappings()` apart, as `SchemaViewProvider` does.
+    struct WithSlotDefinitions(InMemorySchema);
+
+    impl SchemaProvider for WithSlotDefinitions {
+        fn get_class(&self, class_name: &str) -> SchemaResult<ClassDef> {
+            self.0.get_class(class_name)
+        }
+        fn all_class_names(&self) -> Vec<String> {
+            self.0.all_class_names()
+        }
+        fn induced_slots(&self, class_name: &str) -> SchemaResult<Vec<SlotDef>> {
+            self.0.induced_slots(class_name)
+        }
+        fn identifier_slot(&self, class_name: &str) -> SchemaResult<Option<SlotDef>> {
+            self.0.identifier_slot(class_name)
+        }
+        fn induced_slot(&self, slot_name: &str, class_name: &str) -> SchemaResult<SlotDef> {
+            self.0.induced_slot(slot_name, class_name)
+        }
+        fn get_enum(&self, enum_name: &str) -> SchemaResult<EnumDef> {
+            self.0.get_enum(enum_name)
+        }
+        fn all_enum_names(&self) -> Vec<String> {
+            self.0.all_enum_names()
+        }
+        fn all_type_names(&self) -> Vec<String> {
+            self.0.all_type_names()
+        }
+        fn has_slot_definition(&self, slot_name: &str) -> bool {
+            ["top slot", "top_level"].contains(&slot_name)
+        }
+        fn slot_name_mapping(&self, slot_name: &str) -> Option<String> {
+            ["top slot", "other attr", "id"]
+                .into_iter()
+                .rfind(|name| underscore(name) == slot_name)
+                .map(str::to_owned)
+        }
+    }
+
+    #[test]
+    fn check_induced_slot_follows_induced_slot() {
+        let sp = WithSlotDefinitions(build_test_schema());
+        let no_such = |name: &str| {
+            Err(format!(
+                "ValueError: No such slot {name} as an attribute of Person ancestors or as a \
+                 slot definition in the schema"
+            ))
+        };
+        // An attribute of the class, a top-level definition, and a name
+        // `slot_name_mappings()` leads to a top-level definition all resolve.
+        assert_eq!(check_induced_slot(&sp, "id", "Person"), Ok(()));
+        assert_eq!(check_induced_slot(&sp, "top_level", "Person"), Ok(()));
+        assert_eq!(check_induced_slot(&sp, "top_slot", "Person"), Ok(()));
+        // A name leading to another class's attribute raises, naming the canonical slot.
+        assert_eq!(
+            check_induced_slot(&sp, "other_attr", "Person"),
+            no_such("other attr")
+        );
+        assert_eq!(
+            check_induced_slot(&sp, "nosuch", "Person"),
+            no_such("nosuch")
+        );
+        // Without top-level slots or name mappings only the class's own slots resolve.
+        let plain = build_test_schema();
+        assert_eq!(check_induced_slot(&plain, "id", "Person"), Ok(()));
+        assert_eq!(
+            check_induced_slot(&plain, "top_level", "Person"),
+            no_such("top_level")
+        );
     }
 
     #[test]

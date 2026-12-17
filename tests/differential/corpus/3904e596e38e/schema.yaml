@@ -1,0 +1,37 @@
+id: https://example.org/src
+name: src
+prefixes:
+  linkml: https://w3id.org/linkml/
+  ex: https://example.org/
+default_prefix: ex
+imports:
+- linkml:types
+slots:
+  lives at:
+    range: string
+  top:
+    range: integer
+classes:
+  Person:
+    attributes:
+      id:
+        range: string
+        identifier: true
+      name:
+        range: string
+  Order:
+    attributes:
+      id:
+        range: string
+        identifier: true
+      name2:
+        range: string
+      order note:
+        range: string
+  Reading:
+    attributes:
+      id:
+        range: string
+        identifier: true
+      score:
+        range: string

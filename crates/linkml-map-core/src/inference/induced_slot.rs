@@ -15,6 +15,8 @@
 
 use indexmap::IndexMap;
 
+use crate::schema::underscore;
+
 use super::{
     metamodel::{MetamodelResult, Node, Object, Shared, err},
     schema_view::SchemaView,
@@ -54,24 +56,6 @@ const INHERITED_SLOTS: &[&str] = &[
     "maximum_cardinality",
     "array",
 ];
-
-/// `formatutils.underscore`: `ws_pattern.sub("_", txt.strip()).replace(",", "").replace("-", "_")`.
-fn underscore(txt: &str) -> String {
-    let mut out = String::new();
-    let mut in_ws = false;
-    for c in txt.trim().chars() {
-        if c.is_whitespace() {
-            if !in_ws {
-                out.push('_');
-            }
-            in_ws = true;
-        } else {
-            in_ws = false;
-            out.push(c);
-        }
-    }
-    out.replace(',', "").replace('-', "_")
-}
 
 /// `schemaview._closure(f, x, reflexive=True, depth_first=True)`.
 fn closure(

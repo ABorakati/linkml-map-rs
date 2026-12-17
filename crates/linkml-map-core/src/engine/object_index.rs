@@ -64,7 +64,7 @@ use std::sync::Arc;
 use indexmap::IndexMap;
 
 use crate::{
-    schema::{RangeKind, SchemaProvider},
+    schema::{RangeKind, SchemaProvider, check_induced_slot},
     value::{
         DynNode, KeyPart, ObjKey, ProxyRow, ProxyWorld, SlotShape, Value, camelcase, derive_node,
     },
@@ -494,18 +494,17 @@ pub fn dynamic_object_error(sp: &dyn SchemaProvider, obj: &Value, class: &str) -
     let Value::Map(m) = obj else { return None };
     for (k, v) in m {
         let Ok(slot) = sp.induced_slot(k, class) else {
-            if sp.get_class(class).is_ok() && sp.has_slot_definition(k) {
-                // A top-level slot the class does not use still resolves; its value is not
-                // followed (a range class cannot be told).
-                continue;
+            if sp.get_class(class).is_err() {
+                return Some(format!("ValueError: Class: \"{class}\" not found"));
             }
-            return Some(if sp.get_class(class).is_ok() {
-                format!(
-                    "ValueError: No such slot {k} as an attribute of {class} ancestors or as a slot definition in the schema"
-                )
-            } else {
-                format!("ValueError: Class: \"{class}\" not found")
-            });
+            // PARITY: `dynamic_object.py` L38, `sv.induced_slot(k, target)`: a top-level slot
+            // the class does not use (or a name `slot_name_mappings()` leads to) still
+            // resolves; its value is not followed (a range class cannot be told). An attribute
+            // of an unrelated class does not.
+            match check_induced_slot(sp, k, class) {
+                Ok(()) => continue,
+                Err(message) => return Some(message),
+            }
         };
         let RangeKind::Class(range) = &slot.range else {
             continue;

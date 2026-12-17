@@ -50,7 +50,7 @@ use crate::datamodel::{
 };
 use crate::error::{Error, Result};
 use crate::expr::{ExprError, FUNCTION_NAMES, INJECTED_EVAL_NAMES};
-use crate::schema::SchemaProvider;
+use crate::schema::{SchemaProvider, check_induced_slot};
 
 use expression_locations::{
     ExpressionBearing, extract_braced_reference_roots, extract_table_references,
@@ -374,12 +374,16 @@ fn inherited_join_declared(
 /// whose (possibly induced) `populated_from` names no slot of its block's source class.
 ///
 /// PARITY: `inference.py::induce_missing_values`, run by `Transformer.derived_specification`
-/// before any object or row is transformed (and before join synthesis). For every top-level
-/// block, parents (`is_a` / `mixins` templates) and blocks that read no row included, a slot
+/// (`transformer.py` L316-338) before join synthesis. `derived_specification` is lazy: the CLI
+/// reads it first when `transform_spec` starts streaming (table or directory input,
+/// `engine.py` L138) or when `map_object` looks a derivation up for single-object input, so a
+/// caller raises this check's error at that point, not before. For every top-level block,
+/// parents (`is_a` / `mixins` templates) and blocks that read no row included, a slot
 /// derivation with no `range` and a `populated_from` (its own, or its name when it has no
 /// `populated_from`, `expr` or `value`) has its range looked up with
 /// `induced_slot(populated_from, block source)`, which raises `ValueError` for a name that is
-/// neither a slot of the source class nor a slot definition of the schema. A dotted
+/// neither a slot of the source class (or its ancestors) nor a top-level slot definition of the
+/// schema, after the `slot_name_mappings()` fallback (see [`check_induced_slot`]). A dotted
 /// `populated_from` is resolved without raising, and nested `class_derivations` are skipped.
 /// The range itself is not ported: the engine reads target ranges from the target schema.
 ///
@@ -416,14 +420,9 @@ pub fn check_induced_ranges(
             {
                 continue;
             }
-            if sv.induced_slot(populated_from, source).is_err()
-                && !sv.has_slot_definition(populated_from)
-            {
-                return Err(Error::Python(format!(
-                    "ValueError: No such slot {populated_from} as an attribute of {source} \
-                     ancestors or as a slot definition in the schema"
-                )));
-            }
+            // PARITY: inference.py L66, `source_schemaview.induced_slot(populated_from_slot,
+            // cd.populated_from)`: an attribute of another class does not resolve.
+            check_induced_slot(sv, populated_from, source).map_err(Error::Python)?;
         }
     }
     Ok(())
