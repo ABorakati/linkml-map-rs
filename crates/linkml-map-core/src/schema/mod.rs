@@ -335,6 +335,22 @@ pub trait SchemaProvider: Send + Sync {
         None
     }
 
+    /// The `multivalued` of upstream's class-less `SchemaView.induced_slot(slot_name, None)`,
+    /// before its `slot_name_mappings()` fallback: `Some(None)` when `get_slot(slot_name)` finds
+    /// no slot, `Some(Some(multivalued))` when it does. The default is `None`, for providers that
+    /// cannot tell a top-level slot from an attribute (callers then resolve by class).
+    ///
+    /// `get_slot(slot_name)` (attributes included, linkml_runtime `schemaview.py` L875-899) is the
+    /// top-level definition, else the attribute of that name if one class declares it, else a
+    /// stub `SlotDefinition(slot_name)` if several do. With no class, `induced_slot` then copies
+    /// every truthy inheritable metaslot of the top-level definitions among the slot's `is_a` /
+    /// `mixins` ancestors (reflexive) onto it (L1887-1898), so the slot is multivalued when it or
+    /// any of those is.
+    fn classless_slot_multivalued(&self, slot_name: &str) -> Option<Option<bool>> {
+        let _ = slot_name;
+        None
+    }
+
     /// Return the tree-root class name, if exactly one exists.
     ///
     /// Mirrors the pattern `[c.name for c in sv.all_classes().values() if c.tree_root]`.
@@ -459,6 +475,38 @@ pub fn resolve_induced_slot(
         "ValueError: No such slot {missing} as an attribute of {class_name} ancestors or as a \
          slot definition in the schema"
     ))
+}
+
+/// The `multivalued` of upstream's class-less `SchemaView.induced_slot(slot_name, None)`: `Err`
+/// holds the `ValueError` text it raises. `None` when the provider cannot tell (see
+/// [`SchemaProvider::classless_slot_multivalued`]).
+///
+/// PARITY: `linkml_runtime/utils/schemaview.py::induced_slot` (L1820-1876 of the pinned
+/// `linkml-runtime`) with `class_name=None`: `get_slot(slot_name)` with attributes, so an
+/// attribute of any class resolves, and a name several classes declare as an attribute is a
+/// stub that is not multivalued. A name it cannot find is looked up once more as the canonical
+/// slot `slot_name_mappings()` names, as [`resolve_induced_slot`] does.
+// gate:internal — engine helper, not part of the binding-consumed surface.
+pub fn resolve_classless_slot_multivalued(
+    sp: &dyn SchemaProvider,
+    slot_name: &str,
+) -> Option<Result<bool, String>> {
+    if let Some(multivalued) = sp.classless_slot_multivalued(slot_name)? {
+        return Some(Ok(multivalued));
+    }
+    let missing = match sp.slot_name_mapping(slot_name) {
+        Some(canonical) if canonical != slot_name => {
+            if let Some(Some(multivalued)) = sp.classless_slot_multivalued(&canonical) {
+                return Some(Ok(multivalued));
+            }
+            canonical
+        }
+        _ => slot_name.to_owned(),
+    };
+    Some(Err(format!(
+        "ValueError: No such slot {missing} as an attribute of None ancestors or as a slot \
+         definition in the schema"
+    )))
 }
 
 /// Whether [`resolve_induced_slot`] resolves: `Err` holds upstream's `ValueError` text.
@@ -722,9 +770,10 @@ impl SchemaProvider for InMemorySchema {
     }
 }
 
-/// The types defined by `linkml:types`. Providers that do not load that import
-/// (the schemaview backend) do not list them in [`SchemaProvider::all_type_names`].
-pub(crate) const LINKML_BUILTIN_TYPES: [&str; 19] = [
+/// The types defined by `linkml:types`, in its declaration order. Every builtin `linkml:` schema
+/// imports it, so `SchemaView.all_types()` lists them for a schema that imports any of those.
+// gate:internal — provider helper, not part of the binding-consumed surface.
+pub const LINKML_BUILTIN_TYPES: [&str; 19] = [
     "string",
     "integer",
     "boolean",

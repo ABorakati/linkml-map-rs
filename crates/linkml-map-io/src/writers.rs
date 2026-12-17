@@ -830,6 +830,12 @@ where
     S: Stream<Item = Result<Value>> + Unpin,
 {
     if format.is_columnar() {
+        // PARITY: cli.py::_map_data_single maps the object before `_dump_columnar` refuses
+        // stdout, so a failed mapping is the error, and an object it did not map (a failed
+        // one under `--continue-on-error`) is never dumped.
+        if options.single_object && collect_single_object(stream).await?.is_none() {
+            return Ok(());
+        }
         bail!(columnar_needs_file(format));
     }
     if options.single_object {

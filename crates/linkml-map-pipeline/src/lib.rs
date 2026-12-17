@@ -229,10 +229,28 @@ pub struct CompiledPlan {
     /// Emit records whose identifier is neither derived nor minted instead of
     /// failing (`--continue-on-error`; see [`CompiledPlan::missing_identifiers`]).
     emit_without_identifiers: bool,
-    /// The `induce_missing_values` error of a single-object plan, raised only when
-    /// the object is mapped through a derivation (see [`Self::deferred_spec_error`]).
-    deferred_induced_range_error: Option<String>,
+    /// Why upstream's `derived_specification` fails for this spec (`induce_missing_values` or
+    /// join synthesis), when the plan was loaded to raise it where upstream first reads the
+    /// derived spec (see [`CompiledPlan::check_derived_specification`]).
+    derived_spec_error: Option<String>,
 }
+
+/// Upstream's `Transformer.derived_specification` failed: `induce_missing_values` or join
+/// synthesis rejected the spec.
+///
+/// PARITY: it is raised outside the per-row error handling (`_slot_error_context` wraps only slot
+/// derivations), and it is a `ValueError` (or `SyntaxError`), not the `TransformationError` that
+/// `--continue-on-error` catches (cli.py L401-407, engine.py `_map_rows`), so it ends the run.
+#[derive(Debug)]
+pub struct DerivedSpecFailure(String);
+
+impl std::fmt::Display for DerivedSpecFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for DerivedSpecFailure {}
 
 /// Whether any slot derivation of `cd` (nested class derivations included) has a
 /// dotted `expr:` or `populated_from:`.
@@ -340,14 +358,14 @@ impl CompiledPlan {
         )
     }
 
-    /// [`Self::load`]; with `single_object`, an `induce_missing_values` error is
-    /// kept for [`Self::deferred_spec_error`] instead of failing the load.
+    /// [`Self::load`]; with `lazy`, a failure of the derived specification is kept for
+    /// [`Self::check_derived_specification`] instead of failing the load.
     fn load_with(
         spec_path: &Path,
         schema_path: &Path,
         target_schema_path: Option<&Path>,
         source_class_hint: Option<&str>,
-        single_object: bool,
+        lazy: bool,
     ) -> Result<Self> {
         // Load + normalise the transformation spec first so we can extract
         // source_schema_patches before loading the source schema.
@@ -362,36 +380,38 @@ impl CompiledPlan {
                 .with_context(|| format!("loading source schema {}", schema_path.display()))?,
         );
 
-        // PARITY: `derived_specification` runs `induce_missing_values` before join synthesis,
-        // and before any row: its range inference raises `ValueError` for a slot derivation
-        // whose `populated_from` names no slot of its block's source class.
-        // PARITY: `derived_specification` is lazy, and `_map_data_single` first reads it in
-        // `map_object`'s derivation lookup (`_pre_flight_validate` only reports its error), so
-        // for single-object input the error waits for an object that is mapped.
-        let deferred_induced_range_error =
+        // PARITY: `Transformer.derived_specification` (transformer.py L316-338) runs
+        // `induce_missing_values`, whose range inference raises `ValueError` for a slot
+        // derivation whose `populated_from` names no slot of its block's source class, then
+        // synthesizes implicit cross-table joins: every `{Table.col}` reference becomes an
+        // explicit join (synthesis walks `all_classes()`, so it cannot run at raw spec-parse
+        // time), and an un-keyable / un-hostable reference or an expression that does not parse
+        // fails loud rather than resolving to null at runtime. Synthesis runs ONCE, here, and the
+        // per-row engines share the derived spec.
+        // PARITY: the property is lazy and is not cached when it fails, and `_pre_flight_validate`
+        // only reports its error. `map_data` first reads it when `transform_spec` starts (table
+        // or directory input, engine.py L138) or when `map_object` looks a derivation up
+        // (single-object input, object_transformer.py L398-430), so a lazy plan keeps the failure
+        // for the pipeline to raise there.
+        let derived_spec_error =
             match linkml_map_core::normalize::check_induced_ranges(&spec, source_provider.as_ref())
-            {
+                .map_err(anyhow::Error::from)
+                .and_then(|()| {
+                    linkml_map_core::normalize::synthesize_implicit_joins(
+                        &mut spec,
+                        source_provider.as_ref(),
+                    )
+                    .with_context(|| {
+                        format!(
+                            "synthesizing implicit joins for spec {}",
+                            spec_path.display()
+                        )
+                    })
+                }) {
                 Ok(()) => None,
-                Err(e) if single_object => Some(e.to_string()),
-                Err(e) => return Err(e.into()),
+                Err(e) if lazy => Some(format!("{e:#}")),
+                Err(e) => return Err(e),
             };
-
-        // Synthesize implicit cross-table joins ONCE, now that the source schema
-        // is available — mirrors upstream `Transformer.derived_specification`,
-        // which rewrites implicit `{Table.col}` references into explicit joins
-        // before any row is processed (synthesis walks `all_classes()`, so it
-        // cannot run at raw spec-parse time when no schema is loaded yet). This
-        // is the build-once layer, alongside `CompiledExprs::build`; the per-row
-        // `new_borrowed` engines below share the resulting derived spec. Fails
-        // loud on an un-keyable / un-hostable reference rather than letting it
-        // silently resolve to null at runtime.
-        linkml_map_core::normalize::synthesize_implicit_joins(&mut spec, source_provider.as_ref())
-            .with_context(|| {
-                format!(
-                    "synthesizing implicit joins for spec {}",
-                    spec_path.display()
-                )
-            })?;
 
         // Load the target schema when one was given. Upstream leaves
         // `target_schemaview` as None otherwise; it does not fall back to the
@@ -412,9 +432,17 @@ impl CompiledPlan {
 
         // Parse every expr: ONCE into a reusable AST cache. Malformed exprs
         // surface here at plan-build time rather than per row.
-        let compiled_exprs = CompiledExprs::build(&spec)
-            .map_err(|e| anyhow::anyhow!("compiling expr ASTs: {e}"))
-            .with_context(|| format!("compiling exprs from spec {}", spec_path.display()))?;
+        // PARITY: upstream parses an expression only while it reads the derived spec (synthesis)
+        // or maps a row, both after a failed derived spec has been raised, so a plan that keeps
+        // that failure has no expression to compile.
+        let compiled_exprs = match CompiledExprs::build(&spec) {
+            Ok(compiled) => compiled,
+            Err(_) if derived_spec_error.is_some() => CompiledExprs::default(),
+            Err(e) => {
+                return Err(anyhow::anyhow!("compiling expr ASTs: {e}"))
+                    .with_context(|| format!("compiling exprs from spec {}", spec_path.display()));
+            }
+        };
 
         // Resolve every target slot's coercion datatype ONCE (no target schema,
         // no target-driven coercion).
@@ -476,26 +504,39 @@ impl CompiledPlan {
             source_class_hint: source_class_hint.map(str::to_owned),
             content_ids,
             emit_without_identifiers: false,
-            deferred_induced_range_error,
+            derived_spec_error,
         })
     }
 
-    /// The deferred `induce_missing_values` error of a single-object plan, if mapping
-    /// `row` reads the derived specification.
+    /// Fail as upstream's `Transformer.derived_specification` does for this spec, if it does.
+    /// Table and directory input read it once `transform_spec` starts, after the identifier,
+    /// input-path and output checks (see [`run_pipeline_with_options`]).
     ///
-    /// PARITY: `map_object` returns a value of a type unchanged and a non-dict for a
-    /// class unchanged without touching the specification; a dict (`_get_class_derivation`)
-    /// and a value of an enum (`_enum_derivations_from`) read `derived_specification`.
-    fn deferred_spec_error(&self, row: &Value, source_type: Option<&str>) -> Result<()> {
-        let Some(message) = &self.deferred_induced_range_error else {
-            return Ok(());
-        };
-        let reads_spec = matches!(row, Value::Map(_))
-            || source_type.is_some_and(|t| self.source_provider.has_enum(t));
-        if reads_spec {
-            anyhow::bail!("{message}");
+    /// # Errors
+    /// The failure, as a [`DerivedSpecFailure`] (fatal even with `--continue-on-error`).
+    // gate:internal — pipeline entry, not part of the binding-consumed surface.
+    pub fn check_derived_specification(&self) -> Result<()> {
+        match &self.derived_spec_error {
+            Some(message) => Err(DerivedSpecFailure(message.clone()).into()),
+            None => Ok(()),
         }
-        Ok(())
+    }
+
+    /// [`Self::check_derived_specification`] for single-object input, which reads the derived
+    /// spec only when `map_object(row, source_type)` does (see
+    /// [`ObjectTransformer::reaches_derived_specification`]).
+    fn check_derived_specification_for(
+        &self,
+        engine: &ObjectTransformer<'_>,
+        row: &Value,
+        source_type: Option<&str>,
+    ) -> Result<()> {
+        if self.derived_spec_error.is_none()
+            || !engine.reaches_derived_specification(row, source_type)?
+        {
+            return Ok(());
+        }
+        self.check_derived_specification()
     }
 
     /// Whether the spec has any block that reads a table. A spec made only of
@@ -654,7 +695,7 @@ impl CompiledPlan {
             None => {
                 let source_type = self.single_object_type();
                 engine.check_indexable(&row, self.source_class_hint.as_deref())?;
-                self.deferred_spec_error(&row, source_type.as_deref())?;
+                self.check_derived_specification_for(&engine, &row, source_type.as_deref())?;
                 engine.map_object(&row, source_type.as_deref())
             }
         }
@@ -690,7 +731,7 @@ impl CompiledPlan {
             None => {
                 let source_type = self.single_object_type();
                 engine.check_indexable(row, self.source_class_hint.as_deref())?;
-                self.deferred_spec_error(row, source_type.as_deref())?;
+                self.check_derived_specification_for(&engine, row, source_type.as_deref())?;
                 engine.map_object_with_index(row, source_type.as_deref(), index)
             }
         }
@@ -966,12 +1007,15 @@ pub async fn run_pipeline_with_options(
     let streaming_input = source_is_dir || is_tabular_path(&config.source_path);
 
     // ── 1. Compile plan (once) ────────────────────────────────────────────────
+    //
+    // The plan keeps a failure of the derived specification for the points where
+    // upstream reads it (see `CompiledPlan::check_derived_specification`).
     let mut plan = CompiledPlan::load_with(
         Path::new(&config.spec_path),
         Path::new(&config.schema_path),
         config.target_schema_path.as_deref().map(Path::new),
         config.source_class.as_deref(),
-        !streaming_input,
+        true,
     )
     .context("compiling plan")?;
     plan.set_strict(config.strict);
@@ -991,23 +1035,12 @@ pub async fn run_pipeline_with_options(
     plan.set_emit_without_identifiers(!identifier_problems.is_empty());
     let identifier_errors = identifier_problems.len();
 
-    // ── 1b. Constants-only blocks (upstream `1323cc8`).
-    //
-    // Upstream applies the "emit once, read no input" rule only in
-    // `transform_spec`, which `map_data` uses for tabular (`.tsv`/`.csv`) input
-    // or a directory; single-object input goes through `_map_data_single`.
-    // They are built here, on this thread, before any worker starts, so each
-    // appears exactly once whatever the worker count, chunking or ordering.
-    let constants = if streaming_input {
-        plan.constant_block_values(continue_on_error)?
-    } else {
-        ConstantBlocks::default()
-    };
-    let (constants_ok, constants_failed, constants_attempted) =
-        (constants.emitted(), constants.failed, constants.attempted());
-    // A spec made only of constants-only blocks reads nothing: no source file is
-    // required, opened or format-detected.
-    let reads_no_input = streaming_input && !plan.has_row_blocks();
+    // PARITY: cli.py::_map_data_streaming — `DataLoader(input_path, ...)` follows
+    // `_require_identifiers` and raises `Path not found` before any output check, whether or
+    // not a block reads a table.
+    let loader = streaming_input
+        .then(|| DataLoader::new(&config.source_path, config.source_class.as_deref()))
+        .transpose()?;
 
     // PARITY: cli.py::map_data — with no `--output-format`, the format comes from the
     // output extension and falls back to YAML for an unknown extension or for stdout
@@ -1020,25 +1053,85 @@ pub async fn run_pipeline_with_options(
         }
     });
 
+    // PARITY: cli.py::map_data — `_map_data_single` reads any extension (`.txt`, none, `.tab`)
+    // with `yaml.safe_load`, then `json.loads`. `.jsonl`/`.ndjson` is the Rust extension:
+    // streamed line by line, with the stream writers and `-O`. Only YAML / JSON single-object
+    // input is written by `dump_output` (`_map_data_single`), which ignores `-O`.
+    let single_format = (!streaming_input).then(|| {
+        config
+            .source_format
+            .unwrap_or_else(|| match Format::from_path(&config.source_path) {
+                Ok(Format::Jsonl) => Format::Jsonl,
+                Ok(Format::Json) => Format::Json,
+                _ => Format::Yaml,
+            })
+    });
+    let single_object = matches!(single_format, Some(Format::Yaml | Format::Json));
+
     // PARITY: cli.py::map_data — Parquet/DuckDB are binary artifacts built from a
-    // staged file, so they cannot go to stdout.
-    if out_format.is_columnar() && config.out_path == "-" {
+    // staged file, so they cannot go to stdout. `_map_data_streaming` refuses that before
+    // anything is read; `_map_data_single` only once the object is mapped (`_dump_columnar`),
+    // which the single-object writer does after draining its one value.
+    if out_format.is_columnar() && config.out_path == "-" && !single_object {
         anyhow::bail!(linkml_map_io::columnar_needs_file(out_format));
     }
-
-    // Streaming input (tabular or directory) always uses the stream writers and
-    // honours `-O`; the single-object decision for other inputs is made once the
-    // source format is known (see `single_object` below).
     let write_options = WriteOptions {
-        single_object: false,
+        single_object,
         ..config.write_options.clone()
     };
-    if streaming_input {
+    if !single_object {
         let primary = (config.out_path != "-").then(|| Path::new(&config.out_path));
         validate_additional_outputs(primary, &write_options)?;
     }
 
-    if reads_no_input {
+    // ── 1b. The derived specification.
+    //
+    // PARITY: cli.py::_map_data_streaming L520-546 — `transform_spec` is a generator, so
+    // `derived_specification` (`induce_missing_values`, join synthesis) is first read when
+    // the writer pulls the first chunk (engine.py L138): after the identifier, input-path and
+    // output checks above, and before "No input data", any constants-only block or any row.
+    // Single-object input reads it per object (see `CompiledPlan::transform_segment`).
+    if streaming_input {
+        plan.check_derived_specification()?;
+    }
+
+    // ── 2. Plan the steps: which block reads which file ──────────────────────
+    //
+    // Tabular / directory input: every block, matched to its table the way
+    // upstream's `DataLoader` does ("No input data" when no row block has one).
+    // Any other input is one source class read from the one file.
+    let steps = match (&loader, single_format) {
+        (Some(loader), _) => plan
+            .plan_steps(loader, config.source_class.as_deref(), config.source_format)
+            .with_context(|| format!("loading source {}", config.source_path))?,
+        (None, format) => vec![Step::Rows(Arc::new(RowSegment {
+            block: None,
+            table: plan.source_class.clone(),
+            source_type: plan.source_class.clone(),
+            file: PathBuf::from(&config.source_path),
+            format: format.unwrap_or(Format::Yaml),
+        }))],
+    };
+
+    // ── 2a. Constants-only blocks (upstream `1323cc8`).
+    //
+    // Upstream applies the "emit once, read no input" rule only in
+    // `transform_spec`, which `map_data` uses for tabular (`.tsv`/`.csv`) input
+    // or a directory; single-object input goes through `_map_data_single`.
+    // `transform_spec` reaches the blocks after its "No input data" check.
+    // They are built here, on this thread, before any worker starts, so each
+    // appears exactly once whatever the worker count, chunking or ordering.
+    let constants = if streaming_input {
+        plan.constant_block_values(continue_on_error)?
+    } else {
+        ConstantBlocks::default()
+    };
+    let (constants_ok, constants_failed, constants_attempted) =
+        (constants.emitted(), constants.failed, constants.attempted());
+
+    // A spec made only of constants-only blocks reads nothing: no source file is
+    // opened or format-detected.
+    if streaming_input && !plan.has_row_blocks() {
         let n_out = constants_ok;
         let stream = futures::stream::iter(
             constants
@@ -1069,57 +1162,6 @@ pub async fn run_pipeline_with_options(
         });
     }
 
-    // ── 2. Plan the steps: which block reads which file ──────────────────────
-    //
-    // Tabular / directory input: every block, matched to its table the way
-    // upstream's `DataLoader` does. Any other input is one source class read
-    // from the one file, as before.
-    let (steps, loader, single_object) = if streaming_input {
-        let loader = DataLoader::new(&config.source_path, config.source_class.as_deref())?;
-        let steps = plan
-            .plan_steps(
-                &loader,
-                config.source_class.as_deref(),
-                config.source_format,
-            )
-            .with_context(|| format!("loading source {}", config.source_path))?;
-        // PARITY: `transform_spec` registers a block's joins `if join_name in data_loader`
-        // in single-file mode too, where only the file's own table is "in" the loader.
-        (steps, Some(loader), false)
-    } else {
-        // PARITY: cli.py::map_data — `_map_data_single` reads any extension (`.txt`, none,
-        // `.tab`) with `yaml.safe_load`, then `json.loads`. `.jsonl`/`.ndjson` is the Rust
-        // extension: streamed line by line.
-        let format =
-            config
-                .source_format
-                .unwrap_or_else(|| match Format::from_path(&config.source_path) {
-                    Ok(Format::Jsonl) => Format::Jsonl,
-                    Ok(Format::Json) => Format::Json,
-                    _ => Format::Yaml,
-                });
-        let segment = RowSegment {
-            block: None,
-            table: plan.source_class.clone(),
-            source_type: plan.source_class.clone(),
-            file: PathBuf::from(&config.source_path),
-            format,
-        };
-        // PARITY: cli.py::map_data — only tabular (.tsv/.csv) or directory input
-        // streams; any other input is "single object" input and is written by
-        // `dump_output` (`_map_data_single`), which also ignores `-O`.  JSONL
-        // input is a Rust extension and keeps the streaming writers.
-        let single_object = matches!(format, Format::Yaml | Format::Json);
-        (vec![Step::Rows(Arc::new(segment))], None, single_object)
-    };
-    let write_options = WriteOptions {
-        single_object,
-        ..config.write_options.clone()
-    };
-    if !streaming_input && !single_object {
-        let primary = (config.out_path != "-").then(|| Path::new(&config.out_path));
-        validate_additional_outputs(primary, &write_options)?;
-    }
     // The JSONL fast paths bypass the stream writers, so they cannot fan out to `-O`, nor
     // write single-object input, whose one value goes to `dump_output` (a list one item per
     // line, `None` an error, and nothing at all for a failed object).

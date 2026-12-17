@@ -1,0 +1,11 @@
+id: https://example.org/t
+name: t
+prefixes: {linkml: https://w3id.org/linkml/}
+default_prefix: t
+default_range: string
+imports: [linkml:types]
+classes:
+  Agent:
+    attributes:
+      id: {identifier: true}
+      x: {}

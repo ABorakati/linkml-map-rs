@@ -75,6 +75,10 @@ struct SchemaCache {
     default_range: Option<String>,
     /// `SchemaProvider::tree_root_class`, resolved on first use.
     tree_root: OnceLock<Option<String>>,
+    /// `SchemaProvider::classless_slot_multivalued` of every name `get_slot` finds.
+    classless_multivalued: FastMap<String, bool>,
+    /// The names of `SchemaView.all_slots()`, in its order (see [`SlotOrder`]).
+    slot_order: Vec<String>,
 }
 
 /// Everything the provider derives from one class's `ClassView`.
@@ -98,7 +102,7 @@ impl SchemaViewProvider {
     /// Wrap a fully populated `SchemaView`, building the [`SchemaCache`].
     /// `own_prefixes` are the source schema's own prefixes
     /// ([`SchemaCache::own_prefixes`]).
-    fn new(sv: SchemaView, own_prefixes: Vec<(String, String)>) -> Self {
+    fn new(sv: SchemaView, own_prefixes: Vec<(String, String)>, slot_order: Vec<String>) -> Self {
         let mut p = Self {
             cache: SchemaCache {
                 converter: sv.converter(),
@@ -114,6 +118,8 @@ impl SchemaViewProvider {
                 schema_id: None,
                 default_range: None,
                 tree_root: OnceLock::new(),
+                classless_multivalued: FastMap::default(),
+                slot_order,
             },
             sv,
         };
@@ -133,6 +139,7 @@ impl SchemaViewProvider {
         p.cache.type_parents = p.collect_type_parents();
         p.cache.schema_id = p.sv.primary_schema().map(|s| s.id);
         p.cache.default_range = p.sv.primary_schema().and_then(|s| s.default_range);
+        p.cache.classless_multivalued = p.collect_classless_multivalued();
         p.cache.class_names = class_names;
         p.cache.enum_names = enum_names;
         p.cache.type_names = type_names;
@@ -180,9 +187,14 @@ impl SchemaViewProvider {
     /// Apply `patch`, note the schema's own prefixes, merge in the builtin
     /// curie maps and index the schema.
     fn from_loaded(
-        (mut schema, mut prefix_order): (linkml_meta::SchemaDefinition, Vec<String>),
+        loaded: LoadedSchema,
         patch: Option<&serde_json::Value>,
     ) -> anyhow::Result<Self> {
+        let LoadedSchema {
+            mut schema,
+            mut prefix_order,
+            mut slot_order,
+        } = loaded;
         if let Some(patch) = patch {
             apply_schema_patch_to_definition(&mut schema, patch)?;
             // `schema.prefixes[pname] = ...`: a new prefix goes last.
@@ -193,6 +205,7 @@ impl SchemaViewProvider {
                     }
                 }
             }
+            slot_order.apply_patch(patch);
         }
         let own_prefixes = own_prefixes(&schema, &prefix_order);
         resolve_default_curi_maps(&mut schema);
@@ -201,16 +214,102 @@ impl SchemaViewProvider {
         sv.add_schema(schema)
             .map_err(|e| anyhow::anyhow!("SchemaView::add_schema failed: {}", e))?;
 
-        Ok(Self::new(sv, own_prefixes))
+        Ok(Self::new(sv, own_prefixes, slot_order.all_slots()))
     }
 }
 
 // ── source_schema_patches support ──────────────────────────────────────────────
 
-/// A schema definition as loaded, before `default_curi_maps` and builtin
-/// imports are merged in, with its `prefixes` keys in declaration order
-/// (`SchemaDefinition.prefixes` is a `HashMap`).
-type LoadedSchema = (linkml_meta::SchemaDefinition, Vec<String>);
+/// A schema definition as loaded, before `default_curi_maps` and builtin imports are merged in,
+/// with the declaration order the backend's hash maps lose.
+struct LoadedSchema {
+    schema: linkml_meta::SchemaDefinition,
+    /// Its `prefixes` keys in declaration order (`SchemaDefinition.prefixes` is a `HashMap`).
+    prefix_order: Vec<String>,
+    slot_order: SlotOrder,
+}
+
+/// The declaration order of a schema's top-level slots and of its classes' attributes, which
+/// `SchemaView.all_slots()` follows (the backend keeps both in hash maps).
+#[derive(Default)]
+struct SlotOrder {
+    /// `slots:` keys, in order.
+    slots: Vec<String>,
+    /// `classes:` keys, in order, each with its `attributes:` keys, in order.
+    classes: Vec<(String, Vec<String>)>,
+}
+
+/// The names of a LinkML collection: the keys of a mapping, or the names of a list's items
+/// (a bare name, or an object's `name`), in order.
+fn names_in_order(value: Option<&serde_json::Value>) -> Vec<String> {
+    match value {
+        Some(serde_json::Value::Object(map)) => map.keys().cloned().collect(),
+        Some(serde_json::Value::Array(items)) => items
+            .iter()
+            .filter_map(|item| match item {
+                serde_json::Value::String(name) => Some(name.clone()),
+                other => other.get("name")?.as_str().map(str::to_owned),
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Append to `names` each of `new` it lacks: a Python `dict` keeps the position of a key it
+/// already has and puts a new one last.
+fn push_new(names: &mut Vec<String>, new: Vec<String>) {
+    for name in new {
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+}
+
+impl SlotOrder {
+    /// The order of `schema` (a loaded YAML document).
+    fn of(schema: &serde_json::Value) -> Self {
+        let classes = schema.get("classes");
+        Self {
+            slots: names_in_order(schema.get("slots")),
+            classes: names_in_order(classes)
+                .into_iter()
+                .map(|class| {
+                    let class_value = match classes {
+                        Some(serde_json::Value::Object(map)) => map.get(&class),
+                        Some(serde_json::Value::Array(items)) => items
+                            .iter()
+                            .find(|item| item.get("name").and_then(|n| n.as_str()) == Some(&class)),
+                        _ => None,
+                    };
+                    let attributes = names_in_order(class_value.and_then(|c| c.get("attributes")));
+                    (class, attributes)
+                })
+                .collect(),
+        }
+    }
+
+    /// The order after `apply_schema_patch` (`utils/schema_patch.py`): a new class, attribute or
+    /// slot is added to its dict, so it goes last.
+    fn apply_patch(&mut self, patch: &serde_json::Value) {
+        for (class, attributes) in SlotOrder::of(patch).classes {
+            match self.classes.iter_mut().find(|(name, _)| *name == class) {
+                Some((_, existing)) => push_new(existing, attributes),
+                None => self.classes.push((class, attributes)),
+            }
+        }
+        push_new(&mut self.slots, names_in_order(patch.get("slots")));
+    }
+
+    /// The names of `SchemaView.all_slots()`, in its order: the top-level slots, then each
+    /// class's attributes that no earlier entry names.
+    fn all_slots(self) -> Vec<String> {
+        let mut names = self.slots;
+        for (_, attributes) in self.classes {
+            push_new(&mut names, attributes);
+        }
+        names
+    }
+}
 
 fn load_schema_definition_from_path(path: &Path) -> anyhow::Result<LoadedSchema> {
     let yaml = std::fs::read_to_string(path)?;
@@ -225,8 +324,13 @@ fn load_schema_definition_from_str(yaml: &str) -> anyhow::Result<LoadedSchema> {
         .and_then(serde_json::Value::as_object)
         .map(|m| m.keys().cloned().collect())
         .unwrap_or_default();
+    let slot_order = SlotOrder::of(&value);
     let schema: linkml_meta::SchemaDefinition = serde_json::from_value(value)?;
-    Ok((schema, prefix_order))
+    Ok(LoadedSchema {
+        schema,
+        prefix_order,
+        slot_order,
+    })
 }
 
 /// The schema's own prefixes as `(prefix_prefix, prefix_reference)`, in
@@ -617,6 +721,68 @@ impl SchemaViewProvider {
         names
     }
 
+    /// [`SchemaProvider::classless_slot_multivalued`] of every top-level slot and attribute name.
+    ///
+    /// PARITY: linkml_runtime `schemaview.py`. `get_slot(name)` (L875-899) is the top-level
+    /// definition, else the one attribute of that name, else (several classes declare it) the
+    /// stub `SlotDefinition(name)`. `induced_slot(name, None)` (L1887-1898) then walks
+    /// `slot_ancestors(name)` (reflexive, `is_a` and `mixins`, parents read through `get_slot`) and
+    /// copies each truthy inheritable metaslot of an ancestor's top-level definition
+    /// (`get_slot(anc, attributes=False)`) onto the copy, so `multivalued` is true when the slot
+    /// itself or any such ancestor says so.
+    fn collect_classless_multivalued(&self) -> FastMap<String, bool> {
+        type Def = linkml_meta::SlotDefinition;
+        self.sv.with_schema_definitions(|schemas| {
+            let mut top_level: HashMap<&str, &Def> = HashMap::new();
+            let mut attributes: HashMap<&str, Vec<&Def>> = HashMap::new();
+            for schema in schemas.values() {
+                for (name, def) in schema.slot_definitions.iter().flatten() {
+                    top_level.insert(name, def);
+                }
+                for class in schema.classes.iter().flat_map(|m| m.values()) {
+                    for (name, def) in class.attributes.iter().flatten() {
+                        attributes.entry(name).or_default().push(def);
+                    }
+                }
+            }
+            // `get_slot(name)`: `None` inside for the ambiguous stub, which has no field set.
+            let get_slot = |name: &str| -> Option<Option<&Def>> {
+                if let Some(def) = top_level.get(name) {
+                    return Some(Some(*def));
+                }
+                match attributes.get(name).map(Vec::as_slice) {
+                    Some([def]) => Some(Some(*def)),
+                    Some([_, _, ..]) => Some(None),
+                    _ => None,
+                }
+            };
+            let multivalued = |def: Option<&Def>| def.is_some_and(|d| d.multivalued == Some(true));
+            let names = top_level.keys().chain(attributes.keys()).copied();
+            names
+                .map(|name| {
+                    let mut seen = HashSet::from([name]);
+                    let mut todo = vec![name];
+                    let mut found = get_slot(name)
+                        .flatten()
+                        .is_some_and(|d| multivalued(Some(d)));
+                    while let Some(current) = todo.pop() {
+                        found |= multivalued(top_level.get(current).copied());
+                        let Some(Some(def)) = get_slot(current) else {
+                            continue;
+                        };
+                        let parents = def.mixins.iter().flatten().chain(def.is_a.as_ref());
+                        for parent in parents {
+                            if seen.insert(parent.as_str()) {
+                                todo.push(parent.as_str());
+                            }
+                        }
+                    }
+                    (name.to_owned(), found)
+                })
+                .collect()
+        })
+    }
+
     /// Collect all enum names across all loaded schemas.
     fn all_enum_names_internal(&self) -> Vec<String> {
         let mut names = Vec::new();
@@ -632,9 +798,17 @@ impl SchemaViewProvider {
         names
     }
 
-    /// Collect all type names across all loaded schemas.
+    /// Collect all type names across all loaded schemas, and the types of `linkml:types` when
+    /// a schema imports a builtin `linkml:` schema.
+    ///
+    /// PARITY: `SchemaView.all_types()` is `_get_dict(TYPES, imports=True)` over the imports
+    /// closure, and every builtin `linkml:` schema (`linkml:types`, `linkml:meta`, ...) is
+    /// `linkml:types` or imports it. The backend does not load builtin imports, so their types
+    /// are added by name; without such an import, `string` is no type (upstream `map_object`
+    /// then looks a class derivation up for it).
     fn all_type_names_internal(&self) -> Vec<String> {
         let mut names = Vec::new();
+        let mut imports_builtin_types = false;
         self.sv.with_schema_definitions(|schemas| {
             for schema in schemas.values() {
                 if let Some(types) = &schema.types {
@@ -642,8 +816,20 @@ impl SchemaViewProvider {
                         names.push(name.clone());
                     }
                 }
+                imports_builtin_types |= schema
+                    .imports
+                    .iter()
+                    .flatten()
+                    .any(|import| is_builtin_linkml_import(import));
             }
         });
+        if imports_builtin_types {
+            for name in linkml_map_core::schema::LINKML_BUILTIN_TYPES {
+                if !names.iter().any(|n| n == name) {
+                    names.push(name.to_owned());
+                }
+            }
+        }
         names
     }
 
@@ -1025,28 +1211,21 @@ impl SchemaProvider for SchemaViewProvider {
     }
 
     // PARITY: `SchemaView.slot_name_mappings()` (linkml_runtime `schemaview.py` L815-822):
-    // `{underscore(s.name): s for s in self.all_slots().values()}`, where `all_slots()` is
-    // the top-level slots, then each class's attributes not already named; a later entry wins
-    // a clash. The backend keeps schemas, slots and attributes in hash maps, so of two slots
-    // whose names differ only in whitespace, `,` or `-`, the one chosen is the last in the
-    // order the maps yield.
+    // `{underscore(s.name): s for s in self.all_slots().values()}`, where `all_slots()` (L714-731)
+    // is the top-level slots, then each class's attributes not already named, in declaration
+    // order; a later entry wins a clash. The backend keeps schemas, slots and attributes in hash
+    // maps, so the order is the one the YAML declares, kept at load (see `SlotOrder`). Only the
+    // loaded schema's own slots are ordered: the backend does not load local imports here.
     fn slot_name_mapping(&self, slot_name: &str) -> Option<String> {
-        self.sv.with_schema_definitions(|schemas| {
-            let top_level = schemas
-                .values()
-                .flat_map(|schema| schema.slot_definitions.iter().flat_map(|m| m.keys()));
-            let attributes = schemas
-                .values()
-                .flat_map(|schema| schema.classes.iter().flat_map(|m| m.values()))
-                .flat_map(|class| class.attributes.iter().flat_map(|m| m.keys()));
-            let mut seen = HashSet::new();
-            top_level
-                .chain(attributes)
-                .filter(|name| seen.insert(name.as_str()))
-                .filter(|name| underscore(name) == slot_name)
-                .last()
-                .cloned()
-        })
+        self.cache
+            .slot_order
+            .iter()
+            .rfind(|name| underscore(name) == slot_name)
+            .cloned()
+    }
+
+    fn classless_slot_multivalued(&self, slot_name: &str) -> Option<Option<bool>> {
+        Some(self.cache.classless_multivalued.get(slot_name).copied())
     }
 
     fn induced_slot(&self, slot_name: &str, class_name: &str) -> SchemaResult<SlotDef> {
@@ -1154,6 +1333,25 @@ impl SchemaProvider for SchemaViewProvider {
 }
 
 // ── Built-in type recognition ─────────────────────────────────────────────────
+
+/// Whether `import` names one of the schemas `linkml_runtime` ships under the `linkml:` prefix
+/// (`linkml_model/model/schema/*.yaml`), each of which is `linkml:types` or imports it.
+fn is_builtin_linkml_import(import: &str) -> bool {
+    import.strip_prefix("linkml:").is_some_and(|name| {
+        matches!(
+            name,
+            "types"
+                | "annotations"
+                | "array"
+                | "datasets"
+                | "extensions"
+                | "mappings"
+                | "meta"
+                | "units"
+                | "validation"
+        )
+    })
+}
 
 /// Returns `true` for well-known LinkML built-in scalar type names that appear
 /// in `linkml:types` but may not be loaded when imports aren't resolved.
@@ -1349,5 +1547,31 @@ classes:
         resolve_default_curi_maps(&mut schema);
         let rdfs = &schema.prefixes.as_ref().unwrap()["rdfs"];
         assert_eq!(rdfs.prefix_reference, "http://example.org/OVERRIDDEN#");
+    }
+
+    // PARITY: `SchemaView.all_types()` covers the imports closure, so a schema importing a
+    // builtin `linkml:` schema has `string` as a type, and one importing none does not.
+    #[test]
+    fn builtin_types_are_types_only_when_a_builtin_schema_is_imported() {
+        let schema = |imports: &str| {
+            format!(
+                "id: https://example.org/s\nname: s\nprefixes: {{linkml: https://w3id.org/linkml/}}\n\
+                 {imports}types:\n  mytype:\n    typeof: string\n    base: str\nclasses:\n  \
+                 C:\n    attributes:\n      x: {{}}\n"
+            )
+        };
+        for (imports, builtin) in [
+            ("", false),
+            ("imports: [linkml:types]\n", true),
+            ("imports: [linkml:meta]\n", true),
+            ("imports: [other]\n", false),
+        ] {
+            let prov = SchemaViewProvider::from_yaml_str(&schema(imports)).unwrap();
+            assert!(prov.has_type("mytype"), "{imports}");
+            for name in ["string", "uriorcurie", "sparqlpath"] {
+                assert_eq!(prov.has_type(name), builtin, "{imports} {name}");
+            }
+            assert_eq!(prov.all_type_names().len(), if builtin { 20 } else { 1 });
+        }
     }
 }

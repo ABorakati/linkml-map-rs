@@ -1,0 +1,5 @@
+id: i1
+inner:
+  deep:
+  - d: a
+  out_a: i1

@@ -1,0 +1,5 @@
+{
+  "exit_code": 1,
+  "class": "ValueError",
+  "message": "Cross-table reference(s) ['Reading'] in top-level slot_derivation 'bad' cannot be joined: only class_derivations can host joins. Move the derivation under a class_derivation, or reference only same-row columns."
+}

@@ -1,0 +1,5 @@
+{
+  "exit_code": 1,
+  "class": "Error",
+  "message": "Cannot infer output format from extension: .xyz"
+}

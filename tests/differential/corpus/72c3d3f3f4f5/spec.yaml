@@ -1,0 +1,17 @@
+class_derivations:
+  Row:
+    populated_from: Item
+    slot_derivations:
+      id: null
+      inner_x:
+        class_derivations:
+        - name: InnerRow0
+          populated_from: Item
+          slot_derivations:
+            out_a: {populated_from: id}
+            deep:
+              class_derivations:
+              - name: Deep
+                populated_from: Item
+                slot_derivations:
+                  d: {populated_from: name}

@@ -1,0 +1,22 @@
+id: https://example.org/tgt
+name: tgt
+prefixes:
+  linkml: https://w3id.org/linkml/
+default_prefix: tgt
+imports: [linkml:types]
+default_range: string
+classes:
+  Agent:
+    attributes:
+      inner-x: {range: InnerRow0}
+  Row:
+    attributes:
+      id: {identifier: true}
+      inner x: {range: InnerRow0, multivalued: true}
+  InnerRow0:
+    attributes:
+      out_a: {}
+      deep: {range: Deep, multivalued: true}
+  Deep:
+    attributes:
+      d: {}

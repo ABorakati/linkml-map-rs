@@ -1,0 +1,18 @@
+id: https://example.org/s
+name: s
+prefixes: {linkml: https://w3id.org/linkml/}
+default_prefix: s
+default_range: string
+imports: [linkml:types]
+enums:
+  Kind:
+    permissible_values: {a: {}, b: {}}
+classes:
+  Person:
+    attributes:
+      id: {identifier: true}
+      name: {}
+  Reading:
+    attributes:
+      id: {identifier: true}
+      score: {}

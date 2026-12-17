@@ -1,0 +1,8 @@
+slot_derivations:
+  bad:
+    expr: "{Reading.score}"
+class_derivations:
+  Agent:
+    populated_from: Person
+    slot_derivations:
+      id: {}

@@ -65,7 +65,10 @@ use crate::{
         eval_parsed_gated, parse_expr, with_ambiguous_names, with_declared_slots,
     },
     normalize::inheritance::Inheritance,
-    schema::{RangeKind, SchemaProvider, SlotDef, check_induced_slot, resolve_induced_slot},
+    schema::{
+        RangeKind, SchemaProvider, SlotDef, check_induced_slot, resolve_classless_slot_multivalued,
+        resolve_induced_slot,
+    },
     value::{ProxyRow, Value, with_proxy_row},
 };
 use coerce::{TargetSlot, coerce_datatype};
@@ -526,6 +529,31 @@ impl<'s> ObjectTransformer<'s> {
         self.map_object_with_type(source_obj, &source_type, None)
     }
 
+    /// Whether `map_object(source_obj, source_type)` reads upstream's
+    /// `Transformer.derived_specification`, and so raises its failure (`induce_missing_values`,
+    /// join synthesis): any value of an enum source type (`_enum_derivations_from`), or a
+    /// mapping of a source type that is neither a type nor an enum (`_get_class_derivation`).
+    ///
+    /// PARITY: `object_transformer.py::map_object` L398-430, in its order: the source type is
+    /// resolved, a type's value is returned as it is, then an enum's value is looked up, then a
+    /// value that is not a mapping is returned as it is.
+    ///
+    /// # Errors
+    /// The source type cannot be resolved, as for [`ObjectTransformer::map_object`].
+    // gate:internal — pipeline helper, not part of the binding-consumed surface.
+    pub fn reaches_derived_specification(
+        &self,
+        source_obj: &Value,
+        source_type: Option<&str>,
+    ) -> Result<bool> {
+        let source_type = self.resolve_source_type(source_type)?;
+        let is_map = matches!(source_obj, Value::Map(_));
+        let Some(ss) = self.source_schema else {
+            return Ok(is_map);
+        };
+        Ok(!ss.has_type(&source_type) && (ss.has_enum(&source_type) || is_map))
+    }
+
     /// Transform a single source object through an explicit class derivation.
     ///
     /// Mirrors Python `ObjectTransformer.map_object(..., class_derivation=cd)`:
@@ -546,6 +574,7 @@ impl<'s> ObjectTransformer<'s> {
             &source_type,
             None,
             Some(class_derivation),
+            None,
         )
     }
 
@@ -566,6 +595,7 @@ impl<'s> ObjectTransformer<'s> {
             &source_type,
             idx_ref,
             Some(class_derivation),
+            None,
         )
     }
 
@@ -682,17 +712,20 @@ impl<'s> ObjectTransformer<'s> {
         source_type: &str,
         index: Option<&ObjectIndex>,
     ) -> Result<Value> {
-        self.map_object_with_type_and_derivation(source_obj, source_type, index, None)
+        self.map_object_with_type_and_derivation(source_obj, source_type, index, None, None)
     }
 
     /// [`Self::map_object_with_type`] with an optional explicit derivation
-    /// (Python `class_deriv = class_derivation or self._get_class_derivation(...)`).
+    /// (Python `class_deriv = class_derivation or self._get_class_derivation(...)`) and
+    /// `map_object`'s `target_type`: `None` for an object the caller maps (the CLI passes
+    /// none), the target range for a value `_map_value_by_range` recurses into.
     fn map_object_with_type_and_derivation(
         &self,
         source_obj: &Value,
         source_type: &str,
         index: Option<&ObjectIndex>,
         class_derivation: Option<&ClassDerivation>,
+        target_type: Option<&str>,
     ) -> Result<Value> {
         // Enum pass-through: if source_type is an enum, transform via enum derivation
         // (or, with none, leave the value to the target enum).
@@ -783,6 +816,7 @@ impl<'s> ObjectTransformer<'s> {
                     index,
                     &row,
                     Some(&tgt_attrs),
+                    target_type,
                 )
                 .map_err(|e| Error::SlotTransform {
                     class: class_deriv.name.clone(),
@@ -839,6 +873,8 @@ impl<'s> ObjectTransformer<'s> {
                     index,
                     &row,
                     Some(&tgt_attrs),
+                    // `target_type=cls_derivation.name` (`_derive_nested_objects`).
+                    Some(class_deriv.name.as_str()),
                 )
                 .map_err(|e| Error::SlotTransform {
                     class: class_deriv.name.clone(),
@@ -860,6 +896,9 @@ impl<'s> ObjectTransformer<'s> {
     }
 
     /// Derive the value for a single slot derivation.
+    ///
+    /// `target_type` is the enclosing `map_object` call's (see
+    /// [`Self::map_object_with_type_and_derivation`]); only nested `class_derivations` read it.
     #[allow(clippy::too_many_arguments)]
     fn derive_slot(
         &self,
@@ -870,6 +909,7 @@ impl<'s> ObjectTransformer<'s> {
         index: Option<&ObjectIndex>,
         row: &RowBindings,
         target_attrs: Option<&IndexMap<String, Value>>,
+        target_type: Option<&str>,
     ) -> Result<Value> {
         let slot_name = slot_deriv.name.as_str();
 
@@ -1010,8 +1050,14 @@ impl<'s> ObjectTransformer<'s> {
             //    ClassDerivation, then decide multivalued/scalar from the TARGET
             //    slot (mirrors Python `_derive_nested_objects` which calls
             //    `target_schemaview.induced_slot`).
-            let v =
-                self.derive_nested_objects(slot_deriv, source_map, class_deriv, index, row.3)?;
+            let v = self.derive_nested_objects(
+                slot_deriv,
+                source_map,
+                class_deriv,
+                index,
+                row.3,
+                target_type,
+            )?;
             (v, None)
         } else {
             // 5. Implicit same-name copy.
@@ -2327,14 +2373,15 @@ impl<'s> ObjectTransformer<'s> {
         &self,
         v: &Value,
         source_type: &str,
-        _target_range: Option<&str>,
+        target_range: Option<&str>,
         index: Option<&ObjectIndex>,
     ) -> Result<Value> {
-        // For now target_range is only meaningful for scalar type coercions,
-        // which are handled by coerce_datatype. The recursive call just needs
-        // the source class to find its derivation. The FK index is threaded
-        // through so nested class-ranged objects can still dereference FKs.
-        self.map_object_with_type(v, source_type, index)
+        // The scalar type coercions of `target_range` are handled by coerce_datatype. The
+        // recursive call needs the source class to find its derivation, and passes the target
+        // range on as `target_type`, which nested `class_derivations` look their slot up on.
+        // The FK index is threaded through so nested class-ranged objects can still
+        // dereference FKs.
+        self.map_object_with_type_and_derivation(v, source_type, index, None, target_range)
     }
 
     // ── Collection reshape (dictionary_key / cast_collection_as) ─────────────
@@ -2524,6 +2571,7 @@ impl<'s> ObjectTransformer<'s> {
         class_deriv: &ClassDerivation,
         index: Option<&ObjectIndex>,
         merged: Option<&MergedRow<'_>>,
+        target_type: Option<&str>,
     ) -> Result<Value> {
         let cls_derivations = match &slot_deriv.class_derivations {
             Some(v) => v,
@@ -2624,45 +2672,43 @@ impl<'s> ObjectTransformer<'s> {
         // PARITY: `_derive_nested_objects` ends with
         // `self.target_schemaview.induced_slot(slot_derivation.name, target_type)`, so
         // without a target schema (`None`) it raises `AttributeError`, and with one that
-        // does not resolve the slot, `ValueError`. Both fail the row. (`target_type` is
-        // `None` for a top-level class derivation, which makes upstream's lookup
-        // class-less -- any slot or attribute of that name in the schema -- so a slot
-        // missing on the target class only fails when no target class has it either;
-        // a nested derivation's lookup is always class-based, which is not modelled.)
-        match self.target_schema {
-            None => {
-                return Err(Error::Python(
-                    "AttributeError: 'NoneType' object has no attribute 'induced_slot'".to_owned(),
-                ));
-            }
-            Some(target) => {
-                let resolves = self
-                    .target_slot_multivalued(&class_deriv.name, &slot_deriv.name, None)
-                    .is_some()
-                    || target
-                        .all_class_names()
-                        .iter()
-                        .any(|class| target.induced_slot(&slot_deriv.name, class).is_ok());
-                if !resolves {
-                    return Err(Error::Python(format!(
-                        "ValueError: No such slot {} as an attribute of {} ancestors or as a slot definition in the schema",
-                        slot_deriv.name, class_deriv.name
-                    )));
-                }
-            }
-        }
-
-        // Decide cardinality from the target schema slot when available,
-        // mirroring Python: `target_class_slot = self.target_schemaview.induced_slot(slot, target_type)`.
+        // does not resolve the slot, `ValueError`. Both fail the row.
         // PARITY (a19eb095): cardinality is applied even when `derived` is empty
         // (all nested derivations were skipped as join misses) — multivalued
         // yields `[]`, singular yields `None`. Upstream: `v = derived_objs` when
         // multivalued else `derived_objs[0] if derived_objs else None`. Do NOT
         // early-return Null on empty: that would drop the `[]` for a multivalued
         // all-miss.
-        let target_multivalued = self
-            .target_slot_multivalued(&class_deriv.name, &slot_deriv.name, None)
-            .unwrap_or(false); // default: single-valued when no target schema
+        let Some(target) = self.target_schema else {
+            return Err(Error::Python(
+                "AttributeError: 'NoneType' object has no attribute 'induced_slot'".to_owned(),
+            ));
+        };
+        let target_multivalued = match target_type.filter(|t| !t.is_empty()) {
+            // PARITY: a top-level class derivation's `map_object` has no `target_type` (the CLI
+            // passes none), so the lookup is class-less (`induced_slot(name, None)`): any slot or
+            // attribute of that name, and a stub, never multivalued, for an attribute several
+            // classes declare (differential case fe4e392f9c57).
+            None => match resolve_classless_slot_multivalued(target, &slot_deriv.name) {
+                Some(found) => found.map_err(Error::Python)?,
+                // A provider that cannot tell a slot from an attribute: the derivation's class,
+                // else the slot resolving on any class.
+                None => self.classless_fallback_multivalued(target, class_deriv, slot_deriv)?,
+            },
+            // A nested derivation's `target_type` is its own name, a recursed value's the target
+            // range: the lookup is by class (`get_class(target_type, strict=True)` first).
+            Some(class) => match self.target_slot_multivalued(class, &slot_deriv.name, None) {
+                Some(multivalued) => multivalued,
+                None if target.get_class(class).is_err() => {
+                    return Err(Error::Python(format!(
+                        "ValueError: No such class: \"{class}\""
+                    )));
+                }
+                None => resolve_induced_slot(target, &slot_deriv.name, class)
+                    .map_err(Error::Python)?
+                    .is_some_and(|slot| slot.multivalued),
+            },
+        };
 
         if target_multivalued {
             Ok(Value::List(derived))
@@ -2671,6 +2717,34 @@ impl<'s> ObjectTransformer<'s> {
             // we follow Python and return the first without erroring.
             Ok(derived.into_iter().next().unwrap_or(Value::Null))
         }
+    }
+
+    /// The cardinality of a top-level derivation's nested slot when the target provider cannot
+    /// answer the class-less lookup ([`SchemaProvider::classless_slot_multivalued`]): the
+    /// derivation's own class, else single-valued when any class resolves the slot.
+    fn classless_fallback_multivalued(
+        &self,
+        target: &dyn SchemaProvider,
+        class_deriv: &ClassDerivation,
+        slot_deriv: &SlotDerivation,
+    ) -> Result<bool> {
+        if let Some(multivalued) =
+            self.target_slot_multivalued(&class_deriv.name, &slot_deriv.name, None)
+        {
+            return Ok(multivalued);
+        }
+        if target
+            .all_class_names()
+            .iter()
+            .any(|class| target.induced_slot(&slot_deriv.name, class).is_ok())
+        {
+            return Ok(false);
+        }
+        Err(Error::Python(format!(
+            "ValueError: No such slot {} as an attribute of None ancestors or as a slot \
+             definition in the schema",
+            slot_deriv.name
+        )))
     }
 
     /// The failure `_derive_nested_objects` raises for a nested class derivation

@@ -1,0 +1,12 @@
+id: https://example.org/src
+name: src
+prefixes:
+  linkml: https://w3id.org/linkml/
+default_prefix: src
+imports: [linkml:types]
+default_range: string
+classes:
+  Item:
+    attributes:
+      id: {identifier: true}
+      name: {}

@@ -738,10 +738,15 @@ fn catch_worker_panic(transform: impl FnOnce() -> Result<Value>) -> Result<Value
         .unwrap_or_else(|payload| Err(WorkerPanic::from_payload(payload.as_ref()).into()))
 }
 
-/// Whether a row's error ends the run: always for a worker panic, otherwise
-/// unless `--continue-on-error` asked to skip failed rows.
+/// Whether a row's error ends the run: always for a worker panic or a failed
+/// derived specification, otherwise unless `--continue-on-error` asked to skip
+/// failed rows.
+///
+/// PARITY: `derived_specification`'s `ValueError` (read by `map_object` for
+/// single-object input) is not a `TransformationError`, which is all
+/// `_map_data_single` catches under `--continue-on-error` (cli.py L401-407).
 fn row_error_is_fatal(error: &anyhow::Error, continue_on_error: bool) -> bool {
-    !continue_on_error || error.is::<WorkerPanic>()
+    !continue_on_error || error.is::<WorkerPanic>() || error.is::<crate::DerivedSpecFailure>()
 }
 
 /// The dispatcher waits for a window permit before asking for a sequence
@@ -1110,6 +1115,14 @@ mod tests {
 
         let ok = catch_worker_panic(|| Ok(Value::Null)).unwrap();
         assert_eq!(ok, Value::Null);
+    }
+
+    #[test]
+    fn a_failed_derived_spec_is_fatal_even_when_continuing_on_error() {
+        let failed = anyhow::Error::new(crate::DerivedSpecFailure("ValueError: x".to_owned()))
+            .context("transform error at row 0");
+        assert!(row_error_is_fatal(&failed, true));
+        assert!(row_error_is_fatal(&failed, false));
     }
 
     #[test]

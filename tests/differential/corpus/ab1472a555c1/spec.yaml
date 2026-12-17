@@ -1,0 +1,8 @@
+class_derivations:
+  Const:
+    slot_derivations:
+      c: {value: abc, range: integer}
+  Agent:
+    populated_from: Person
+    slot_derivations:
+      id: {}

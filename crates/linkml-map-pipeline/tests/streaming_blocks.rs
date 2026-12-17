@@ -479,13 +479,19 @@ async fn only_constant_blocks_need_no_data() {
     assert_eq!((stats.rows_in, stats.rows_out), (0, 1));
 }
 
-/// A constants-only spec does not even need the input path to exist.
+/// PARITY: `_map_data_streaming` opens `DataLoader(input_path)` (`cli.py`), whose constructor
+/// raises `FileNotFoundError: Path not found: ...` (`loaders/data_loaders.py` L250-252) before
+/// any block runs, so even a constants-only spec needs its tabular input path to exist.
 #[tokio::test]
-async fn only_constant_blocks_ignore_a_missing_tabular_input() {
+async fn only_constant_blocks_still_need_the_tabular_input_path() {
     let case = Case::new(CONSTANT_SOURCE, Some(CONSTANT_TARGET));
     let missing = case.tmp.path().join("nope.tsv");
-    let (rows, _) = case.run_on(&missing, STUDY, &Run::default()).await.unwrap();
-    assert_eq!(rows, vec![study()]);
+    let err = case
+        .run_on(&missing, STUDY, &Run::default())
+        .await
+        .unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(msg.contains("Path not found: "), "{msg}");
 }
 
 /// `test_constant_block_does_not_hide_missing_input`: same text as upstream's

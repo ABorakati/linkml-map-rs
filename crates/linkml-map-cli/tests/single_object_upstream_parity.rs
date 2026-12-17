@@ -340,6 +340,31 @@ fn a_bad_populated_from_fails_only_for_a_dict() {
     assert!(!output.status.success());
 }
 
+/// PARITY: `map_object` returns a value of a source type that is a type (`source_type in
+/// sv.all_types()`, object_transformer.py L400) as it is, a mapping too, and `tr.index`'s
+/// `dynamic_object` returns it before reading its keys. `all_types()` covers the imports
+/// closure, so a builtin type is one only when the schema imports `linkml:types` (or a builtin
+/// schema that does); otherwise the name is looked up as a class: `No such class`.
+#[test]
+fn a_mapping_of_a_type_is_returned_unchanged() {
+    let case = Case::new(SPEC);
+    let dict = case.file("dict.yaml", "id: r1\nzzz: 1\n");
+    for source_type in ["string", "integer", "uriorcurie"] {
+        assert_eq!(
+            case.stdout(&dict, &["--source-type", source_type, "-f", "json"]),
+            "{\n  \"id\": \"r1\",\n  \"zzz\": 1\n}\n",
+            "{source_type}"
+        );
+    }
+    std::fs::write(
+        case.dir.path().join("schema.yaml"),
+        SCHEMA.replace("imports:\n  - linkml:types\n", ""),
+    )
+    .unwrap();
+    let stderr = case.fails_without_output(&dict, &["--source-type", "string", "-f", "json"]);
+    assert!(stderr.contains("\"string\""), "{stderr}");
+}
+
 /// Rust extension (kept deliberately, see README "Input"): a `.jsonl` file is
 /// streamed one record per line through the stream writers. Upstream reads it
 /// as one YAML/JSON document, so it rejects every file of two or more lines.
