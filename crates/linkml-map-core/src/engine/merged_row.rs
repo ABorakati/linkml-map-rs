@@ -24,10 +24,7 @@
 use std::sync::Arc;
 
 use indexmap::IndexMap;
-use linkml_map_verified::merged_row::{
-    ColumnLookup, ColumnOrigin, JOINED_TABLE, PARENT_TABLE, lookup_unqualified,
-    merge_column_origin, merge_optional_column,
-};
+use linkml_map_verified::merged_row::{MergeKey, MergeValue, plan_merge};
 
 use super::{ObjectTransformer, join_source_key};
 use crate::{
@@ -63,55 +60,53 @@ impl<'a> MergedRow<'a> {
         parent_source: &'a str,
         nested_source: &'a str,
     ) -> Self {
-        let inherited = parent_merged.and_then(|m| m.ambiguous.as_deref());
-        let mut ambiguous: Vec<String> = Vec::new();
-        let mut map = IndexMap::with_capacity(parent.len() + joined_row.len());
-        for (k, v) in parent {
-            let origin = merge_optional_column(
-                ColumnOrigin::Unique(PARENT_TABLE),
-                JOINED_TABLE,
-                joined_row.contains_key(k),
-                k == join_key,
-            );
-            match lookup_unqualified(origin) {
-                ColumnLookup::Resolved(PARENT_TABLE) => {
-                    map.insert(k.clone(), v.clone());
+        let inherited: &[String] = parent_merged
+            .and_then(|m| m.ambiguous.as_deref())
+            .unwrap_or_default();
+        // Name every column by position for the verified kernel, which decides
+        // each column's fate with the `ColumnOrigin` state machine and is proved
+        // to give upstream's merged dict (see `plan_merge`). Distinct names give
+        // distinct positions, and the parent's map holds no inherited ambiguous
+        // name (a merge leaves them out of its map), as the kernel requires.
+        let parent_in_joined: Vec<Option<usize>> =
+            parent.keys().map(|k| joined_row.get_index_of(k)).collect();
+        let parent_is_join_key: Vec<bool> = parent.keys().map(|k| k == join_key).collect();
+        let inherited_in_joined: Vec<Option<usize>> = inherited
+            .iter()
+            .map(|k| joined_row.get_index_of(k))
+            .collect();
+        let plan = plan_merge(
+            &parent_in_joined,
+            &parent_is_join_key,
+            &inherited_in_joined,
+            joined_row.len(),
+        );
+        let map: IndexMap<String, Value> = plan
+            .map
+            .iter()
+            .map(|item| {
+                let (k, v) = match *item {
+                    (MergeKey::Parent(i), MergeValue::Parent(_)) => parent.get_index(i),
+                    (MergeKey::Joined(j), MergeValue::Joined(_)) => joined_row.get_index(j),
+                    _ => None,
                 }
-                ColumnLookup::Ambiguous => {
-                    ambiguous.push(k.clone());
-                }
-                ColumnLookup::Missing | ColumnLookup::Resolved(_) => {}
-            }
-        }
-        for (k, v) in joined_row {
-            // `if k not in merged`: a name the parent has (ambiguous or not) stays.
-            let existing = if inherited.is_some_and(|names| names.contains(k)) {
-                ColumnOrigin::Ambiguous
-            } else if parent.contains_key(k) {
-                ColumnOrigin::Unique(PARENT_TABLE)
-            } else {
-                ColumnOrigin::Absent
-            };
-            let origin = merge_column_origin(existing, JOINED_TABLE, k == join_key);
-            if lookup_unqualified(origin) == ColumnLookup::Resolved(JOINED_TABLE) {
-                map.insert(k.clone(), v.clone());
-            }
-        }
-        if let Some(names) = inherited {
-            for name in names {
-                let origin = merge_optional_column(
-                    ColumnOrigin::Ambiguous,
-                    JOINED_TABLE,
-                    joined_row.contains_key(name),
-                    name == join_key,
-                );
-                if lookup_unqualified(origin) == ColumnLookup::Ambiguous
-                    && !ambiguous.contains(name)
-                {
-                    ambiguous.push(name.clone());
-                }
-            }
-        }
+                .expect("plan_merge pairs each key with its own column's value");
+                (k.clone(), v.clone())
+            })
+            .collect();
+        let ambiguous: Vec<String> = plan
+            .ambiguous
+            .iter()
+            .map(|key| match *key {
+                MergeKey::Parent(i) => parent.get_index(i).map(|(k, _)| k),
+                MergeKey::Inherited(a) => inherited.get(a),
+                MergeKey::Joined(_) => None,
+            })
+            .map(|k| {
+                k.expect("plan_merge names only parent or inherited columns")
+                    .clone()
+            })
+            .collect();
         if !ambiguous.is_empty() {
             log::debug!(
                 "Ambiguous columns {ambiguous:?} shared between {parent_source} and {nested_source} \

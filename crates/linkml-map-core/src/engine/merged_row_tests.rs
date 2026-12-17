@@ -321,3 +321,111 @@ fn merge_carries_ambiguity_and_tables_down() {
     assert_eq!(level2.table("Country"), Some(Some(&country)));
     assert_eq!(level2.table("Other"), None);
 }
+
+// ── `MergedRow::merge` against a line-for-line port of upstream `_merge_rows` ──
+
+mod against_upstream {
+    use indexmap::IndexMap;
+    use proptest::prelude::*;
+
+    use super::super::MergedRow;
+    use crate::value::Value;
+
+    const NAMES: [&str; 6] = ["id", "k", "a", "b", "c", "d"];
+
+    /// An upstream merged row: `None` is the `_AMBIGUOUS` sentinel.
+    type PyRow = IndexMap<String, Option<Value>>;
+
+    /// `_merge_rows(parent_row, joined_row, join_key, ...)`, line for line.
+    fn py_merge_rows(parent: &PyRow, joined: &IndexMap<String, Value>, join_key: &str) -> PyRow {
+        let ambiguous: Vec<&String> = parent
+            .keys()
+            .filter(|k| joined.contains_key(*k) && *k != join_key)
+            .collect();
+        let mut merged = PyRow::new();
+        for (k, v) in parent {
+            merged.insert(
+                k.clone(),
+                if ambiguous.contains(&k) {
+                    None
+                } else {
+                    v.clone()
+                },
+            );
+        }
+        for (k, v) in joined {
+            if !merged.contains_key(k) {
+                merged.insert(k.clone(), Some(v.clone()));
+            }
+        }
+        merged
+    }
+
+    fn row(keys: &[usize], tag: &str) -> IndexMap<String, Value> {
+        keys.iter()
+            .map(|&k| {
+                (
+                    NAMES[k].to_owned(),
+                    Value::Str(format!("{tag}:{}", NAMES[k])),
+                )
+            })
+            .collect()
+    }
+
+    /// Core's `(map, ambiguous)` against upstream's merged row: the same items
+    /// other than `_AMBIGUOUS`, in order, and the same ambiguous names.
+    fn check(merged: &MergedRow<'_>, py: &PyRow) -> Result<(), TestCaseError> {
+        let unambiguous: IndexMap<String, Value> = py
+            .iter()
+            .filter_map(|(k, v)| v.clone().map(|v| (k.clone(), v)))
+            .collect();
+        prop_assert_eq!(
+            merged.map.iter().collect::<Vec<_>>(),
+            unambiguous.iter().collect::<Vec<_>>()
+        );
+        let mut got: Vec<&str> = merged
+            .ambiguous
+            .as_deref()
+            .unwrap_or_default()
+            .iter()
+            .map(String::as_str)
+            .collect();
+        let mut want: Vec<&str> = py
+            .iter()
+            .filter(|(_, v)| v.is_none())
+            .map(|(k, _)| k.as_str())
+            .collect();
+        prop_assert!(got.len() == got.iter().collect::<std::collections::HashSet<_>>().len());
+        got.sort_unstable();
+        want.sort_unstable();
+        prop_assert_eq!(got, want);
+        Ok(())
+    }
+
+    fn unique() -> impl Strategy<Value = Vec<usize>> {
+        proptest::sample::subsequence((0..NAMES.len()).collect::<Vec<_>>(), 0..=NAMES.len())
+            .prop_shuffle()
+    }
+
+    proptest! {
+        /// Two merges deep, as a nested derivation inside a nested derivation.
+        #[test]
+        fn merge_matches_upstream(
+            parent in unique(), joined1 in unique(), joined2 in unique(),
+            key1 in 0..NAMES.len(), key2 in 0..NAMES.len(),
+        ) {
+            let parent_row = row(&parent, "p");
+            let j1 = row(&joined1, "j1");
+            let j2 = row(&joined2, "j2");
+            let py0: PyRow = parent_row.iter().map(|(k, v)| (k.clone(), Some(v.clone()))).collect();
+
+            let level1 = MergedRow::merge(&parent_row, None, &j1, NAMES[key1], "P", "J1");
+            let py1 = py_merge_rows(&py0, &j1, NAMES[key1]);
+            check(&level1, &py1)?;
+
+            let level2 = MergedRow::merge(&level1.map, Some(&level1), &j2, NAMES[key2], "J1", "J2");
+            let py2 = py_merge_rows(&py1, &j2, NAMES[key2]);
+            check(&level2, &py2)?;
+        }
+    }
+}

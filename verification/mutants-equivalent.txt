@@ -60,3 +60,12 @@ reason: minused is (used + n) * 2, which is even, and usize::MAX / 2 is odd (2^6
 
 mutant: pyset_table::SlotTable::drop_dummies: if minused < usize::MAX / 2 {
 reason: minused_for_add returns used * 4, used * 2 or usize::MAX; the first two are even and the last is not usize::MAX / 2, which is odd (2^63 - 1 or 2^31 - 1), so minused never equals the bound.
+
+mutant: schema_rules::index_entries: pos.push(1);
+reason: pos[j] is a placeholder read only once has[j] is true, and every write of has[j] = true also writes pos[j], so its initial value is never read.
+
+mutant: merged_row::plan_merge: let origin = merge_column_origin(existing[j], JOINED_TABLE, true);
+reason: a joined column is kept only when its origin becomes Unique(JOINED_TABLE), which needs existing Absent; the join-key flag changes only the Unique(PARENT_TABLE) case, whose result (Unique(PARENT_TABLE) or Ambiguous) is dropped either way, and the join key itself is handled in the parent loop.
+
+mutant: merged_row::plan_merge: true,
+reason: the inherited loop always passes existing = Ambiguous, which merge_optional_column keeps whatever the join-key flag.

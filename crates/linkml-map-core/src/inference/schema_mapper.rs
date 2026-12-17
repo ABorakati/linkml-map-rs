@@ -13,7 +13,7 @@ use std::{path::Path, rc::Rc};
 
 use indexmap::IndexMap;
 use linkml_map_verified::schema_rules::{
-    CollectionCastKind, CopyDirectiveFlags, apply_copy_directive_strict, derive_slot_cardinality,
+    self, CollectionCastKind, CopyKey, CopyValue, derive_slot_cardinality,
 };
 use serde_json::Value as Json;
 
@@ -98,141 +98,132 @@ impl SchemaMapper {
         }
     }
 
-    fn copy_dict(
+    /// `_copy_dict(copy_directive, src_elements, tgt_elements)`.
+    ///
+    /// The loops are the verified [`schema_rules::copy_dict`] kernel; this glue
+    /// names the keys by position (a target key by its source position, if the
+    /// source has it), evaluates Python's `element in exclude` and `for element
+    /// in include`, and turns the kernel's items back into the dict.
+    ///
+    /// PARITY: upstream mutates `tgt_elements` before it raises; here the target
+    /// is left as it was. A raise ends `derive_schema`, so nothing reads it.
+    pub(super) fn copy_dict(
         &self,
         copy_directive: &CopyDirective,
         src_elements: &Shared<IndexMap<String, Node>>,
         tgt_elements: &Shared<IndexMap<String, Node>>,
     ) -> MetamodelResult<()> {
-        let flags = CopyDirectiveFlags {
-            copy_all: copy_directive.copy_all == Some(true),
-            exclude_all: copy_directive.exclude_all == Some(true),
-        };
-        let src_entries: Vec<(String, Node)> = src_elements
-            .borrow()
-            .iter()
-            .map(|(k, v)| (k.clone(), v.clone()))
-            .collect();
-        let mut present: Vec<bool> = {
+        let new_tgt = {
+            let src = src_elements.borrow();
             let tgt = tgt_elements.borrow();
-            src_entries
-                .iter()
-                .map(|(k, _)| tgt.contains_key(k))
-                .collect()
+            let tgt_src: Vec<Option<usize>> = tgt.keys().map(|k| src.get_index_of(k)).collect();
+            // `if copy_directive.exclude: for element in src_elements: if element in exclude`
+            let excluded: Vec<bool> = match copy_directive.exclude.as_ref() {
+                Some(exclude) if json_truthy(Some(exclude)) => src
+                    .keys()
+                    .map(|element| py_in(exclude, element))
+                    .collect::<MetamodelResult<_>>()?,
+                _ => vec![false; src.len()],
+            };
+            // `if copy_directive.include: for element in copy_directive.include`; a
+            // non-iterable `include` raises only once the earlier loops are done.
+            let include: MetamodelResult<Vec<Option<usize>>> = match copy_directive.include.as_ref()
+            {
+                Some(include) if json_truthy(Some(include)) => py_iter(include)
+                    .map(|names| names.iter().map(|e| src.get_index_of(e)).collect()),
+                _ => Ok(Vec::new()),
+            };
+            let items = match schema_rules::copy_dict(
+                src.len(),
+                &tgt_src,
+                copy_directive.copy_all == Some(true),
+                &excluded,
+                copy_directive.exclude_all == Some(true),
+                include.as_deref().unwrap_or_default(),
+            ) {
+                Ok(items) => items,
+                // PARITY: `del tgt_elements[element]` for an excluded source element
+                // the target lacks (no `copy_all`) raises KeyError.
+                Err(j) => {
+                    return err(format!(
+                        "KeyError: '{}'",
+                        src.get_index(j).expect("source position").0
+                    ));
+                }
+            };
+            include?;
+            items
+                .into_iter()
+                .map(|(key, value)| {
+                    let key = match key {
+                        CopyKey::Source(j) => src.get_index(j).expect("source position").0,
+                        CopyKey::TargetOnly(i) => tgt.get_index(i).expect("target position").0,
+                        CopyKey::NotInSource => {
+                            unreachable!("the kernel only returns keys of the two dicts")
+                        }
+                    };
+                    let value = match value {
+                        CopyValue::Source(j) => src.get_index(j).expect("source position").1,
+                        CopyValue::Target(i) => tgt.get_index(i).expect("target position").1,
+                    };
+                    (key.clone(), value.clone())
+                })
+                .collect::<IndexMap<String, Node>>()
         };
-
-        let mut exclude_indices = Vec::new();
-        let mut is_excluded = vec![false; src_entries.len()];
-        if json_truthy(copy_directive.exclude.as_ref()) {
-            let exclude = copy_directive.exclude.as_ref().expect("truthy");
-            for (i, (element, _)) in src_entries.iter().enumerate() {
-                if py_in(exclude, element)? {
-                    exclude_indices.push(i);
-                    is_excluded[i] = true;
-                }
-            }
-        }
-
-        let include_res: MetamodelResult<Vec<usize>> = if json_truthy(copy_directive.include.as_ref())
-        {
-            py_iter(copy_directive.include.as_ref().expect("truthy")).map(|elems| {
-                let src = src_elements.borrow();
-                elems
-                    .into_iter()
-                    .filter_map(|e| src.get_index_of(&e))
-                    .collect()
-            })
-        } else {
-            Ok(Vec::new())
-        };
-        let include_slice: &[usize] = match &include_res {
-            Ok(v) => v.as_slice(),
-            Err(_) => &[],
-        };
-
-        if let Err(idx) =
-            apply_copy_directive_strict(&mut present, flags, &exclude_indices, include_slice)
-        {
-            // PARITY: schema_mapper.py `_copy_dict` does `del tgt_elements[element]`
-            // for every excluded source element, so excluding something that was
-            // never copied (no `copy_all`) raises KeyError.
-            return err(format!("KeyError: '{}'", src_entries[idx].0));
-        }
-        let include_indices = include_res?;
-
-        let mut tgt = tgt_elements.borrow_mut();
-        if flags.exclude_all {
-            tgt.clear();
-            for &idx in &include_indices {
-                if present[idx] {
-                    let (k, v) = &src_entries[idx];
-                    tgt.insert(k.clone(), v.clone());
-                }
-            }
-        } else {
-            if flags.copy_all {
-                for (i, (k, v)) in src_entries.iter().enumerate() {
-                    if present[i] && !is_excluded[i] {
-                        tgt.insert(k.clone(), v.clone());
-                    }
-                }
-            }
-            for &idx in &exclude_indices {
-                tgt.shift_remove(&src_entries[idx].0);
-            }
-            for &idx in &include_indices {
-                if present[idx] {
-                    let (k, v) = &src_entries[idx];
-                    tgt.insert(k.clone(), v.clone());
-                }
-            }
-        }
+        *tgt_elements.borrow_mut() = new_tgt;
         Ok(())
     }
 
-    // PARITY: kept as a line-for-line port of upstream's four-step directive
-    // (`copy_all` appends, `exclude` removes the first match, `exclude_all`
-    // clears, `include` appends), not routed through
-    // `schema_rules::apply_copy_directive`: a list keeps duplicates and
-    // first-occurrence removal, which the set-membership kernel cannot model.
+    /// `_copy_list(copy_directive, src_elements, tgt_elements)`.
+    ///
+    /// The loops are the verified [`schema_rules::copy_list`] kernel over
+    /// interned elements: equal strings get equal ids. A non-string element gets
+    /// an id of its own (Python's `==` between a `str` and anything else is
+    /// false; a class's `slots` hold only names).
     pub(super) fn copy_list(
         &self,
         copy_directive: &CopyDirective,
         src_elements: &Shared<Vec<Node>>,
         tgt_elements: &Shared<Vec<Node>>,
     ) -> MetamodelResult<()> {
-        let contains = |list: &Shared<Vec<Node>>, element: &str| {
-            list.borrow().iter().any(|n| n.as_str() == Some(element))
+        // `for element in copy_directive.exclude` / `.include`, when truthy. Both are
+        // read before any change; no earlier step can raise, so the order of the
+        // raises is upstream's.
+        let iter_if_truthy = |v: Option<&Json>| -> MetamodelResult<Vec<String>> {
+            match v {
+                Some(v) if json_truthy(Some(v)) => py_iter(v),
+                _ => Ok(Vec::new()),
+            }
         };
-        if copy_directive.copy_all == Some(true) {
-            let src: Vec<Node> = src_elements.borrow().clone();
-            for element in src {
-                if !contains(tgt_elements, element.as_str().unwrap_or_default()) {
-                    tgt_elements.borrow_mut().push(element);
-                }
+        let exclude = iter_if_truthy(copy_directive.exclude.as_ref())?;
+        let include = iter_if_truthy(copy_directive.include.as_ref())?;
+
+        let mut nodes: Vec<Node> = Vec::new();
+        let mut ids: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+        let mut intern = |node: &Node| match node.as_str() {
+            Some(s) => *ids.entry(s.to_owned()).or_insert_with(|| {
+                nodes.push(node.clone());
+                nodes.len() - 1
+            }),
+            None => {
+                nodes.push(node.clone());
+                nodes.len() - 1
             }
-        }
-        if json_truthy(copy_directive.exclude.as_ref()) {
-            for element in py_iter(copy_directive.exclude.as_ref().expect("truthy"))? {
-                let pos = tgt_elements
-                    .borrow()
-                    .iter()
-                    .position(|n| n.as_str() == Some(element.as_str()));
-                if let Some(pos) = pos {
-                    tgt_elements.borrow_mut().remove(pos);
-                }
-            }
-        }
-        if copy_directive.exclude_all == Some(true) {
-            tgt_elements.borrow_mut().clear();
-        }
-        if json_truthy(copy_directive.include.as_ref()) {
-            for element in py_iter(copy_directive.include.as_ref().expect("truthy"))? {
-                if contains(src_elements, &element) && !contains(tgt_elements, &element) {
-                    tgt_elements.borrow_mut().push(Node::str(element));
-                }
-            }
-        }
+        };
+        let tgt_ids: Vec<usize> = tgt_elements.borrow().iter().map(&mut intern).collect();
+        let src_ids: Vec<usize> = src_elements.borrow().iter().map(&mut intern).collect();
+        let exclude_ids: Vec<usize> = exclude.into_iter().map(|e| intern(&Node::str(e))).collect();
+        let include_ids: Vec<usize> = include.into_iter().map(|e| intern(&Node::str(e))).collect();
+
+        let out = schema_rules::copy_list(
+            &src_ids,
+            tgt_ids,
+            copy_directive.copy_all == Some(true),
+            &exclude_ids,
+            copy_directive.exclude_all == Some(true),
+            &include_ids,
+        );
+        *tgt_elements.borrow_mut() = out.into_iter().map(|id| nodes[id].clone()).collect();
         Ok(())
     }
 

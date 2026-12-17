@@ -63,6 +63,7 @@ pub mod merged_row;
 pub mod model;
 pub mod ordered_run;
 pub mod parser_depth;
+pub mod pydict;
 pub mod pyset_probe;
 pub mod pyset_table;
 pub mod reorder_buffer;
