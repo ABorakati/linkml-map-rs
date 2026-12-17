@@ -884,10 +884,15 @@ impl<'s> ObjectTransformer<'s> {
             // 1c. aggregation_operation — reduce a multivalued source to a scalar
             //     (or a collection, for List/Set/Array).
             //
+            // PARITY: an extension of this port. Upstream v0.6.0 (and `main` as
+            // of 2026-12) declares `aggregation_operation` in its datamodel but
+            // `_derive_slot` never reads it, so upstream falls through to the
+            // branches below; there is no `_apply_aggregation_over_join`.
+            //
             // Join path (#188): when `populated_from` is "alias.field" and a
             // LookupIndex is attached, gather ALL matching rows from the join
             // table, pluck `field` from each, and aggregate over the resulting
-            // list.  Mirrors Python `_apply_aggregation_over_join`.
+            // list.
             //
             // Otherwise read the source list from `populated_from` (else same-
             // name slot) and aggregate as before.
