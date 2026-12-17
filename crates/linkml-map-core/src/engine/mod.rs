@@ -1040,7 +1040,12 @@ impl<'s> ObjectTransformer<'s> {
         row: &RowBindings,
         target_attrs: Option<&IndexMap<String, Value>>,
     ) -> Result<Value> {
-        if slot_deriv.value_mappings.is_none() && slot_deriv.expression_mappings.is_none() {
+        // PARITY: `if (slot_derivation.value_mappings or slot_derivation.expression_mappings)`
+        // (object_transformer.py::_derive_slot): an empty mapping table is falsy,
+        // so `value_mappings: {}` leaves the value alone rather than nulling it.
+        if slot_deriv.value_mappings.as_ref().is_none_or(|m| m.is_empty())
+            && slot_deriv.expression_mappings.as_ref().is_none_or(|m| m.is_empty())
+        {
             return Ok(raw);
         }
         if raw.is_null() {

@@ -1,6 +1,8 @@
 //! Verified slot-derivation precedence and multi-source resolution kernel for `linkml-map-core::engine`.
 
 #[cfg(verus_keep_ghost)]
+use crate::model;
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 /// Resolution state of a single deduplicated candidate source slot in a row.
@@ -27,11 +29,14 @@ pub enum SourceResolveError {
 
 /// Which derivation branch `_derive_slot` selects for a target slot.
 ///
-/// Covers the core branches of upstream `ObjectTransformer._derive_slot`
-/// (`value` > `expr` > `populated_from` > `sources` > implicit same-name copy).
-/// The specialised branches the engine checks between `value` and `expr`
-/// (`unit_conversion`, `pivot_operation`, `aggregation_operation`) and the
-/// nested `class_derivations` branch after `sources` are not modelled here.
+/// The branches of [`crate::model::Branch`] this kernel distinguishes
+/// (`value` > `expr` > `populated_from` > `sources` > implicit same-name copy),
+/// with the implicit copy split in two: `ImplicitCopy` when the row holds a value
+/// under the slot's own name, `Omit` when it does not (upstream has no omit
+/// branch: the copy then gives null). The branches the engine checks between
+/// `value` and `expr` (`unit_conversion`, `pivot_operation`, and the engine-only
+/// `aggregation_operation`) and the nested `class_derivations` branch after
+/// `sources` are outside this kernel's inputs.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum SlotStrategy {
@@ -44,25 +49,65 @@ pub enum SlotStrategy {
 }
 
 crate::verus_only! {
-    pub open spec fn is_missing(cell: SourceCell) -> bool {
-        cell == SourceCell::Missing
+    /// The kernel's cells are the model's cells with the values erased.
+    pub open spec fn to_model_cell(cell: SourceCell) -> model::Cell<()> {
+        match cell {
+            SourceCell::Missing => model::Cell::Missing,
+            SourceCell::Present => model::Cell::Value(()),
+            SourceCell::Ambiguous => model::Cell::Ambiguous,
+        }
     }
 
-    pub open spec fn all_missing(cells: Seq<SourceCell>) -> bool {
-        forall|k: int| 0 <= k < cells.len() ==> cells[k] == SourceCell::Missing
+    pub open spec fn model_cells(cells: Seq<SourceCell>) -> Seq<model::Cell<()>> {
+        cells.map_values(|c: SourceCell| to_model_cell(c))
     }
 
-    pub open spec fn unique_at(cells: Seq<SourceCell>, idx: int, kind: SourceCell) -> bool {
-        0 <= idx < cells.len()
-            && cells[idx] == kind
-            && forall|k: int| 0 <= k < cells.len() && k != idx ==> cells[k] == SourceCell::Missing
+    /// How a kernel result reads as a [`model::SourcesResolution`].
+    pub open spec fn as_model_resolution(
+        res: Result<Option<usize>, SourceResolveError>,
+    ) -> model::SourcesResolution {
+        match res {
+            Ok(None) => model::SourcesResolution::Absent,
+            Ok(Some(i)) => model::SourcesResolution::Selected(i as int),
+            Err(SourceResolveError::Ambiguous(i)) => model::SourcesResolution::AmbiguousError(i as int),
+            Err(SourceResolveError::Multiple) => model::SourcesResolution::Multiple,
+        }
     }
 
-    pub open spec fn has_multiple_non_missing(cells: Seq<SourceCell>) -> bool {
-        exists|i: int, j: int|
-            0 <= i < j < cells.len()
-                && !is_missing(#[trigger] cells[i])
-                && !is_missing(#[trigger] cells[j])
+    /// The kernel's name for the model's branch. `copy_included` says whether the
+    /// row holds a value under the slot's own name; the branches outside the
+    /// kernel's inputs never arise (their flags are false).
+    pub open spec fn strategy_of(branch: model::Branch, copy_included: bool) -> SlotStrategy {
+        match branch {
+            model::Branch::Value => SlotStrategy::Value,
+            model::Branch::Expr => SlotStrategy::Expr,
+            model::Branch::PopulatedFrom => SlotStrategy::PopulatedFrom,
+            model::Branch::Sources => SlotStrategy::Sources,
+            model::Branch::ImplicitCopy => if copy_included {
+                SlotStrategy::ImplicitCopy
+            } else {
+                SlotStrategy::Omit
+            },
+            _ => SlotStrategy::Omit,
+        }
+    }
+
+    /// The model's branch flags for the fields the kernel takes.
+    pub open spec fn kernel_flags(
+        has_value: bool,
+        has_expr: bool,
+        has_populated_from: bool,
+        has_sources: bool,
+    ) -> model::BranchFlags {
+        model::BranchFlags {
+            value: has_value,
+            unit_conversion: false,
+            pivot_operation: false,
+            expr: has_expr,
+            populated_from: has_populated_from,
+            sources: has_sources,
+            class_derivations: false,
+        }
     }
 
     pub open spec fn resolve_loop_inv(
@@ -84,69 +129,88 @@ crate::verus_only! {
             }
     }
 
-    pub open spec fn expected_slot_strategy(
-        has_value: bool,
-        has_expr: bool,
-        has_populated_from: bool,
-        has_sources: bool,
-        copy_included: bool,
-    ) -> SlotStrategy {
-        if has_value {
-            SlotStrategy::Value
-        } else if has_expr {
-            SlotStrategy::Expr
-        } else if has_populated_from {
-            SlotStrategy::PopulatedFrom
-        } else if has_sources {
-            SlotStrategy::Sources
-        } else if copy_included {
-            SlotStrategy::ImplicitCopy
-        } else {
-            SlotStrategy::Omit
-        }
+    proof fn lemma_model_cells_missing(cells: Seq<SourceCell>)
+        ensures
+            model_cells(cells).len() == cells.len(),
+            forall|k: int| 0 <= k < cells.len() ==> (#[trigger] model_cells(cells)[k] is Missing
+                <==> cells[k] == SourceCell::Missing),
+            forall|k: int| 0 <= k < cells.len() ==> (model_cells(cells)[k] is Ambiguous
+                <==> #[trigger] cells[k] == SourceCell::Ambiguous),
+    {
     }
 
-    pub proof fn lemma_multiple_witness(cells: Seq<SourceCell>, i: int, j: int)
+    /// What the model-level `ensures` of [`resolve_single_source_index`] means in
+    /// the kernel's own terms (the properties `verification/README.md` lists): it
+    /// follows from the model, so nothing is lost by stating the spec there.
+    pub proof fn lemma_resolution_properties(
+        cells: Seq<SourceCell>,
+        res: Result<Option<usize>, SourceResolveError>,
+    )
         requires
-            0 <= i < j < cells.len(),
-            !is_missing(cells[i]),
-            !is_missing(cells[j]),
+            as_model_resolution(res) == model::resolve_source_cells(
+                model_cells(cells),
+                model::engine_ambiguous_source_policy(),
+            ),
         ensures
-            has_multiple_non_missing(cells),
-            !all_missing(cells),
-            forall|idx: int| !unique_at(cells, idx, SourceCell::Present),
-            forall|idx: int| !unique_at(cells, idx, SourceCell::Ambiguous),
-    {}
+            res == Ok::<Option<usize>, SourceResolveError>(None) <==> forall|k: int|
+                0 <= k < cells.len() ==> cells[k] == SourceCell::Missing,
+            forall|i: usize| res == Ok::<Option<usize>, SourceResolveError>(Some(i)) ==> {
+                &&& i < cells.len()
+                &&& cells[i as int] == SourceCell::Present
+                &&& forall|k: int| 0 <= k < cells.len() && k != i ==> cells[k] == SourceCell::Missing
+            },
+            forall|i: usize| res == Err::<Option<usize>, SourceResolveError>(SourceResolveError::Ambiguous(i)) ==> {
+                &&& i < cells.len()
+                &&& cells[i as int] == SourceCell::Ambiguous
+                &&& forall|k: int| 0 <= k < cells.len() && k != i ==> cells[k] == SourceCell::Missing
+            },
+            res == Err::<Option<usize>, SourceResolveError>(SourceResolveError::Multiple) <==> exists|i: int, j: int|
+                0 <= i < j < cells.len() && cells[i] != SourceCell::Missing && cells[j] != SourceCell::Missing,
+    {
+        let mc = model_cells(cells);
+        lemma_model_cells_missing(cells);
+        model::theorem_pick_multiple_iff_two_present(mc);
+        if exists|i: int, j: int|
+            0 <= i < j < cells.len() && cells[i] != SourceCell::Missing && cells[j] != SourceCell::Missing {
+            let (i, j) = choose|i: int, j: int|
+                0 <= i < j < cells.len() && cells[i] != SourceCell::Missing && cells[j] != SourceCell::Missing;
+            assert(model::present_at(mc, i) && model::present_at(mc, j));
+        }
+        if model::pick(mc) == model::Pick::Multiple {
+            let (i, j) = choose|i: int, j: int| i != j && model::present_at(mc, i) && model::present_at(mc, j);
+            if i < j {
+                assert(cells[i] != SourceCell::Missing && cells[j] != SourceCell::Missing);
+            } else {
+                assert(cells[j] != SourceCell::Missing && cells[i] != SourceCell::Missing);
+            }
+        }
+        if model::pick(mc) is One {
+            let c = choose|c: int| model::only_present_at(mc, c);
+            assert(model::only_present_at(mc, c));
+        }
+    }
 }
 
 /// Resolve a slice of deduplicated candidate source cells into at most one concrete source index.
 ///
-/// Precedence matches `linkml-map-core::engine::sources`:
+/// The spec is [`crate::model::resolve_source_cells`] (upstream `_resolve_sources`)
+/// under [`crate::model::engine_ambiguous_source_policy`]; in the kernel's terms
+/// ([`lemma_resolution_properties`]):
 /// - Two or more non-missing cells (including any `Ambiguous` cell) yield `Err(SourceResolveError::Multiple)`.
 /// - One non-missing cell that is `Ambiguous` yields `Err(SourceResolveError::Ambiguous(idx))` (never leaks as `Ok`).
 /// - One non-missing cell that is `Present` yields `Ok(Some(idx))`.
 /// - Zero non-missing cells yields `Ok(None)`.
 #[cfg_attr(verus_keep_ghost, verus_spec(res =>
     ensures
-        // 1. No-Sentinel-Leakage: never returns Ok(Some(idx)) pointing to an Ambiguous cell
+        // The model's `_resolve_sources` under the engine's ambiguity policy.
+        as_model_resolution(res) == model::resolve_source_cells(
+            model_cells(cells@),
+            model::engine_ambiguous_source_policy(),
+        ),
         match res {
-            Ok(Some(idx)) => idx < cells.len() && cells@[idx as int] != SourceCell::Ambiguous,
+            Ok(Some(idx)) | Err(SourceResolveError::Ambiguous(idx)) => idx < cells.len(),
             _ => true,
         },
-        // 2. Single-Present Soundness (and iff)
-        match res {
-            Ok(Some(idx)) => unique_at(cells@, idx as int, SourceCell::Present),
-            _ => forall|idx: int| !unique_at(cells@, idx, SourceCell::Present),
-        },
-        // 3. All-Missing (iff)
-        res == Ok(None) <==> all_missing(cells@),
-        // 4. Single-Ambiguous (iff)
-        match res {
-            Err(SourceResolveError::Ambiguous(idx)) => unique_at(cells@, idx as int, SourceCell::Ambiguous),
-            _ => forall|idx: int| !unique_at(cells@, idx, SourceCell::Ambiguous),
-        },
-        // 5. Multi-Source Detection (iff)
-        res == Err(SourceResolveError::Multiple) <==> has_multiple_non_missing(cells@),
 ))]
 pub fn resolve_single_source_index(
     cells: &[SourceCell],
@@ -166,7 +230,8 @@ pub fn resolve_single_source_index(
                 if let Some((prev, _)) = found {
                     #[cfg(verus_keep_ghost)]
                     proof! {
-                        lemma_multiple_witness(cells@, prev as int, i as int);
+                        lemma_model_cells_missing(cells@);
+                        model::lemma_pick_two_present(model_cells(cells@), prev as int, i as int);
                     }
                     let _ = prev;
                     return Err(SourceResolveError::Multiple);
@@ -177,7 +242,8 @@ pub fn resolve_single_source_index(
                 if let Some((prev, _)) = found {
                     #[cfg(verus_keep_ghost)]
                     proof! {
-                        lemma_multiple_witness(cells@, prev as int, i as int);
+                        lemma_model_cells_missing(cells@);
+                        model::lemma_pick_two_present(model_cells(cells@), prev as int, i as int);
                     }
                     let _ = prev;
                     return Err(SourceResolveError::Multiple);
@@ -188,6 +254,13 @@ pub fn resolve_single_source_index(
         i += 1;
     }
 
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        lemma_model_cells_missing(cells@);
+        if let Some((idx, _)) = found {
+            model::lemma_pick_one(model_cells(cells@), idx as int);
+        }
+    }
     match found {
         None => Ok(None),
         Some((idx, false)) => Ok(Some(idx)),
@@ -195,21 +268,20 @@ pub fn resolve_single_source_index(
     }
 }
 
-/// Classify which derivation strategy applies to a slot, in the order upstream
-/// `ObjectTransformer._derive_slot` tests its branches:
-/// `Value > Expr > PopulatedFrom > Sources > ImplicitCopy > Omit`.
+/// Classify which derivation strategy applies to a slot: the branch
+/// [`crate::model::spec_select_branch`] takes (upstream `_derive_slot`'s order,
+/// `Value > Expr > PopulatedFrom > Sources > ImplicitCopy`), with the implicit
+/// copy reported as `Omit` when `copy_included` is false, that is, when the row
+/// holds no value under the slot's own name and the copy gives null.
 ///
 /// `has_expr`, `has_populated_from` and `has_sources` mean "set and non-empty",
 /// as upstream's `elif slot_derivation.expr:` truthiness tests do.
 #[cfg_attr(verus_keep_ghost, verus_spec(res =>
     ensures
-        res == expected_slot_strategy(has_value, has_expr, has_populated_from, has_sources, copy_included),
-        (res == SlotStrategy::Value) <==> has_value,
-        (res == SlotStrategy::Expr) <==> (!has_value && has_expr),
-        (res == SlotStrategy::PopulatedFrom) <==> (!has_value && !has_expr && has_populated_from),
-        (res == SlotStrategy::Sources) <==> (!has_value && !has_expr && !has_populated_from && has_sources),
-        (res == SlotStrategy::ImplicitCopy) <==> (!has_value && !has_expr && !has_populated_from && !has_sources && copy_included),
-        (res == SlotStrategy::Omit) <==> (!has_value && !has_expr && !has_populated_from && !has_sources && !copy_included),
+        res == strategy_of(
+            model::spec_select_branch(kernel_flags(has_value, has_expr, has_populated_from, has_sources)),
+            copy_included,
+        ),
 ))]
 pub fn classify_slot_strategy(
     has_value: bool,
@@ -218,6 +290,23 @@ pub fn classify_slot_strategy(
     has_sources: bool,
     copy_included: bool,
 ) -> SlotStrategy {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        let flags = kernel_flags(has_value, has_expr, has_populated_from, has_sources);
+        let order = model::spec_branch_order();
+        model::lemma_branch_order_distinct();
+        if has_value {
+            model::lemma_first_firing_is_least(flags, order, 0, 0);
+        } else if has_expr {
+            model::lemma_first_firing_is_least(flags, order, 0, 3);
+        } else if has_populated_from {
+            model::lemma_first_firing_is_least(flags, order, 0, 4);
+        } else if has_sources {
+            model::lemma_first_firing_is_least(flags, order, 0, 5);
+        } else {
+            model::lemma_first_firing_none(flags, order, 0);
+        }
+    }
     if has_value {
         SlotStrategy::Value
     } else if has_expr {

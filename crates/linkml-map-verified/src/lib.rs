@@ -33,6 +33,7 @@ pub mod inheritance;
 pub mod inverter_rules;
 pub mod lexer_brackets;
 pub mod merged_row;
+pub mod model;
 pub mod parser_depth;
 pub mod pyset_probe;
 pub mod reorder_buffer;

@@ -42,7 +42,7 @@ suite (`tests/differential/`), not on the proof.
 | --- | --- | --- | --- |
 | [`lexer_brackets.rs`](../crates/linkml-map-verified/src/lexer_brackets.rs) | [`expr/lexer.rs`](../crates/linkml-map-core/src/expr/lexer.rs) | `BracketTracker`: `bracket_floor <= level <= MAX_BRACKET_LEVEL` and `fstring_level <= 150` after every operation; no overflow or underflow; `enter_fstring_field` fails without changing state at either limit; `exit_fstring_field` restores the saved `level` and `bracket_floor`. | That the lexer pairs every enter with its own exit (it does, by recursion). `BracketSave` fields are private, so a save can only come from `enter_fstring_field`. |
 | [`parser_depth.rs`](../crates/linkml-map-verified/src/parser_depth.rs) | [`expr/parser.rs`](../crates/linkml-map-core/src/expr/parser.rs) | `DepthTracker`: `depth <= max_depth` always; `enter` succeeds iff `depth < max_depth` and then adds exactly 1; `exit` subtracts 1, saturating at 0. | That the parser pairs `enter` and `exit` (it does, structurally). |
-| [`slot_precedence.rs`](../crates/linkml-map-verified/src/slot_precedence.rs) | [`engine/sources.rs`](../crates/linkml-map-core/src/engine/sources.rs) | `resolve_single_source_index`: `Ok(None)` iff every cell is missing; `Ok(Some(i))` iff exactly one cell is present; an ambiguous cell is never returned as a value (`_AMBIGUOUS` non-leakage); two or more non-missing cells give `Multiple`. | Core filters nulls before building cells, so the `Missing` cases never arise on the production path. |
+| [`slot_precedence.rs`](../crates/linkml-map-verified/src/slot_precedence.rs) | [`engine/sources.rs`](../crates/linkml-map-core/src/engine/sources.rs) | `resolve_single_source_index` equals the shared model's `_resolve_sources` (`model::resolve_source_cells`) under the engine's ambiguity policy. Hence `Ok(None)` iff every cell is missing, `Ok(Some(i))` iff exactly one cell is present, a lone ambiguous cell gives `Ambiguous(i)` and never `Ok` (`_AMBIGUOUS` non-leakage), and two or more non-missing cells give `Multiple` (`lemma_resolution_properties`). | Core filters nulls before building cells, so the `Missing` cases never arise on the production path. |
 | [`decimal_exp.rs`](../crates/linkml-map-verified/src/decimal_exp.rs) | [`decimal.rs`](../crates/linkml-map-core/src/decimal.rs) | `adjusted_exp`, `checked_shift_exp_range`, `checked_add_exp_range`, `normalize_drop_count`, `validate_parsed_exp`: no `i64` overflow for any input, results equal the mathematical integer arithmetic, range checks exact; `validate_parsed_exp` enforces Python's `MIN_ETINY` / `MAX_EMAX` at parse time. | The `Decimal` struct invariant (`MIN_ETINY <= exp`, adjusted exponent `<= MAX_EMAX`): documented on the struct and enforced by `expect`, not verified. |
 | [`inheritance.rs`](../crates/linkml-map-verified/src/inheritance.rs) | [`normalize/inheritance.rs`](../crates/linkml-map-core/src/normalize/inheritance.rs) | `resolve_ancestors`: terminates (unvisited count decreases); no out-of-bounds indexing given `graph_valid`, which core builds by name lookup; output is duplicate-free, excludes the root and is closed under `is_a` / `mixins` edges. | Ancestor **order** (upstream insertion order) and minimality: any duplicate-free closed set satisfies the spec; order is pinned by tests and the differential suite. A `Cycle` error is not proved to name a real cycle. Recursion depth (stack) is unbounded. |
 | [`schema_rules.rs`](../crates/linkml-map-verified/src/schema_rules.rs) | [`inference/schema_mapper.rs`](../crates/linkml-map-core/src/inference/schema_mapper.rs) | `apply_copy_directive_strict` (the `_copy_dict` path): element-wise membership after `copy_all` -> `exclude` -> `exclude_all` -> `include`, and `Err(idx)` exactly when an `exclude` names an absent element (upstream's `KeyError`). `derive_slot_cardinality`: `inlined` / `inlined_as_list` for each cast. | Map order, value overwrite and the error text stay in unverified glue. The list path (`_copy_list`) is a direct upstream port, not this kernel. Production ignores the derived `multivalued` flag (parity). |
@@ -65,8 +65,34 @@ into the table above) or delete them.
 
 | Module | Items |
 | --- | --- |
-| `slot_precedence.rs` | `classify_slot_strategy` (`Value > Expr > PopulatedFrom > Sources > ImplicitCopy > Omit`). The engine dispatches through its own `if` chain; [`tests/slot_precedence_link.rs`](../crates/linkml-map-core/tests/slot_precedence_link.rs) runs the engine on all 16 combinations and fails if its order drifts from this kernel. |
+| `slot_precedence.rs` | `classify_slot_strategy`: the shared model's branch, restricted to value / expr / populated_from / sources (`Omit` is the implicit copy of an absent column). The engine dispatches through its own `if` chain; [`tests/slot_precedence_link.rs`](../crates/linkml-map-core/tests/slot_precedence_link.rs) runs the engine on all 32 combinations against it, and on all 256 field/row combinations against the model's executable twin. |
 | `reorder_buffer.rs` | `ReorderVecBuffer`, `drain_ready_seqs`, `reorder_permutation` |
+
+### Shared semantic model (`crates/linkml-map-verified/src/model.rs`)
+
+One spec-level statement of upstream `ObjectTransformer._derive_slot` for a
+single slot, written from `reference/upstream-python/` with an `// UPSTREAM:`
+citation on every rule: the branch order, and the values of the `value`,
+`expr` (evaluation left abstract), `populated_from` (with `missing_values` and
+`value_mappings`), `sources` and implicit-copy branches. Both the Tier 1 kernel
+specs in `slot_precedence.rs` and the Tier 2 file `verification/verus/slot_precedence.rs`
+are stated over it, so the two tiers cannot disagree on this slice.
+
+- **Known divergences are parameters.** Upstream's `_AMBIGUOUS` leak and the
+  engine's refusal are the two values of `AmbiguousSourcePolicy`;
+  `theorem_policies_differ_only_on_a_lone_ambiguous_source` proves that is the
+  only difference.
+- **Validated against upstream.** The executable twin `model::select_branch` is
+  proved equal to the spec. `tests/slot_precedence_link.rs` checks the engine
+  against it on all 256 field/row combinations and replays the model's example
+  lemmas; the same combinations and examples were checked against the released
+  `linkml-map` 0.6.0 wheel. That comparison found the empty-mapping-table bug
+  (`value_mappings: {}` nulled the value; upstream keeps it), now fixed.
+- **Not modelled yet:** the values of `unit_conversion`, slot-level pivot and
+  nested `class_derivations` (their place in the order is modelled), dotted
+  `populated_from`, `expression_mappings` contents, `offset` and
+  post-processing. The engine also has an `aggregation_operation` branch that
+  upstream 0.6.0 `_derive_slot` does not.
 
 ### Tier 2 — Standalone Idealised LinkML-Map Spec Proofs (`verification/verus/*.rs`)
 
@@ -74,17 +100,19 @@ Self-contained Verus files formalising the broader **Idealised LinkML-Map**
 semantics and end-to-end properties that span schema derivation, inheritance
 normalisation, and data transformation.
 
-These are hand-written models: no production code refers to them, so their
-theorems are statements about the model, not about `linkml-map-rs`. They also
-share no definitions with Tier 1 (for example, `schema_soundness.rs` models a
-single-mode copy directive, while `schema_rules.rs` implements the four-phase
-rule), so nothing forces the two tiers to agree.
+Except for `slot_precedence.rs`, these are hand-written models: no production
+code refers to them, so their theorems are statements about the model, not about
+`linkml-map-rs`, and they share no definitions with Tier 1 (for example,
+`schema_soundness.rs` models a single-mode copy directive, while
+`schema_rules.rs` implements the four-phase rule). `slot_precedence.rs` is
+stated over the shared model below; the others should move onto it as it
+grows.
 
 | File | Scope & Proved Properties |
 | --- | --- |
 | [`schema_soundness.rs`](verus/schema_soundness.rs) | **Idealised LinkML schema & `derive_schema` ↔ `map_object` type soundness**: well-typed source instances transform into target instances conforming to the derived schema; proves `copy_directive` preservation, cardinality casts (single ↔ multivalued), and enum / `value_mappings` preservation. |
 | [`spec_inheritance.rs`](verus/spec_inheritance.rs) | **`is_a` + `mixins` specification normalisation**: cycle-safe termination over arbitrary class-derivation inheritance graphs, preservation of explicit slot derivations over inherited ones, absence of duplicate slot derivations, and idempotence of normalisation. |
-| [`slot_precedence.rs`](verus/slot_precedence.rs) | **Slot-derivation precedence, multi-source merging, join ambiguity & ID minting** (inspired by `crates/linkml-map-core/src/engine/sources.rs` and `lookup_index.rs`): totality and exact priority order (`value > expr > populated_from > sources > implicit copy`, the branch order of upstream `_derive_slot`), `_AMBIGUOUS` sentinel non-leakage on joins/sources, multi-source conflict detection, and deterministic injective ID minting. |
+| [`slot_precedence.rs`](verus/slot_precedence.rs) | **Stated over the shared [`model.rs`](../crates/linkml-map-verified/src/model.rs)** (included with `#[path]`): precedence `value > unit_conversion > pivot > expr > populated_from > sources > class_derivations > implicit copy` and the truthiness of empty fields; `populated_from` refuses `_AMBIGUOUS`; no sentinel leakage under the engine's policy, while a lone ambiguous source leaks under upstream's; two or more candidates, sentinel included, give `Multiple sources`; single-source success and all-missing to null. Also merge-cell algebra and injective ID minting. |
 | [`expr_decimal_kernels.rs`](verus/expr_decimal_kernels.rs) | **Core pure kernels** (mirroring `expr/parser.rs`, `decimal.rs`, and `value.rs`): bounded-depth recursive-descent expression parser termination and depth restoration, checked `i64` decimal exponent arithmetic with canonical zero preservation, and Python-compatible `Value::py_eq` algebraic laws (symmetry, non-NaN reflexivity, NaN irreflexivity, `Bool`/`Int`/`Float` coherence). |
 | [`lexer_brackets.rs`](verus/lexer_brackets.rs) | **F-string & bracket nesting state machine** (standalone model of `crates/linkml-map-core/src/expr/lexer.rs`): panic-freedom (no integer overflow/underflow), bracket floor invariant (`bracket_floor <= level <= MAX_BRACKET_LEVEL`), exact state restoration on both `Ok` and `Err`, and guaranteed termination. |
 
@@ -149,7 +177,7 @@ done
 
 | Area | Idealised Spec (Verus) | Upstream Python Parity (`tests/differential/`) |
 | --- | --- | --- |
-| **Join `_AMBIGUOUS` sentinel leakage** | [`slot_precedence.rs`](verus/slot_precedence.rs) proves neither `populated_from` nor `sources` can ever return `Ok(v)` when any referenced cell is `Ambiguous`; both must fail with `AmbiguousColumn`. | Upstream `_resolve_sources` fails to check `_AMBIGUOUS`, leaking `!!python/object/apply:..._AmbiguousType []` in YAML, `<AMBIGUOUS>` in CSV/TSV, and `TypeError` in JSON. Rust deliberately refuses it; tracked in [`tests/differential/corpus/fa1c0134ade9/`](../tests/differential/corpus/fa1c0134ade9/expected_divergence.md). |
+| **Join `_AMBIGUOUS` sentinel leakage** | [`slot_precedence.rs`](verus/slot_precedence.rs) proves, over the shared model, that `populated_from` fails with `AmbiguousColumn` on an ambiguous cell; `sources` does so for a lone ambiguous candidate under the engine's policy and gives `Multiple sources` when two or more candidates hold something. `theorem_policies_differ_only_on_a_lone_ambiguous_source` proves that is the only place upstream and the engine differ in this slice. | Upstream `_resolve_sources` fails to check `_AMBIGUOUS`, leaking `!!python/object/apply:..._AmbiguousType []` in YAML, `<AMBIGUOUS>` in CSV/TSV, and `TypeError` in JSON. Rust deliberately refuses it; tracked in [`tests/differential/corpus/fa1c0134ade9/`](../tests/differential/corpus/fa1c0134ade9/expected_divergence.md). |
 | **Bound Python method leakage** | [`schema_soundness.rs`](verus/schema_soundness.rs) & [`expr_decimal_kernels.rs`](verus/expr_decimal_kernels.rs) restrict values to closed, serializable scalar/collection domains; unrepresentable callables cannot be produced as slot values. | Unrestricted `asteval` can return Python bound methods (e.g. `src.order_ref.count`), emitting non-deterministic pointer addresses in CSV/TSV and `!!python/name:None.count ''` in YAML. Rust fails cleanly; tracked in [`tests/differential/corpus/4e8eaa56153c/`](../tests/differential/corpus/4e8eaa56153c/expected_divergence.md). |
 | **PyYAML `\\\n` folding & YAML 1.1 quirks** | The idealised model operates on abstract typed values and schemas, independent of YAML emitter quirks, preserving exact string values across transformations. | PyYAML misreads double-quoted scalars folded across lines with `\` at a line end and cannot round-trip U+0085 (documented in [`docs/suggested-upstream-issues.md`](../docs/suggested-upstream-issues.md)); `linkml-map-rs` tracks emitter parity separately via `tests/differential/`. |
 | **Purpose & Gate** | Mathematical proof over *all* inputs (unbounded cases, zero `admit()` / `assume(false)`), enforced by [`.github/workflows/verus.yml`](../.github/workflows/verus.yml). | Concrete regression & Hypothesis differential fuzzing against pinned upstream Python, enforced by `differential` and `upstream-drift` CI jobs. |

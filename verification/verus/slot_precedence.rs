@@ -1,27 +1,48 @@
-//! Verus formal specification and machine-checked proof of Idealised
-//! LinkML-Map:
-//!   1. Slot-derivation precedence (`Value > Expr > PopulatedFrom > Sources > ImplicitCopy > Omit`, the branch order of upstream `ObjectTransformer._derive_slot`),
-//!   2. Join / multi-table ambiguity & `_AMBIGUOUS` sentinel non-leakage,
-//!   3. Multi-source conflict detection and single-source resolution,
-//!   4. Deterministic, injective ID minting (`mint_id`).
+//! Verus specification and machine-checked proof of LinkML-Map:
+//!   1. Slot-derivation precedence: the branch order of upstream
+//!      `ObjectTransformer._derive_slot`,
+//!   2. Join / multi-table ambiguity: merging cells, the `_AMBIGUOUS` sentinel,
+//!      and `populated_from` / `sources` resolution,
+//!   3. Deterministic, injective ID minting (`mint_id`).
 //!
-//! Inspired by `crates/linkml-map-core/src/engine/sources.rs` and
-//! `crates/linkml-map-core/src/engine/lookup_index.rs`.
+//! Sections 1 and 2 are stated over the shared semantic model in
+//! `crates/linkml-map-verified/src/model.rs`, included below as `model`. It is
+//! the same file the Tier 1 kernels (`slot_precedence.rs` in that crate) state
+//! their specs over, so these theorems and the kernel specs cannot disagree.
+//! The model cites upstream (`reference/upstream-python/...`) for every rule.
 //!
-//! Note on upstream Python parity vs. idealised specification:
-//!   In upstream Python `linkml-map` (bug `fa1c0134ade9`), `_resolve_sources`
-//!   treats a merged row's `_AMBIGUOUS` sentinel as an ordinary value, so when
-//!   a single ambiguous column is the only matching entry in `sources`, the
-//!   sentinel leaks out as the slot's derived value instead of raising an
-//!   ambiguous-column error. This file formalises the *idealised* specification
-//!   (matched by the deliberate divergence in `engine/sources.rs`): neither
-//!   `resolve_populated_from` nor `resolve_sources` may ever return `Ok(_)`
-//!   when any referenced source cell is `RowCell::Ambiguous`.
+//! Upstream parity vs. the engine: in upstream `linkml-map` (case
+//! `tests/differential/corpus/fa1c0134ade9`), `_resolve_sources` treats a merged
+//! row's `_AMBIGUOUS` sentinel as an ordinary value, so a lone ambiguous source
+//! leaks as the slot's value. `linkml-map-rs` raises the ambiguous-column error
+//! instead. The model makes this a parameter, `model::AmbiguousSourcePolicy`;
+//! the theorems below say which results hold under both policies and which
+//! under the engine's only. With two or more candidates holding something, the
+//! sentinel counts as one of them under both (`Multiple sources`, case
+//! `5ff6e29dfc7e`).
 //!
 //! Run with:
 //!     verus verification/verus/slot_precedence.rs
 
 use vstd::prelude::*;
+
+/// `model.rs` wraps its ghost items in `crate::verus_only!`; in this standalone
+/// file that is always Verus.
+#[macro_export]
+macro_rules! verus_only {
+    ($($tt:tt)*) => {
+        ::vstd::prelude::verus! { $($tt)* }
+    };
+}
+
+#[path = "../../crates/linkml-map-verified/src/model.rs"]
+pub mod model;
+
+use model::{
+    AmbiguousSourcePolicy, Branch, BranchFlags, Cell, Context, DeriveError, Derived, SlotDerivation,
+    derive_slot, dedup, engine_ambiguous_source_policy, flags_of, source_cells, spec_branch_order,
+    spec_select_branch,
+};
 
 verus! {
 
@@ -29,151 +50,51 @@ verus! {
 // 1. Slot-Derivation Precedence
 // ============================================================================
 
-/// Copy-directive fallback when no explicit derivation field is specified.
-#[derive(Copy, Clone, PartialEq, Eq)]
-pub enum CopyDirective {
-    CopyAll,
-    ExcludeAll,
-}
-
-/// Idealised slot-derivation specification.
-///
-/// Models the presence of each mutually-prioritised derivation directive on a
-/// `SlotDerivation`, together with the enclosing class's `CopyDirective`.
-#[derive(Copy, Clone, PartialEq, Eq)]
-pub struct SlotSpec {
-    pub expr: Option<u64>,
-    pub value: Option<u64>,
-    pub has_sources: bool,
-    pub populated_from: Option<u64>,
-    pub copy_directive: CopyDirective,
-}
-
-/// The resolved slot-derivation strategy.
-#[derive(Copy, Clone, PartialEq, Eq)]
-pub enum Strategy {
-    Value,
-    Expr,
-    PopulatedFrom,
-    Sources,
-    ImplicitCopy,
-    Omit,
-}
-
-/// Priority rank of each strategy:
-/// `Value (5) > Expr (4) > PopulatedFrom (3) > Sources (2) > ImplicitCopy (1) > Omit (0)`.
-pub open spec fn strategy_rank(s: Strategy) -> nat {
-    match s {
-        Strategy::Value => 5,
-        Strategy::Expr => 4,
-        Strategy::PopulatedFrom => 3,
-        Strategy::Sources => 2,
-        Strategy::ImplicitCopy => 1,
-        Strategy::Omit => 0,
-    }
-}
-
-/// Predicate stating whether strategy `s` is applicable to `spec`.
-pub open spec fn is_applicable(spec: SlotSpec, s: Strategy) -> bool {
-    match s {
-        Strategy::Expr => spec.expr.is_some(),
-        Strategy::Value => spec.value.is_some(),
-        Strategy::Sources => spec.has_sources,
-        Strategy::PopulatedFrom => spec.populated_from.is_some(),
-        Strategy::ImplicitCopy => spec.copy_directive == CopyDirective::CopyAll,
-        Strategy::Omit => true,
-    }
-}
-
-/// Pure specification of slot-derivation strategy classification.
-pub open spec fn strategy_spec(spec: SlotSpec) -> Strategy {
-    if spec.value.is_some() {
-        Strategy::Value
-    } else if spec.expr.is_some() {
-        Strategy::Expr
-    } else if spec.populated_from.is_some() {
-        Strategy::PopulatedFrom
-    } else if spec.has_sources {
-        Strategy::Sources
-    } else if spec.copy_directive == CopyDirective::CopyAll {
-        Strategy::ImplicitCopy
-    } else {
-        Strategy::Omit
-    }
-}
-
-/// Executable classifier matching `strategy_spec`.
-pub fn classify_strategy(spec: &SlotSpec) -> (s: Strategy)
+/// Theorem 1a (Exact Precedence Order): the branch taken is the first field set
+/// in the order `value > unit_conversion > pivot_operation > expr >
+/// populated_from > sources > class_derivations`, and the implicit same-name copy
+/// when none is. Each line below is one rung of that ladder.
+pub proof fn theorem_precedence_order(f: BranchFlags)
     ensures
-        s == strategy_spec(*spec),
-        is_applicable(*spec, s),
-        forall|other: Strategy| #[trigger] is_applicable(*spec, other) ==> strategy_rank(s) >= strategy_rank(other),
+        f.value ==> spec_select_branch(f) == Branch::Value,
+        !f.value && f.unit_conversion ==> spec_select_branch(f) == Branch::UnitConversion,
+        !f.value && !f.unit_conversion && f.pivot_operation ==> spec_select_branch(f) == Branch::PivotMelt,
+        !f.value && !f.unit_conversion && !f.pivot_operation && f.expr ==> spec_select_branch(f)
+            == Branch::Expr,
+        !f.value && !f.unit_conversion && !f.pivot_operation && !f.expr && f.populated_from
+            ==> spec_select_branch(f) == Branch::PopulatedFrom,
+        !f.value && !f.unit_conversion && !f.pivot_operation && !f.expr && !f.populated_from
+            && f.sources ==> spec_select_branch(f) == Branch::Sources,
+        !f.value && !f.unit_conversion && !f.pivot_operation && !f.expr && !f.populated_from
+            && !f.sources && f.class_derivations ==> spec_select_branch(f)
+            == Branch::NestedClassDerivations,
+        !f.value && !f.unit_conversion && !f.pivot_operation && !f.expr && !f.populated_from
+            && !f.sources && !f.class_derivations ==> spec_select_branch(f) == Branch::ImplicitCopy,
 {
-    if spec.value.is_some() {
-        Strategy::Value
-    } else if spec.expr.is_some() {
-        Strategy::Expr
-    } else if spec.populated_from.is_some() {
-        Strategy::PopulatedFrom
-    } else if spec.has_sources {
-        Strategy::Sources
-    } else {
-        match spec.copy_directive {
-            CopyDirective::CopyAll => Strategy::ImplicitCopy,
-            CopyDirective::ExcludeAll => Strategy::Omit,
-        }
-    }
+    model::theorem_branch_is_first_set_field(f);
+    model::lemma_branch_order_distinct();
+    let o = spec_branch_order();
+    assert(o[0] == Branch::Value && o[1] == Branch::UnitConversion && o[2] == Branch::PivotMelt);
+    assert(o[3] == Branch::Expr && o[4] == Branch::PopulatedFrom && o[5] == Branch::Sources);
+    assert(o[6] == Branch::NestedClassDerivations);
+    assert(model::fires(f, o[0]) == f.value);
+    assert(model::fires(f, o[1]) == f.unit_conversion);
+    assert(model::fires(f, o[2]) == f.pivot_operation);
+    assert(model::fires(f, o[3]) == f.expr);
+    assert(model::fires(f, o[4]) == f.populated_from);
+    assert(model::fires(f, o[5]) == f.sources);
+    assert(model::fires(f, o[6]) == f.class_derivations);
 }
 
-/// Theorem 1a (Totality & Exact Precedence Order):
-/// `strategy_spec` always selects an applicable strategy whose rank is greater
-/// than or equal to every other applicable strategy, and strictly enforces
-/// `Value > Expr > PopulatedFrom > Sources > ImplicitCopy > Omit`, the branch order of upstream `ObjectTransformer._derive_slot`.
-pub proof fn theorem_precedence_order(spec: SlotSpec)
+/// Theorem 1b (Truthiness): an empty `expr`, `populated_from` or `sources` is
+/// unset, as upstream's `elif slot_derivation.<field>:` tests make it. So
+/// `expr: ""` never shadows `populated_from`.
+pub proof fn theorem_empty_fields_are_unset<V>(sd: SlotDerivation<V>)
     ensures
-        is_applicable(spec, strategy_spec(spec)),
-        forall|other: Strategy|
-            #[trigger] is_applicable(spec, other) ==> strategy_rank(strategy_spec(spec)) >= strategy_rank(other),
-        strategy_rank(Strategy::Value) > strategy_rank(Strategy::Expr),
-        strategy_rank(Strategy::Expr) > strategy_rank(Strategy::PopulatedFrom),
-        strategy_rank(Strategy::PopulatedFrom) > strategy_rank(Strategy::Sources),
-        strategy_rank(Strategy::Sources) > strategy_rank(Strategy::ImplicitCopy),
-        strategy_rank(Strategy::ImplicitCopy) > strategy_rank(Strategy::Omit),
-        spec.value.is_some() ==> strategy_spec(spec) == Strategy::Value,
-        spec.value.is_none() && spec.expr.is_some() ==> strategy_spec(spec) == Strategy::Expr,
-        spec.value.is_none() && spec.expr.is_none() && spec.populated_from.is_some()
-            ==> strategy_spec(spec) == Strategy::PopulatedFrom,
-        spec.value.is_none() && spec.expr.is_none() && spec.populated_from.is_none()
-            && spec.has_sources
-            ==> strategy_spec(spec) == Strategy::Sources,
-        spec.value.is_none() && spec.expr.is_none() && spec.populated_from.is_none()
-            && !spec.has_sources && spec.copy_directive == CopyDirective::CopyAll
-            ==> strategy_spec(spec) == Strategy::ImplicitCopy,
-        spec.value.is_none() && spec.expr.is_none() && spec.populated_from.is_none()
-            && !spec.has_sources && spec.copy_directive == CopyDirective::ExcludeAll
-            ==> strategy_spec(spec) == Strategy::Omit,
+        sd.expr == Some(Seq::<char>::empty()) ==> !flags_of(sd).expr,
+        sd.populated_from == Some(Seq::<char>::empty()) ==> !flags_of(sd).populated_from,
+        sd.sources.len() == 0 ==> !flags_of(sd).sources,
 {
-}
-
-/// Theorem 1b (Unambiguity / Uniqueness):
-/// `strategy_rank` is injective on `Strategy`, so for any `SlotSpec` there is a
-/// *unique* maximum-rank applicable strategy — namely `strategy_spec(spec)`.
-pub proof fn theorem_strategy_unambiguous(spec: SlotSpec, s1: Strategy, s2: Strategy)
-    requires
-        is_applicable(spec, s1),
-        is_applicable(spec, s2),
-        forall|other: Strategy| #[trigger] is_applicable(spec, other) ==> strategy_rank(s1) >= strategy_rank(other),
-        forall|other: Strategy| #[trigger] is_applicable(spec, other) ==> strategy_rank(s2) >= strategy_rank(other),
-    ensures
-        s1 == s2,
-        s1 == strategy_spec(spec),
-{
-    assert(strategy_rank(s1) >= strategy_rank(s2));
-    assert(strategy_rank(s2) >= strategy_rank(s1));
-    assert(strategy_rank(s1) == strategy_rank(s2));
-    assert(is_applicable(spec, strategy_spec(spec)));
-    assert(strategy_rank(strategy_spec(spec)) >= strategy_rank(s1));
-    assert(strategy_rank(s1) >= strategy_rank(strategy_spec(spec)));
 }
 
 // ============================================================================
@@ -190,15 +111,6 @@ pub enum RowCell {
     Present(i64),
     /// Column name collides across parent and joined table(s) (`_AMBIGUOUS`).
     Ambiguous,
-}
-
-/// Errors raised during source-cell resolution.
-#[derive(Copy, Clone, PartialEq, Eq)]
-pub enum ResolveErr {
-    /// A referenced column is ambiguous across joined tables.
-    AmbiguousColumn,
-    /// Two or more candidate source columns hold present values.
-    MultipleSources,
 }
 
 /// Idealised cell merge when joining two rows on a shared column name:
@@ -236,273 +148,98 @@ pub proof fn lemma_merge_cells_algebra(a: RowCell, b: RowCell, c: RowCell)
 {
 }
 
-/// Specification predicates over a slice/sequence of candidate `RowCell`s.
-pub open spec fn is_present(c: RowCell) -> bool {
-    match c {
-        RowCell::Present(_) => true,
-        _ => false,
-    }
-}
-
-pub open spec fn has_ambiguous(cells: Seq<RowCell>) -> bool {
-    exists|i: int| 0 <= i < cells.len() && cells[i] == RowCell::Ambiguous
-}
-
-pub open spec fn has_multiple_present(cells: Seq<RowCell>) -> bool {
-    exists|i: int, j: int|
-        0 <= i < j < cells.len() && is_present(#[trigger] cells[i]) && is_present(#[trigger] cells[j])
-}
-
-pub open spec fn all_missing(cells: Seq<RowCell>) -> bool {
-    forall|i: int| 0 <= i < cells.len() ==> cells[i] == RowCell::Missing
-}
-
-pub open spec fn single_present(cells: Seq<RowCell>, idx: int, v: i64) -> bool {
-    &&& 0 <= idx < cells.len()
-    &&& cells[idx] == RowCell::Present(v)
-    &&& forall|j: int| 0 <= j < cells.len() && j != idx ==> cells[j] == RowCell::Missing
-}
-
-/// Resolve a single `populated_from` cell.
-pub fn resolve_populated_from(cell: RowCell) -> (res: Result<Option<i64>, ResolveErr>)
-    ensures
-        cell == RowCell::Ambiguous <==> res == Err(ResolveErr::AmbiguousColumn),
-        cell == RowCell::Missing <==> res == Ok(None),
-        forall|v: i64| #![auto] cell == RowCell::Present(v) <==> res == Ok(Some(v)),
-{
-    match cell {
-        RowCell::Missing => Ok(None),
-        RowCell::Present(v) => Ok(Some(v)),
-        RowCell::Ambiguous => Err(ResolveErr::AmbiguousColumn),
-    }
-}
-
-/// Resolve a list of candidate `sources` cells according to the idealised spec:
-/// 1. If ANY candidate cell is `RowCell::Ambiguous`, return `Err(ResolveErr::AmbiguousColumn)`.
-///    (Never leaks `_AMBIGUOUS`, unlike upstream Python bug `fa1c0134ade9`.)
-/// 2. Otherwise, if two or more candidate cells are `RowCell::Present(_)`, return
-///    `Err(ResolveErr::MultipleSources)`.
-/// 3. Otherwise, if exactly one candidate cell is `RowCell::Present(v)`, return `Ok(Some(v))`.
-/// 4. Otherwise (all candidate cells are `RowCell::Missing`), return `Ok(None)`.
-pub fn resolve_sources(cells: &[RowCell]) -> (res: Result<Option<i64>, ResolveErr>)
-    ensures
-        // 1. Idealised No-Sentinel-Leakage: any Ambiguous cell MUST yield Err(AmbiguousColumn).
-        has_ambiguous(cells@) <==> res == Err(ResolveErr::AmbiguousColumn),
-        // 2. Multi-Source Conflict Detection: 2+ Present cells (with no Ambiguous) MUST yield Err(MultipleSources).
-        (!has_ambiguous(cells@) && has_multiple_present(cells@)) <==> res == Err(ResolveErr::MultipleSources),
-        // 3. Single-Source Success: exactly one Present(v) and all others Missing yields Ok(Some(v)).
-        forall|v: i64| #![auto]
-            (exists|idx: int| single_present(cells@, idx, v)) <==> res == Ok(Some(v)),
-        // 4. All-Missing Success: all cells Missing yields Ok(None).
-        all_missing(cells@) <==> res == Ok(None),
-{
-    let mut found_val: Option<i64> = None;
-    let ghost mut found_idx: int = -1;
-    let mut multiple: bool = false;
-    let ghost mut second_idx: int = -1;
-    let mut i: usize = 0;
-
-    while i < cells.len()
-        invariant
-            0 <= i <= cells.len(),
-            // No Ambiguous cell seen so far.
-            forall|k: int| 0 <= k < i ==> cells@[k] != RowCell::Ambiguous,
-            // Correspondence between `found_val` / `found_idx` and prefix `cells@[0..i]`.
-            match found_val {
-                None => {
-                    &&& !multiple
-                    &&& forall|k: int| 0 <= k < i ==> cells@[k] == RowCell::Missing
-                }
-                Some(v) => {
-                    &&& 0 <= found_idx < i
-                    &&& cells@[found_idx] == RowCell::Present(v)
-                    &&& if multiple {
-                        &&& found_idx < second_idx < i
-                        &&& is_present(cells@[second_idx])
-                    } else {
-                        forall|k: int| 0 <= k < i && k != found_idx ==> cells@[k] == RowCell::Missing
-                    }
-                }
-            },
-        decreases cells.len() - i,
-    {
-        match cells[i] {
-            RowCell::Missing => {}
-            RowCell::Ambiguous => {
-                assert(cells@[i as int] == RowCell::Ambiguous);
-                assert(has_ambiguous(cells@));
-                return Err(ResolveErr::AmbiguousColumn);
-            }
-            RowCell::Present(v) => {
-                if found_val.is_some() {
-                    if !multiple {
-                        multiple = true;
-                        proof {
-                            second_idx = i as int;
-                        }
-                    }
-                } else {
-                    found_val = Some(v);
-                    proof {
-                        found_idx = i as int;
-                    }
-                }
-            }
-        }
-        i = i + 1;
-    }
-
-    assert(!has_ambiguous(cells@));
-
-    if multiple {
-        proof {
-            assert(0 <= found_idx < second_idx < cells@.len());
-            assert(is_present(cells@[found_idx]));
-            assert(is_present(cells@[second_idx]));
-            assert(has_multiple_present(cells@));
-            // Show that neither single_present nor all_missing can hold.
-            assert(!all_missing(cells@));
-            assert forall|v: i64, idx: int| !single_present(cells@, idx, v) by {
-                if single_present(cells@, idx, v) {
-                    if idx == found_idx {
-                        assert(cells@[second_idx] == RowCell::Missing);
-                    } else {
-                        assert(cells@[found_idx] == RowCell::Missing);
-                    }
-                }
-            };
-        }
-        Err(ResolveErr::MultipleSources)
-    } else {
-        match found_val {
-            Some(v) => {
-                proof {
-                    assert(single_present(cells@, found_idx, v));
-                    assert(!has_multiple_present(cells@)) by {
-                        if has_multiple_present(cells@) {
-                            let (a, b) = choose|a: int, b: int|
-                                0 <= a < b < cells@.len()
-                                && is_present(#[trigger] cells@[a])
-                                && is_present(#[trigger] cells@[b]);
-                            if a == found_idx {
-                                assert(cells@[b] == RowCell::Missing);
-                            } else {
-                                assert(cells@[a] == RowCell::Missing);
-                            }
-                        }
-                    };
-                    assert(!all_missing(cells@));
-                    // Uniqueness of `v` for single_present.
-                    assert forall|w: i64, idx: int| #[trigger] single_present(cells@, idx, w) implies w == v by {
-                        if idx != found_idx {
-                            assert(cells@[found_idx] == RowCell::Missing);
-                        }
-                    };
-                }
-                Ok(Some(v))
-            }
-            None => {
-                proof {
-                    assert(all_missing(cells@));
-                    assert(!has_multiple_present(cells@));
-                    assert forall|v: i64, idx: int| !single_present(cells@, idx, v) by {
-                        if single_present(cells@, idx, v) {
-                            assert(cells@[idx] == RowCell::Missing);
-                        }
-                    };
-                }
-                Ok(None)
-            }
-        }
-    }
-}
-
-/// Theorem 2a (Idealised No-Sentinel-Leakage for `resolve_populated_from`):
-/// If the cell is `RowCell::Ambiguous`, `resolve_populated_from` can NEVER
-/// return `Ok(_)` — it MUST return `Err(ResolveErr::AmbiguousColumn)`.
-pub fn theorem_no_sentinel_leakage_populated_from(cell: RowCell)
-    requires
-        cell == RowCell::Ambiguous,
-    ensures
-        // Checked directly via postcondition of `resolve_populated_from`.
-        true,
-{
-    let res = resolve_populated_from(cell);
-    assert(res == Err(ResolveErr::AmbiguousColumn));
-    assert(res.is_err());
-}
-
-/// Theorem 2b (Idealised No-Sentinel-Leakage for `resolve_sources`):
-/// Whenever ANY referenced cell in `cells` is `RowCell::Ambiguous`,
-/// `resolve_sources` can NEVER return `Ok(_)` — it MUST return
-/// `Err(ResolveErr::AmbiguousColumn)`.
-pub fn theorem_no_sentinel_leakage_sources(cells: &[RowCell], amb_idx: usize)
-    requires
-        amb_idx < cells.len(),
-        cells@[amb_idx as int] == RowCell::Ambiguous,
-    ensures
-        true,
-{
-    assert(has_ambiguous(cells@));
-    let res = resolve_sources(cells);
-    assert(res == Err(ResolveErr::AmbiguousColumn));
-    assert(res.is_err());
-}
-
-/// Theorem 2c (Multi-Source Conflict Detection):
-/// If two distinct candidate source cells are `Present(v1)` and `Present(v2)`
-/// (whether `v1 != v2` or `v1 == v2`), and no cell is `Ambiguous`,
-/// `resolve_sources` MUST return `Err(ResolveErr::MultipleSources)` rather than
-/// silently picking one.
-pub fn theorem_multi_source_conflict(
-    cells: &[RowCell],
-    i: usize,
-    j: usize,
-    v1: i64,
-    v2: i64,
+/// Theorem 2a (`populated_from` refuses the sentinel, under both policies):
+/// a plain `populated_from` naming an `_AMBIGUOUS` column fails with the
+/// ambiguous-column error.
+pub proof fn theorem_populated_from_refuses_ambiguous<V>(
+    sd: SlotDerivation<V>,
+    ctx: Context<V>,
+    policy: AmbiguousSourcePolicy,
 )
     requires
-        i < j,
-        j < cells.len(),
-        cells@[i as int] == RowCell::Present(v1),
-        cells@[j as int] == RowCell::Present(v2),
-        !has_ambiguous(cells@),
+        spec_select_branch(flags_of(sd)) == Branch::PopulatedFrom,
+        !model::is_dotted(sd.populated_from->Some_0),
+        (ctx.row)(sd.populated_from->Some_0) is Ambiguous,
     ensures
-        true,
+        derive_slot(sd, ctx, policy) == Derived::<V>::Error(
+            DeriveError::AmbiguousColumn(sd.populated_from->Some_0),
+        ),
 {
-    assert(is_present(cells@[i as int]));
-    assert(is_present(cells@[j as int]));
-    assert(has_multiple_present(cells@));
-    let res = resolve_sources(cells);
-    assert(res == Err(ResolveErr::MultipleSources));
 }
 
-/// Theorem 2d (Single-Source Success):
-/// If all cells are `Missing` except exactly one `Present(v)`, `resolve_sources`
-/// returns `Ok(Some(v))`.
-pub fn theorem_single_source_success(cells: &[RowCell], idx: usize, v: i64)
-    requires
-        idx < cells.len(),
-        cells@[idx as int] == RowCell::Present(v),
-        forall|k: int| 0 <= k < cells@.len() && k != idx as int ==> cells@[k] == RowCell::Missing,
+/// Theorem 2b (No sentinel leakage in the engine): under the engine's policy no
+/// branch ever yields the sentinel as a slot's value.
+pub proof fn theorem_no_sentinel_leakage<V>(sd: SlotDerivation<V>, ctx: Context<V>)
     ensures
-        true,
+        derive_slot(sd, ctx, engine_ambiguous_source_policy()) != Derived::<V>::AmbiguousSentinel,
 {
-    assert(single_present(cells@, idx as int, v));
-    let res = resolve_sources(cells);
-    assert(res == Ok(Some(v)));
+    model::theorem_engine_never_yields_the_sentinel(sd, ctx);
 }
 
-/// Theorem 2e (All-Missing Returns `Ok(None)`):
-/// If all candidate cells are `Missing`, `resolve_sources` returns `Ok(None)`.
-pub fn theorem_all_missing_returns_none(cells: &[RowCell])
+/// Theorem 2c (Multi-source conflict, under both policies): two distinct
+/// candidate names holding something, the sentinel included, fail with
+/// `Multiple sources` rather than picking one.
+pub proof fn theorem_multi_source_conflict<V>(
+    sd: SlotDerivation<V>,
+    ctx: Context<V>,
+    policy: AmbiguousSourcePolicy,
+    i: int,
+    j: int,
+)
     requires
-        all_missing(cells@),
+        spec_select_branch(flags_of(sd)) == Branch::Sources,
+        i != j,
+        model::present_at(source_cells(dedup(sd.sources), ctx), i),
+        model::present_at(source_cells(dedup(sd.sources), ctx), j),
     ensures
-        true,
+        derive_slot(sd, ctx, policy) == Derived::<V>::Error(DeriveError::MultipleSources),
 {
-    let res = resolve_sources(cells);
-    assert(res == Ok(None));
+    model::lemma_pick_two_present(source_cells(dedup(sd.sources), ctx), i, j);
+}
+
+/// Theorem 2d (Single-source success): when exactly one candidate holds a
+/// value and the source class has that slot, the slot is that value.
+pub proof fn theorem_single_source_success<V>(
+    sd: SlotDerivation<V>,
+    ctx: Context<V>,
+    policy: AmbiguousSourcePolicy,
+    i: int,
+    v: V,
+)
+    requires
+        spec_select_branch(flags_of(sd)) == Branch::Sources,
+        model::only_present_at(source_cells(dedup(sd.sources), ctx), i),
+        source_cells(dedup(sd.sources), ctx)[i] == Cell::Value(v),
+        (ctx.declares)(dedup(sd.sources)[i]),
+    ensures
+        derive_slot(sd, ctx, policy) == Derived::Value(v),
+{
+    model::lemma_pick_one(source_cells(dedup(sd.sources), ctx), i);
+}
+
+/// Theorem 2e (All missing gives null): with no candidate holding anything the
+/// slot is null; `sources` never falls back to the slot's own name.
+pub proof fn theorem_all_missing_is_null<V>(sd: SlotDerivation<V>, ctx: Context<V>, policy: AmbiguousSourcePolicy)
+    requires
+        spec_select_branch(flags_of(sd)) == Branch::Sources,
+        forall|k: int|
+            0 <= k < dedup(sd.sources).len() ==> (ctx.row)(#[trigger] dedup(sd.sources)[k]) is Missing,
+    ensures
+        derive_slot(sd, ctx, policy) == Derived::<V>::Null,
+{
+}
+
+/// Theorem 2f (The divergence, exactly): upstream's and the engine's results
+/// differ only on a lone ambiguous source of a slot the source class has.
+pub proof fn theorem_divergence_is_exactly_the_lone_ambiguous_source<V>(sd: SlotDerivation<V>, ctx: Context<V>)
+    ensures
+        derive_slot(sd, ctx, model::upstream_ambiguous_source_policy()) != derive_slot(
+            sd,
+            ctx,
+            engine_ambiguous_source_policy(),
+        ) <==> model::lone_ambiguous_source(sd, ctx),
+{
+    model::theorem_policies_differ_only_on_a_lone_ambiguous_source(sd, ctx);
 }
 
 // ============================================================================
