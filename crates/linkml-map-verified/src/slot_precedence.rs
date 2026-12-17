@@ -26,13 +26,19 @@ pub enum SourceResolveError {
 }
 
 /// Which derivation branch `_derive_slot` selects for a target slot.
+///
+/// Covers the core branches of upstream `ObjectTransformer._derive_slot`
+/// (`value` > `expr` > `populated_from` > `sources` > implicit same-name copy).
+/// The specialised branches the engine checks between `value` and `expr`
+/// (`unit_conversion`, `pivot_operation`, `aggregation_operation`) and the
+/// nested `class_derivations` branch after `sources` are not modelled here.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum SlotStrategy {
-    Expr,
     Value,
-    Sources,
+    Expr,
     PopulatedFrom,
+    Sources,
     ImplicitCopy,
     Omit,
 }
@@ -79,59 +85,26 @@ crate::verus_only! {
     }
 
     pub open spec fn expected_slot_strategy(
-        has_expr: bool,
         has_value: bool,
-        has_sources: bool,
+        has_expr: bool,
         has_populated_from: bool,
+        has_sources: bool,
         copy_included: bool,
     ) -> SlotStrategy {
-        if has_expr {
-            SlotStrategy::Expr
-        } else if has_value {
+        if has_value {
             SlotStrategy::Value
-        } else if has_sources {
-            SlotStrategy::Sources
+        } else if has_expr {
+            SlotStrategy::Expr
         } else if has_populated_from {
             SlotStrategy::PopulatedFrom
+        } else if has_sources {
+            SlotStrategy::Sources
         } else if copy_included {
             SlotStrategy::ImplicitCopy
         } else {
             SlotStrategy::Omit
         }
     }
-
-    /// Precedence rank: lower number = higher priority (`Expr > Value > Sources > PopulatedFrom > ImplicitCopy > Omit`).
-    pub open spec fn strategy_rank(s: SlotStrategy) -> nat {
-        match s {
-            SlotStrategy::Expr => 0,
-            SlotStrategy::Value => 1,
-            SlotStrategy::Sources => 2,
-            SlotStrategy::PopulatedFrom => 3,
-            SlotStrategy::ImplicitCopy => 4,
-            SlotStrategy::Omit => 5,
-        }
-    }
-
-    pub proof fn lemma_slot_strategy_total_and_precedence(
-        has_expr: bool,
-        has_value: bool,
-        has_sources: bool,
-        has_populated_from: bool,
-        copy_included: bool,
-    )
-        ensures
-            has_expr ==> expected_slot_strategy(has_expr, has_value, has_sources, has_populated_from, copy_included) == SlotStrategy::Expr,
-            !has_expr && has_value ==> expected_slot_strategy(has_expr, has_value, has_sources, has_populated_from, copy_included) == SlotStrategy::Value,
-            !has_expr && !has_value && has_sources ==> expected_slot_strategy(has_expr, has_value, has_sources, has_populated_from, copy_included) == SlotStrategy::Sources,
-            !has_expr && !has_value && !has_sources && has_populated_from ==> expected_slot_strategy(has_expr, has_value, has_sources, has_populated_from, copy_included) == SlotStrategy::PopulatedFrom,
-            !has_expr && !has_value && !has_sources && !has_populated_from && copy_included ==> expected_slot_strategy(has_expr, has_value, has_sources, has_populated_from, copy_included) == SlotStrategy::ImplicitCopy,
-            !has_expr && !has_value && !has_sources && !has_populated_from && !copy_included ==> expected_slot_strategy(has_expr, has_value, has_sources, has_populated_from, copy_included) == SlotStrategy::Omit,
-            strategy_rank(SlotStrategy::Expr) < strategy_rank(SlotStrategy::Value),
-            strategy_rank(SlotStrategy::Value) < strategy_rank(SlotStrategy::Sources),
-            strategy_rank(SlotStrategy::Sources) < strategy_rank(SlotStrategy::PopulatedFrom),
-            strategy_rank(SlotStrategy::PopulatedFrom) < strategy_rank(SlotStrategy::ImplicitCopy),
-            strategy_rank(SlotStrategy::ImplicitCopy) < strategy_rank(SlotStrategy::Omit),
-    {}
 
     pub proof fn lemma_multiple_witness(cells: Seq<SourceCell>, i: int, j: int)
         requires
@@ -222,33 +195,37 @@ pub fn resolve_single_source_index(
     }
 }
 
-/// Classify which derivation strategy applies to a slot under strict precedence:
-/// `Expr > Value > Sources > PopulatedFrom > ImplicitCopy > Omit`.
+/// Classify which derivation strategy applies to a slot, in the order upstream
+/// `ObjectTransformer._derive_slot` tests its branches:
+/// `Value > Expr > PopulatedFrom > Sources > ImplicitCopy > Omit`.
+///
+/// `has_expr`, `has_populated_from` and `has_sources` mean "set and non-empty",
+/// as upstream's `elif slot_derivation.expr:` truthiness tests do.
 #[cfg_attr(verus_keep_ghost, verus_spec(res =>
     ensures
-        res == expected_slot_strategy(has_expr, has_value, has_sources, has_populated_from, copy_included),
-        (res == SlotStrategy::Expr) <==> has_expr,
-        (res == SlotStrategy::Value) <==> (!has_expr && has_value),
-        (res == SlotStrategy::Sources) <==> (!has_expr && !has_value && has_sources),
-        (res == SlotStrategy::PopulatedFrom) <==> (!has_expr && !has_value && !has_sources && has_populated_from),
-        (res == SlotStrategy::ImplicitCopy) <==> (!has_expr && !has_value && !has_sources && !has_populated_from && copy_included),
-        (res == SlotStrategy::Omit) <==> (!has_expr && !has_value && !has_sources && !has_populated_from && !copy_included),
+        res == expected_slot_strategy(has_value, has_expr, has_populated_from, has_sources, copy_included),
+        (res == SlotStrategy::Value) <==> has_value,
+        (res == SlotStrategy::Expr) <==> (!has_value && has_expr),
+        (res == SlotStrategy::PopulatedFrom) <==> (!has_value && !has_expr && has_populated_from),
+        (res == SlotStrategy::Sources) <==> (!has_value && !has_expr && !has_populated_from && has_sources),
+        (res == SlotStrategy::ImplicitCopy) <==> (!has_value && !has_expr && !has_populated_from && !has_sources && copy_included),
+        (res == SlotStrategy::Omit) <==> (!has_value && !has_expr && !has_populated_from && !has_sources && !copy_included),
 ))]
 pub fn classify_slot_strategy(
-    has_expr: bool,
     has_value: bool,
-    has_sources: bool,
+    has_expr: bool,
     has_populated_from: bool,
+    has_sources: bool,
     copy_included: bool,
 ) -> SlotStrategy {
-    if has_expr {
-        SlotStrategy::Expr
-    } else if has_value {
+    if has_value {
         SlotStrategy::Value
-    } else if has_sources {
-        SlotStrategy::Sources
+    } else if has_expr {
+        SlotStrategy::Expr
     } else if has_populated_from {
         SlotStrategy::PopulatedFrom
+    } else if has_sources {
+        SlotStrategy::Sources
     } else if copy_included {
         SlotStrategy::ImplicitCopy
     } else {
@@ -315,21 +292,22 @@ mod tests {
 
     #[test]
     fn classify_slot_strategy_precedence() {
+        // Arguments: (value, expr, populated_from, sources, copy_included).
         assert_eq!(
             classify_slot_strategy(true, true, true, true, true),
-            SlotStrategy::Expr
-        );
-        assert_eq!(
-            classify_slot_strategy(false, true, true, true, true),
             SlotStrategy::Value
         );
         assert_eq!(
+            classify_slot_strategy(false, true, true, true, true),
+            SlotStrategy::Expr
+        );
+        assert_eq!(
             classify_slot_strategy(false, false, true, true, true),
-            SlotStrategy::Sources
+            SlotStrategy::PopulatedFrom
         );
         assert_eq!(
             classify_slot_strategy(false, false, false, true, true),
-            SlotStrategy::PopulatedFrom
+            SlotStrategy::Sources
         );
         assert_eq!(
             classify_slot_strategy(false, false, false, false, true),

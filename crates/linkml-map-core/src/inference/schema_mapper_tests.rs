@@ -420,3 +420,32 @@ class_derivations:
             .contains("Unknown argument")
     );
 }
+
+/// PARITY: upstream `_copy_list` appends every source element (deduplicating on
+/// `str` value, so a `None` is skipped once `""` is present), then removes the
+/// first match of each `exclude`. Skipping excluded elements up front would keep
+/// the `None` and change the list.
+#[test]
+fn copy_list_appends_then_excludes_as_upstream() {
+    use std::{cell::RefCell, rc::Rc};
+
+    use super::metamodel::Node;
+    use crate::datamodel::CopyDirective;
+
+    let src = Rc::new(RefCell::new(vec![Node::str(""), Node::None, Node::str("a")]));
+    let tgt = Rc::new(RefCell::new(Vec::new()));
+    let directive = CopyDirective {
+        copy_all: Some(true),
+        exclude: Some(serde_json::json!([""])),
+        ..CopyDirective::default()
+    };
+    mapper(THING_SCHEMA)
+        .copy_list(&directive, &src, &tgt)
+        .unwrap();
+    let out: Vec<Option<String>> = tgt
+        .borrow()
+        .iter()
+        .map(|n| n.as_str().map(str::to_owned))
+        .collect();
+    assert_eq!(out, vec![Some("a".to_owned())]);
+}

@@ -1,6 +1,6 @@
 //! Verus formal specification and machine-checked proof of Idealised
 //! LinkML-Map:
-//!   1. Slot-derivation precedence (`Expr > Value > Sources > PopulatedFrom > ImplicitCopy > Omit`),
+//!   1. Slot-derivation precedence (`Value > Expr > PopulatedFrom > Sources > ImplicitCopy > Omit`, the branch order of upstream `ObjectTransformer._derive_slot`),
 //!   2. Join / multi-table ambiguity & `_AMBIGUOUS` sentinel non-leakage,
 //!   3. Multi-source conflict detection and single-source resolution,
 //!   4. Deterministic, injective ID minting (`mint_id`).
@@ -52,22 +52,22 @@ pub struct SlotSpec {
 /// The resolved slot-derivation strategy.
 #[derive(Copy, Clone, PartialEq, Eq)]
 pub enum Strategy {
-    Expr,
     Value,
-    Sources,
+    Expr,
     PopulatedFrom,
+    Sources,
     ImplicitCopy,
     Omit,
 }
 
 /// Priority rank of each strategy:
-/// `Expr (5) > Value (4) > Sources (3) > PopulatedFrom (2) > ImplicitCopy (1) > Omit (0)`.
+/// `Value (5) > Expr (4) > PopulatedFrom (3) > Sources (2) > ImplicitCopy (1) > Omit (0)`.
 pub open spec fn strategy_rank(s: Strategy) -> nat {
     match s {
-        Strategy::Expr => 5,
-        Strategy::Value => 4,
-        Strategy::Sources => 3,
-        Strategy::PopulatedFrom => 2,
+        Strategy::Value => 5,
+        Strategy::Expr => 4,
+        Strategy::PopulatedFrom => 3,
+        Strategy::Sources => 2,
         Strategy::ImplicitCopy => 1,
         Strategy::Omit => 0,
     }
@@ -87,14 +87,14 @@ pub open spec fn is_applicable(spec: SlotSpec, s: Strategy) -> bool {
 
 /// Pure specification of slot-derivation strategy classification.
 pub open spec fn strategy_spec(spec: SlotSpec) -> Strategy {
-    if spec.expr.is_some() {
-        Strategy::Expr
-    } else if spec.value.is_some() {
+    if spec.value.is_some() {
         Strategy::Value
-    } else if spec.has_sources {
-        Strategy::Sources
+    } else if spec.expr.is_some() {
+        Strategy::Expr
     } else if spec.populated_from.is_some() {
         Strategy::PopulatedFrom
+    } else if spec.has_sources {
+        Strategy::Sources
     } else if spec.copy_directive == CopyDirective::CopyAll {
         Strategy::ImplicitCopy
     } else {
@@ -109,14 +109,14 @@ pub fn classify_strategy(spec: &SlotSpec) -> (s: Strategy)
         is_applicable(*spec, s),
         forall|other: Strategy| #[trigger] is_applicable(*spec, other) ==> strategy_rank(s) >= strategy_rank(other),
 {
-    if spec.expr.is_some() {
-        Strategy::Expr
-    } else if spec.value.is_some() {
+    if spec.value.is_some() {
         Strategy::Value
-    } else if spec.has_sources {
-        Strategy::Sources
+    } else if spec.expr.is_some() {
+        Strategy::Expr
     } else if spec.populated_from.is_some() {
         Strategy::PopulatedFrom
+    } else if spec.has_sources {
+        Strategy::Sources
     } else {
         match spec.copy_directive {
             CopyDirective::CopyAll => Strategy::ImplicitCopy,
@@ -128,29 +128,29 @@ pub fn classify_strategy(spec: &SlotSpec) -> (s: Strategy)
 /// Theorem 1a (Totality & Exact Precedence Order):
 /// `strategy_spec` always selects an applicable strategy whose rank is greater
 /// than or equal to every other applicable strategy, and strictly enforces
-/// `Expr > Value > Sources > PopulatedFrom > ImplicitCopy > Omit`.
+/// `Value > Expr > PopulatedFrom > Sources > ImplicitCopy > Omit`, the branch order of upstream `ObjectTransformer._derive_slot`.
 pub proof fn theorem_precedence_order(spec: SlotSpec)
     ensures
         is_applicable(spec, strategy_spec(spec)),
         forall|other: Strategy|
             #[trigger] is_applicable(spec, other) ==> strategy_rank(strategy_spec(spec)) >= strategy_rank(other),
-        strategy_rank(Strategy::Expr) > strategy_rank(Strategy::Value),
-        strategy_rank(Strategy::Value) > strategy_rank(Strategy::Sources),
-        strategy_rank(Strategy::Sources) > strategy_rank(Strategy::PopulatedFrom),
-        strategy_rank(Strategy::PopulatedFrom) > strategy_rank(Strategy::ImplicitCopy),
+        strategy_rank(Strategy::Value) > strategy_rank(Strategy::Expr),
+        strategy_rank(Strategy::Expr) > strategy_rank(Strategy::PopulatedFrom),
+        strategy_rank(Strategy::PopulatedFrom) > strategy_rank(Strategy::Sources),
+        strategy_rank(Strategy::Sources) > strategy_rank(Strategy::ImplicitCopy),
         strategy_rank(Strategy::ImplicitCopy) > strategy_rank(Strategy::Omit),
-        spec.expr.is_some() ==> strategy_spec(spec) == Strategy::Expr,
-        spec.expr.is_none() && spec.value.is_some() ==> strategy_spec(spec) == Strategy::Value,
-        spec.expr.is_none() && spec.value.is_none() && spec.has_sources
-            ==> strategy_spec(spec) == Strategy::Sources,
-        spec.expr.is_none() && spec.value.is_none() && !spec.has_sources
-            && spec.populated_from.is_some()
+        spec.value.is_some() ==> strategy_spec(spec) == Strategy::Value,
+        spec.value.is_none() && spec.expr.is_some() ==> strategy_spec(spec) == Strategy::Expr,
+        spec.value.is_none() && spec.expr.is_none() && spec.populated_from.is_some()
             ==> strategy_spec(spec) == Strategy::PopulatedFrom,
-        spec.expr.is_none() && spec.value.is_none() && !spec.has_sources
-            && spec.populated_from.is_none() && spec.copy_directive == CopyDirective::CopyAll
+        spec.value.is_none() && spec.expr.is_none() && spec.populated_from.is_none()
+            && spec.has_sources
+            ==> strategy_spec(spec) == Strategy::Sources,
+        spec.value.is_none() && spec.expr.is_none() && spec.populated_from.is_none()
+            && !spec.has_sources && spec.copy_directive == CopyDirective::CopyAll
             ==> strategy_spec(spec) == Strategy::ImplicitCopy,
-        spec.expr.is_none() && spec.value.is_none() && !spec.has_sources
-            && spec.populated_from.is_none() && spec.copy_directive == CopyDirective::ExcludeAll
+        spec.value.is_none() && spec.expr.is_none() && spec.populated_from.is_none()
+            && !spec.has_sources && spec.copy_directive == CopyDirective::ExcludeAll
             ==> strategy_spec(spec) == Strategy::Omit,
 {
 }

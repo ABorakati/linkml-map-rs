@@ -1,0 +1,134 @@
+#!/usr/bin/env python3
+"""Guard the Verus suite against two ways a green proof run can mislead.
+
+1. Trusted escape hatches. `admit()`, `assume(...)`, `external_body`,
+   `#[verifier::external]` and `assume_specification` make Verus accept a
+   claim without proof. None may appear in the verified sources.
+
+2. Claims about code production never runs. Every verified item that the
+   production table in `verification/README.md` (between the
+   `production-claims` markers) cites in backticks must be referenced from
+   `linkml-map-core` or `linkml-map-pipeline` source, test modules and comments
+   excluded. A proof about an unused kernel says nothing about the engine;
+   list such kernels under "Verified but not on the production path" instead.
+
+Run from the repository root: `python3 verification/check_claims.py`.
+"""
+
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+VERIFIED_SRC = ROOT / "crates/linkml-map-verified/src"
+PROOF_GLOBS = [VERIFIED_SRC.glob("*.rs"), (ROOT / "verification/verus").glob("*.rs")]
+PRODUCTION_DIRS = [
+    ROOT / "crates/linkml-map-core/src",
+    ROOT / "crates/linkml-map-pipeline/src",
+]
+README = ROOT / "verification/README.md"
+START, END = "<!-- production-claims:start -->", "<!-- production-claims:end -->"
+
+COMMENT_RE = re.compile(r"//[^\n]*|/\*.*?\*/", re.DOTALL)
+FORBIDDEN_RE = re.compile(
+    r"\badmit\s*\("
+    r"|\bassume\s*\("
+    r"|\bexternal_body\b"
+    r"|verifier\s*::\s*external\b"
+    r"|verifier\s*\(\s*external\b"
+    r"|\bassume_specification\b"
+)
+# Executable items only: `pub open spec fn` / `pub proof fn` do not match.
+PUB_ITEM_RE = re.compile(r"^\s*pub (?:const )?(?:fn|struct|enum|const) (\w+)", re.MULTILINE)
+TEST_ATTR_RE = re.compile(r"^\s*#\[cfg\((?:all\()?test\b")
+BACKTICK_RE = re.compile(r"`([A-Za-z_][A-Za-z0-9_]*)`")
+
+
+def strip_comments(text: str) -> str:
+    return COMMENT_RE.sub("", text)
+
+
+def without_tests(text: str) -> str:
+    """Drop each item gated by `#[cfg(test)]` / `#[cfg(all(test, ...))]`.
+
+    The gated item is either a `mod name;` line or a braced block, removed up to
+    its matching close brace (comments are stripped first, so only braces in
+    string literals could mislead this).
+    """
+    lines = text.splitlines()
+    kept: list[str] = []
+    i = 0
+    while i < len(lines):
+        if not TEST_ATTR_RE.match(lines[i]):
+            kept.append(lines[i])
+            i += 1
+            continue
+        i += 1
+        while i < len(lines) and lines[i].lstrip().startswith("#["):
+            i += 1  # further attributes on the same item
+        depth, opened = 0, False
+        while i < len(lines):
+            line = lines[i]
+            i += 1
+            depth += line.count("{") - line.count("}")
+            opened = opened or "{" in line
+            if (opened and depth <= 0) or (not opened and line.rstrip().endswith(";")):
+                break
+    return "\n".join(kept)
+
+
+def check_forbidden() -> list[str]:
+    errors = []
+    files = [path for paths in PROOF_GLOBS for path in sorted(paths)]
+    if not files:
+        return ["no verified sources found"]
+    for path in files:
+        for match in FORBIDDEN_RE.finditer(strip_comments(path.read_text(encoding="utf-8"))):
+            errors.append(f"forbidden `{match.group(0)}` in {path.relative_to(ROOT)}")
+    print(f"Checked {len(files)} proof file(s) for trusted escape hatches.")
+    return errors
+
+
+def check_claims() -> list[str]:
+    items = set()
+    for path in VERIFIED_SRC.glob("*.rs"):
+        items.update(PUB_ITEM_RE.findall(without_tests(path.read_text(encoding="utf-8"))))
+
+    production = "\n".join(
+        without_tests(strip_comments(path.read_text(encoding="utf-8")))
+        for root in PRODUCTION_DIRS
+        for path in sorted(root.rglob("*.rs"))
+    )
+
+    readme = README.read_text(encoding="utf-8")
+    if readme.count(START) != 1 or readme.count(END) != 1:
+        return [f"{README.relative_to(ROOT)}: expected one {START} ... {END} section"]
+    section = readme.split(START, 1)[1].split(END, 1)[0]
+    # Claims are the "Proved" column; the last column says what is not proved.
+    proved = "\n".join(
+        cells[2]
+        for row in section.splitlines()
+        if len(cells := row.split(" | ")) >= 4 and not set(cells[2]) <= set("- ")
+    )
+
+    cited = sorted({name for name in BACKTICK_RE.findall(proved) if name in items})
+    errors = [
+        f"README claims verified `{name}`, but no production code references it"
+        for name in cited
+        if not re.search(rf"\b{re.escape(name)}\b", production)
+    ]
+    print(f"Checked {len(cited)} verified item(s) cited as production claims.")
+    return errors
+
+
+def main() -> int:
+    errors = check_forbidden() + check_claims()
+    for error in errors:
+        print(f"ERROR: {error}", file=sys.stderr)
+    return 1 if errors else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

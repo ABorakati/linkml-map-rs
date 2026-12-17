@@ -30,8 +30,15 @@ pub struct Decimal {
     negative: bool,
     /// ASCII digits without leading zeros; `"0"` for a zero coefficient.
     coeff: String,
+    /// Invariant, kept by every constructor (`parse_python`, `from_i64`,
+    /// `normalize`, `trimmed`): `MIN_ETINY <= exp` and
+    /// `exp + coeff.len() - 1 <= MAX_EMAX`, so the exponent arithmetic below
+    /// cannot overflow `i64` (`decimal_exp::lemma_valid_decimal_exp_fits_i64`).
     exp: i64,
 }
+
+/// Panic message for exponent arithmetic the struct invariant rules out.
+const EXP_INVARIANT: &str = "Decimal invariant: MIN_ETINY <= exp, adjusted exp <= MAX_EMAX";
 
 /// `decimal.Overflow`: the result of a context operation has an adjusted
 /// exponent above `Emax` (999999 in the default context).
@@ -205,13 +212,14 @@ impl Decimal {
     pub fn to_sci_string(&self) -> String {
         let n = self.coeff.len();
         let exp = self.exp;
-        let adjusted = adjusted_exp(exp, n).unwrap_or(i64::MAX);
+        let adjusted = adjusted_exp(exp, n).expect(EXP_INVARIANT);
         let sign = if self.negative { "-" } else { "" };
         let body = if exp <= 0 && adjusted >= -6 {
             if exp == 0 {
                 self.coeff.clone()
             } else {
-                let point = checked_shift_exp_range(exp, n, MIN_ETINY, i64::MAX).unwrap_or(0);
+                let point =
+                    checked_shift_exp_range(exp, n, MIN_ETINY, i64::MAX).expect(EXP_INVARIANT);
                 if point > 0 {
                     let (int, frac) = self.coeff.split_at(point as usize);
                     format!("{int}.{frac}")
@@ -327,7 +335,7 @@ impl Decimal {
             MIN_ETINY,
             MAX_EMAX,
         )
-        .unwrap_or(self.exp);
+        .expect(EXP_INVARIANT);
         Self {
             negative: self.negative,
             coeff: stripped.to_owned(),
@@ -459,7 +467,7 @@ impl Ord for Decimal {
                 Ordering::Greater
             };
         }
-        let adj = |d: &Self| adjusted_exp(d.exp, d.coeff.len()).unwrap_or(d.exp);
+        let adj = |d: &Self| adjusted_exp(d.exp, d.coeff.len()).expect(EXP_INVARIANT);
         let magnitude = adj(&a).cmp(&adj(&b)).then_with(|| {
             let width = a.coeff.len().max(b.coeff.len());
             let pad = |d: &Self| format!("{:0<width$}", d.coeff);

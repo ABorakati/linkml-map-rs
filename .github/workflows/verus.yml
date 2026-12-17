@@ -10,7 +10,10 @@ name: Verus formal verification
 # Runs on PRs / pushes touching `verification/**`, `crates/linkml-map-verified/**`,
 # this workflow, or the `linkml-map-core` / `linkml-map-pipeline` call sites,
 # plus a weekly scheduled check and manual dispatch.
-# Fails if any proof fails or introduces `admit(`, `assume(false)`, or `external_body`.
+# Fails if any proof fails, introduces a trusted escape hatch (`admit(`, `assume(`,
+# `external_body`, `#[verifier::external]`, `assume_specification`), or if
+# verification/README.md claims a verified kernel production code never calls
+# (verification/check_claims.py).
 
 on:
   push:
@@ -101,47 +104,8 @@ jobs:
       run: |
         rustup toolchain install "${VERUS_TOOLCHAIN}" --profile minimal
 
-    - name: Forbid admit(), assume(false), and external_body
-      run: |
-        python3 - <<'PY'
-        import glob, re, sys
-
-        globs = [
-            "crates/linkml-map-verified/src/*.rs",
-            "verification/verus/*.rs",
-        ]
-        files = []
-        for pattern in globs:
-            matched = sorted(glob.glob(pattern))
-            if not matched:
-                print(f"ERROR: no {pattern} files found", file=sys.stderr)
-                sys.exit(1)
-            files.extend(matched)
-
-        # Strip // line comments and /* ... */ block comments before scanning so
-        # doc comments describing the policy do not trigger false positives.
-        comment_re = re.compile(r"//[^\n]*|/\*.*?\*/", re.DOTALL)
-        forbidden_re = re.compile(
-            r"\badmit\s*\(|\bassume\s*\(\s*false\s*\)|\bexternal_body\b"
-        )
-
-        failed = False
-        for path in files:
-            with open(path, encoding="utf-8") as fh:
-                stripped = comment_re.sub("", fh.read())
-            for match in forbidden_re.finditer(stripped):
-                print(
-                    f"ERROR: forbidden `{match.group(0)}` found in {path}",
-                    file=sys.stderr,
-                )
-                failed = True
-
-        if failed:
-            sys.exit(1)
-        print(
-            f"Checked {len(files)} file(s): zero admit() / assume(false) / external_body."
-        )
-        PY
+    - name: Forbid trusted escape hatches and claims on unused kernels
+      run: python3 verification/check_claims.py
 
     - name: Build and test production crate (linkml-map-verified) with Cargo
       env:

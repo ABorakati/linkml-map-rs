@@ -3,8 +3,8 @@
 `linkml-map-rs` uses [Verus](https://github.com/verus-lang/verus) in a **two-tier
 formal verification architecture** enforced by CI
 ([`.github/workflows/verus.yml`](../.github/workflows/verus.yml)). Both tiers
-are required to pass with **0 errors** and **zero `admit()`, `assume(false)`,
-or `external_body` axioms**.
+are required to pass with **0 errors** and no trusted escape hatches (`admit()`,
+`assume(...)`, `external_body`, `#[verifier::external]`, `assume_specification`).
 
 ## Two-Tier Architecture
 
@@ -25,35 +25,74 @@ functions, plus the crate's `verus_only!` macro for ghost specifications and
 proof lemmas (which expands to nothing under Cargo and to `vstd::prelude::verus!`
 under Verus).
 
-| Module (`crates/linkml-map-verified/src/`) | Called From (`linkml-map-core` / `linkml-map-pipeline`) | Proved Properties |
-| --- | --- | --- |
-| [`lexer_brackets.rs`](../crates/linkml-map-verified/src/lexer_brackets.rs) | [`linkml-map-core/src/expr/lexer.rs`](../crates/linkml-map-core/src/expr/lexer.rs) | F-string & bracket nesting tracker (`BracketTracker`, `BracketSave`): invariant `bracket_floor <= level <= MAX_BRACKET_LEVEL` and `fstring_level <= MAX_FSTRING_LEVEL`, panic-freedom (no overflow/underflow), and exact state restoration across f-string fields. |
-| [`parser_depth.rs`](../crates/linkml-map-verified/src/parser_depth.rs) | [`linkml-map-core/src/expr/parser.rs`](../crates/linkml-map-core/src/expr/parser.rs) | Expression parser recursion depth guard (`DepthTracker`): invariant `depth <= max_depth`, overflow-free `enter()`, underflow-free `exit()`, and exact `enter()`/`exit()` depth restoration. |
-| [`slot_precedence.rs`](../crates/linkml-map-verified/src/slot_precedence.rs) | [`linkml-map-core/src/engine/sources.rs`](../crates/linkml-map-core/src/engine/sources.rs) | Multi-source resolution (`SourceCell`, `resolve_single_source_index`) and slot strategy classification (`SlotStrategy`, `classify_slot_strategy`): `_AMBIGUOUS` sentinel non-leakage, single-present soundness, multi-source conflict detection, and total unambiguous slot precedence (`Expr > Value > Sources > PopulatedFrom > ImplicitCopy > Omit`). |
-| [`decimal_exp.rs`](../crates/linkml-map-verified/src/decimal_exp.rs) | [`linkml-map-core/src/decimal.rs`](../crates/linkml-map-core/src/decimal.rs) | Checked `i64` decimal exponent arithmetic: zero overflow/underflow across all `i64` inputs, bounded exponent range enforcement, and exact equivalence with mathematical `int` arithmetic. |
-| [`inheritance.rs`](../crates/linkml-map-verified/src/inheritance.rs) | [`linkml-map-core/src/normalize/inheritance.rs`](../crates/linkml-map-core/src/normalize/inheritance.rs) | Cycle-safe `is_a` + `mixins` inheritance graph resolution: guaranteed termination via unvisited-node decreases measure, panic-freedom (no out-of-bounds indexing), duplicate-free ancestor ordering, and root-node preservation. |
-| [`schema_rules.rs`](../crates/linkml-map-verified/src/schema_rules.rs) | [`linkml-map-core/src/inference/schema_mapper.rs`](../crates/linkml-map-core/src/inference/schema_mapper.rs) | `copy_directive` inclusion/exclusion (`copy_all` -> `exclude` -> `exclude_all` -> `include` with panic-freedom, length preservation, and exact include/exclude semantics) and `cast_collection_as` schema-cardinality derivation (totality, determinism, and `SingleValued` / `MultiValued*` cardinality soundness). |
-| [`collection_cast.rs`](../crates/linkml-map-verified/src/collection_cast.rs) | [`linkml-map-core/src/engine/mod.rs`](../crates/linkml-map-core/src/engine/mod.rs) | Runtime `cast_collection_as` / `dictionary_key` reshape and single-valued cast decision table: totality and determinism across all value shapes and cast targets, plus cardinality soundness (no unwrapped list on `SingleValued`, `ListToDict` only on lists, `DictToList` only on maps). |
-| [`merged_row.rs`](../crates/linkml-map-verified/src/merged_row.rs) | [`linkml-map-core/src/engine/merged_row.rs`](../crates/linkml-map-core/src/engine/merged_row.rs) | Multi-table join `MergedRow` unqualified column-origin state machine: absorbing ambiguity, distinct-table collision detection (never silently overwriting), same-table idempotence, and single-table soundness. |
-| [`inverter_rules.rs`](../crates/linkml-map-verified/src/inverter_rules.rs) | [`linkml-map-core/src/inference/inverter.rs`](../crates/linkml-map-core/src/inference/inverter.rs) | Pure specification-inversion rules: collection-cast inversion with involution on invertible variants, bijective mapping-pair reversal (exact pair flip, non-injective duplicate detection, and involution on injective pairs), and slot-pair swapping involution. |
-| [`expr_gate.rs`](../crates/linkml-map-verified/src/expr_gate.rs) | [`linkml-map-core/src/expr/gate.rs`](../crates/linkml-map-core/src/expr/gate.rs) | Restricted-vs-unrestricted expression security policy: panic-free dunder-prefix detection on arbitrary byte slices, unconditional dunder and forbidden-construct rejection in restricted mode (non-bypassability), and totality across all syntax constructs. |
-| [`reorder_buffer.rs`](../crates/linkml-map-verified/src/reorder_buffer.rs) | [`linkml-map-pipeline/src/driver.rs`](../crates/linkml-map-pipeline/src/driver.rs) | Ordered-output sequence reorder tracker/buffer for concurrent pipeline workers: contiguous gap-free and duplicate-free emission (`0, 1, ..., n-1`), monotonic sequence advancement, and overflow/underflow-free sequence indexing. |
-| [`temporal_calendar.rs`](../crates/linkml-map-verified/src/temporal_calendar.rs) | [`linkml-map-core/src/temporal.rs`](../crates/linkml-map-core/src/temporal.rs) | Pure calendar validation and chronological ordering: overflow-free Gregorian leap-year rule (`4/100/400`), exact days-in-month bounds (`28..=31`, with Feb 29 iff leap year), date/time/timezone-offset range validation, and strict total order (reflexive, antisymmetric, transitive) on `(year, month, day)`. |
-| [`unit_dimensions.rs`](../crates/linkml-map-verified/src/unit_dimensions.rs) | [`linkml-map-core/src/engine/units.rs`](../crates/linkml-map-core/src/engine/units.rs) | Dimensional-analysis and unit-compatibility algebra: equivalence-relation laws (reflexive, symmetric, transitive) for dimension compatibility, overflow-free compound dimension arithmetic (abelian group laws), and guaranteed rejection of incompatible conversions. |
-| [`pyset_probe.rs`](../crates/linkml-map-verified/src/pyset_probe.rs) | [`linkml-map-core/src/pyset.rs`](../crates/linkml-map-core/src/pyset.rs) | Open-addressed hash-table probe and capacity arithmetic: guaranteed in-bounds probe indexing (`idx <= mask < cap`), overflow-free probe stepping, power-of-two capacity growth with guaranteed empty-slot invariant (`used < cap` when not growing) for probe termination, and panic-free bounded probe windows. |
-| [`enum_coerce.rs`](../crates/linkml-map-verified/src/enum_coerce.rs) | [`linkml-map-core/src/enum_index.rs`](../crates/linkml-map-core/src/enum_index.rs), [`linkml-map-core/src/engine/coerce.rs`](../crates/linkml-map-core/src/engine/coerce.rs) | Enum-literal ambiguity state machine (absorbing `Ambiguous`, distinct-enum collision detection, same-enum idempotence, unique-match soundness) and target-range type-coercion dispatch table (totality, determinism, and `Null` passthrough preservation). |
+Each row below names only the kernel items `linkml-map-core` / `linkml-map-pipeline`
+actually call, what Verus proves about them, and what it does **not** prove.
+The rows between the `production-claims` markers are checked by
+[`check_claims.py`](check_claims.py) in CI: every verified item they cite in
+backticks must be referenced from production source.
+
+A proof is only as good as its statement. Several kernels are decision tables
+whose `ensures` restate the function body (`res == spec_f(args)` with `spec_f`
+written from the same code); for those, Verus proves panic-freedom and totality,
+but agreement with upstream Python rests on the unit tests and the differential
+suite (`tests/differential/`), not on the proof.
+
+<!-- production-claims:start -->
+| Module | Called from | Proved | Not proved (covered by tests, or open) |
+| --- | --- | --- | --- |
+| [`lexer_brackets.rs`](../crates/linkml-map-verified/src/lexer_brackets.rs) | [`expr/lexer.rs`](../crates/linkml-map-core/src/expr/lexer.rs) | `BracketTracker`: `bracket_floor <= level <= MAX_BRACKET_LEVEL` and `fstring_level <= 150` after every operation; no overflow or underflow; `enter_fstring_field` fails without changing state at either limit; `exit_fstring_field` restores the saved `level` and `bracket_floor`. | That the lexer pairs every enter with its own exit (it does, by recursion). `BracketSave` fields are public, so the API does not stop a forged save. |
+| [`parser_depth.rs`](../crates/linkml-map-verified/src/parser_depth.rs) | [`expr/parser.rs`](../crates/linkml-map-core/src/expr/parser.rs) | `DepthTracker`: `depth <= max_depth` always; `enter` succeeds iff `depth < max_depth` and then adds exactly 1; `exit` subtracts 1, saturating at 0. | That the parser pairs `enter` and `exit` (it does, structurally). |
+| [`slot_precedence.rs`](../crates/linkml-map-verified/src/slot_precedence.rs) | [`engine/sources.rs`](../crates/linkml-map-core/src/engine/sources.rs) | `resolve_single_source_index`: `Ok(None)` iff every cell is missing; `Ok(Some(i))` iff exactly one cell is present; an ambiguous cell is never returned as a value (`_AMBIGUOUS` non-leakage); two or more non-missing cells give `Multiple`. | Core filters nulls before building cells, so the `Missing` cases never arise on the production path. |
+| [`decimal_exp.rs`](../crates/linkml-map-verified/src/decimal_exp.rs) | [`decimal.rs`](../crates/linkml-map-core/src/decimal.rs) | `adjusted_exp`, `checked_shift_exp_range`, `checked_add_exp_range`, `normalize_drop_count`, `validate_parsed_exp`: no `i64` overflow for any input, results equal the mathematical integer arithmetic, range checks exact; `validate_parsed_exp` enforces Python's `MIN_ETINY` / `MAX_EMAX` at parse time. | The `Decimal` struct invariant (`MIN_ETINY <= exp`, adjusted exponent `<= MAX_EMAX`): documented on the struct and enforced by `expect`, not verified. |
+| [`inheritance.rs`](../crates/linkml-map-verified/src/inheritance.rs) | [`normalize/inheritance.rs`](../crates/linkml-map-core/src/normalize/inheritance.rs) | `resolve_ancestors`: terminates (unvisited count decreases); no out-of-bounds indexing given `graph_valid`, which core builds by name lookup; output is duplicate-free, excludes the root and is closed under `is_a` / `mixins` edges. | Ancestor **order** (upstream insertion order) and minimality: any duplicate-free closed set satisfies the spec; order is pinned by tests and the differential suite. A `Cycle` error is not proved to name a real cycle. Recursion depth (stack) is unbounded. |
+| [`schema_rules.rs`](../crates/linkml-map-verified/src/schema_rules.rs) | [`inference/schema_mapper.rs`](../crates/linkml-map-core/src/inference/schema_mapper.rs) | `apply_copy_directive_strict` (the `_copy_dict` path): element-wise membership after `copy_all` -> `exclude` -> `exclude_all` -> `include`, and `Err(idx)` exactly when an `exclude` names an absent element (upstream's `KeyError`). `derive_slot_cardinality`: `inlined` / `inlined_as_list` for each cast. | Map order, value overwrite and the error text stay in unverified glue. The list path (`_copy_list`) is a direct upstream port, not this kernel. Production ignores the derived `multivalued` flag (parity). |
+| [`collection_cast.rs`](../crates/linkml-map-verified/src/collection_cast.rs) | [`engine/mod.rs`](../crates/linkml-map-core/src/engine/mod.rs) | `plan_reshape` / `needs_identifier_dict_key`: `ListToDict` only on lists, `DictToList` only on maps. `plan_single_valued_cast`, `should_coerce_to_multivalued`, `should_coerce_to_singlevalued`, `plan_cardinality_coercion`: total and panic-free. | The coercion predicates' specs mirror their bodies; parity with upstream (including its `MultiValuedDict` typo) is a unit test. Core uses only the `ListToDict` / `DictToList` plans; unwrapping happens in `coerce_cardinality` and `multivalued_to_single`. |
+| [`merged_row.rs`](../crates/linkml-map-verified/src/merged_row.rs) | [`engine/merged_row.rs`](../crates/linkml-map-core/src/engine/merged_row.rs) | `merge_column_origin` / `merge_optional_column` / `lookup_unqualified`: ambiguity is absorbing, a column from two distinct tables becomes ambiguous (never silently overwritten), merging the same table is idempotent. | Turning an origin into an insert or exclusion in the `IndexMap` is unverified glue. Production merges pairwise with fixed table ids. |
+| [`inverter_rules.rs`](../crates/linkml-map-verified/src/inverter_rules.rs) | [`inference/inverter.rs`](../crates/linkml-map-core/src/inference/inverter.rs) | `derive_inverted_cast`, `swap_slot_pair`, `invert_mapping_pairs`, `invert_stringification_reversed`, `decide_expr_inversion`, `is_pv_source_count_invertible`: total, panic-free; `swap_slot_pair` and `invert_mapping_pairs` are involutions. | These are small definitional rules; parity with `inverter.py` rests on tests. `invert_mapping_pairs` does no injectivity check (matching upstream's silent dict overwrite). |
+| [`expr_gate.rs`](../crates/linkml-map-verified/src/expr_gate.rs) | [`expr/gate.rs`](../crates/linkml-map-core/src/expr/gate.rs) | `gate_mode_from_bool`, `slot_pre_dispatch`, `on_restricted_error`, `fallback_action`: evaluation falls back to the unrestricted evaluator iff the mode is unrestricted **and** the error is a restricted-mode rejection; in restricted mode a rejection is always final. | The dunder / private-attribute rejection itself (`expr/eval.rs`, `expr/syntax.rs`) and the classification `ExprError::is_restricted_rejection` are unverified. |
+| [`reorder_buffer.rs`](../crates/linkml-map-verified/src/reorder_buffer.rs) | [`pipeline/src/driver.rs`](../crates/linkml-map-pipeline/src/driver.rs) | `ReorderTracker`: `next_seq` is monotone and advances by exactly 1 per emitted row; the pending count never underflows; `try_pop_next` refuses only at `usize::MAX` (the driver treats that as a fatal error). | What the driver's `BTreeMap` holds and end-to-end gap-free emission. A worker that panics leaves a gap that is not reported. |
+| [`temporal_calendar.rs`](../crates/linkml-map-verified/src/temporal_calendar.rs) | [`temporal.rs`](../crates/linkml-map-core/src/temporal.rs) | `is_leap_year` (4/100/400) and `is_valid_date` / `is_valid_time` / `is_valid_tz_offset_minutes`: exact ranges, no overflow. `cmp_ymd` is a total order (`Equal` iff equal, antisymmetric, transitive). `ordinal_days` is defined exactly on valid dates. | Parsing of the text into fields stays in core. |
+| [`unit_dimensions.rs`](../crates/linkml-map-verified/src/unit_dimensions.rs) | [`engine/units.rs`](../crates/linkml-map-core/src/engine/units.rs) | `make_ratio_dim`, `check_conversion_with_bridge`: a conversion is accepted only between equal dimensions or through an authorised molecular-weight / valence bridge; anything else is rejected. | Conversion factors, temperature offsets and the numeric result. There is no dimension arithmetic in the module. |
+| [`pyset_probe.rs`](../crates/linkml-map-verified/src/pyset_probe.rs) | [`pyset.rs`](../crates/linkml-map-core/src/pyset.rs) | `probe_index` / `next_probe` stay within `mask`; `next_perturb` decreases to 0; `needs_grow` returning false implies `fill < cap`; `next_capacity` is a larger power of two; no overflow. | The table invariant `fill < slots.len()` across `add` / `resize` / `merge` / `discard`, and that the probe sequence visits every slot, so probe-loop termination is **not** proved. |
+| [`enum_coerce.rs`](../crates/linkml-map-verified/src/enum_coerce.rs) | [`enum_index.rs`](../crates/linkml-map-core/src/enum_index.rs), [`engine/coerce.rs`](../crates/linkml-map-core/src/engine/coerce.rs) | `resolve_match_count`: 0 matches unresolved, 1 unique, 2+ ambiguous. `select_tier_resolution`: the first resolved tier (key, meaning, title, alias) wins. `plan_scalar_coerce` / `plan_map_object_coerce`: total and panic-free. | The coercion tables' specs mirror their bodies; parity with upstream is a unit test. |
+<!-- production-claims:end -->
+
+#### Verified but not on the production path
+
+These kernels verify, but no production code calls them, so their proofs say
+nothing about `linkml-map-rs` behaviour today. Wire them in (and move the claim
+into the table above) or delete them.
+
+| Module | Items |
+| --- | --- |
+| `slot_precedence.rs` | `classify_slot_strategy` (`Value > Expr > PopulatedFrom > Sources > ImplicitCopy > Omit`). The engine dispatches through its own `if` chain; [`tests/slot_precedence_link.rs`](../crates/linkml-map-core/tests/slot_precedence_link.rs) runs the engine on all 16 combinations and fails if its order drifts from this kernel. |
+| `schema_rules.rs` | `apply_copy_directive` (non-strict; the list path does not use it) |
+| `collection_cast.rs` | the `UnwrapSingle` / `NullFromEmptyList` / `ErrorMultiToSingle` / `WrapInList` plans of `plan_reshape` |
+| `enum_coerce.rs` | `merge_enum_match`, `fold_enum_matches`, `plan_slot_coerce` |
+| `expr_gate.rs` | `classify_attr_bytes`, `check_attr_bytes`, `check_construct`, `check_constructs` |
+| `inverter_rules.rs` | `invert_collection_cast`, `invert_bijective_pairs` |
+| `merged_row.rs` | `fold_table_origins` |
+| `reorder_buffer.rs` | `ReorderVecBuffer`, `drain_ready_seqs`, `reorder_permutation` |
+| `unit_dimensions.rs` | `check_conversion_compatible`, `dims_compatible` |
+| `temporal_calendar.rs` | `is_valid_tz_offset_secs` |
 
 ### Tier 2 — Standalone Idealised LinkML-Map Spec Proofs (`verification/verus/*.rs`)
 
 Self-contained Verus files formalising the broader **Idealised LinkML-Map**
 semantics and end-to-end properties that span schema derivation, inheritance
-normalisation, and data transformation:
+normalisation, and data transformation.
+
+These are hand-written models: no production code refers to them, so their
+theorems are statements about the model, not about `linkml-map-rs`. They also
+share no definitions with Tier 1 (for example, `schema_soundness.rs` models a
+single-mode copy directive, while `schema_rules.rs` implements the four-phase
+rule), so nothing forces the two tiers to agree.
 
 | File | Scope & Proved Properties |
 | --- | --- |
 | [`schema_soundness.rs`](verus/schema_soundness.rs) | **Idealised LinkML schema & `derive_schema` ↔ `map_object` type soundness**: well-typed source instances transform into target instances conforming to the derived schema; proves `copy_directive` preservation, cardinality casts (single ↔ multivalued), and enum / `value_mappings` preservation. |
 | [`spec_inheritance.rs`](verus/spec_inheritance.rs) | **`is_a` + `mixins` specification normalisation**: cycle-safe termination over arbitrary class-derivation inheritance graphs, preservation of explicit slot derivations over inherited ones, absence of duplicate slot derivations, and idempotence of normalisation. |
-| [`slot_precedence.rs`](verus/slot_precedence.rs) | **Slot-derivation precedence, multi-source merging, join ambiguity & ID minting** (inspired by `crates/linkml-map-core/src/engine/sources.rs` and `lookup_index.rs`): totality and exact priority order (`expr > value > sources > populated_from > implicit copy`), `_AMBIGUOUS` sentinel non-leakage on joins/sources, multi-source conflict detection, and deterministic injective ID minting. |
+| [`slot_precedence.rs`](verus/slot_precedence.rs) | **Slot-derivation precedence, multi-source merging, join ambiguity & ID minting** (inspired by `crates/linkml-map-core/src/engine/sources.rs` and `lookup_index.rs`): totality and exact priority order (`value > expr > populated_from > sources > implicit copy`, the branch order of upstream `_derive_slot`), `_AMBIGUOUS` sentinel non-leakage on joins/sources, multi-source conflict detection, and deterministic injective ID minting. |
 | [`expr_decimal_kernels.rs`](verus/expr_decimal_kernels.rs) | **Core pure kernels** (mirroring `expr/parser.rs`, `decimal.rs`, and `value.rs`): bounded-depth recursive-descent expression parser termination and depth restoration, checked `i64` decimal exponent arithmetic with canonical zero preservation, and Python-compatible `Value::py_eq` algebraic laws (symmetry, non-NaN reflexivity, NaN irreflexivity, `Bool`/`Int`/`Float` coherence). |
 | [`lexer_brackets.rs`](verus/lexer_brackets.rs) | **F-string & bracket nesting state machine** (standalone model of `crates/linkml-map-core/src/expr/lexer.rs`): panic-freedom (no integer overflow/underflow), bracket floor invariant (`bracket_floor <= level <= MAX_BRACKET_LEVEL`), exact state restoration on both `Ok` and `Err`, and guaranteed termination. |
 

@@ -13,8 +13,7 @@ use std::{path::Path, rc::Rc};
 
 use indexmap::IndexMap;
 use linkml_map_verified::schema_rules::{
-    CollectionCastKind, CopyDirectiveFlags, apply_copy_directive, apply_copy_directive_strict,
-    derive_slot_cardinality,
+    CollectionCastKind, CopyDirectiveFlags, apply_copy_directive_strict, derive_slot_cardinality,
 };
 use serde_json::Value as Json;
 
@@ -191,94 +190,46 @@ impl SchemaMapper {
         Ok(())
     }
 
-    fn copy_list(
+    // PARITY: kept as a line-for-line port of upstream's four-step directive
+    // (`copy_all` appends, `exclude` removes the first match, `exclude_all`
+    // clears, `include` appends), not routed through
+    // `schema_rules::apply_copy_directive`: a list keeps duplicates and
+    // first-occurrence removal, which the set-membership kernel cannot model.
+    pub(super) fn copy_list(
         &self,
         copy_directive: &CopyDirective,
         src_elements: &Shared<Vec<Node>>,
         tgt_elements: &Shared<Vec<Node>>,
     ) -> MetamodelResult<()> {
-        let contains = |list: &[Node], element: &str| {
-            list.iter().any(|n| n.as_str() == Some(element))
+        let contains = |list: &Shared<Vec<Node>>, element: &str| {
+            list.borrow().iter().any(|n| n.as_str() == Some(element))
         };
-        let copy_all = copy_directive.copy_all == Some(true);
-        let exclude_all = copy_directive.exclude_all == Some(true);
-        let src: Vec<Node> = src_elements.borrow().clone();
-        let mut present: Vec<bool> = {
-            let tgt = tgt_elements.borrow();
-            src.iter()
-                .map(|n| contains(&tgt, n.as_str().unwrap_or_default()))
-                .collect()
-        };
-
-        let exclude_names: Vec<String> = if json_truthy(copy_directive.exclude.as_ref()) {
-            py_iter(copy_directive.exclude.as_ref().expect("truthy"))?
-        } else {
-            Vec::new()
-        };
-        let mut exclude_indices = Vec::new();
-        let mut is_excluded = vec![false; src.len()];
-        for name in &exclude_names {
-            for (i, n) in src.iter().enumerate() {
-                if n.as_str() == Some(name.as_str()) {
-                    exclude_indices.push(i);
-                    is_excluded[i] = true;
+        if copy_directive.copy_all == Some(true) {
+            let src: Vec<Node> = src_elements.borrow().clone();
+            for element in src {
+                if !contains(tgt_elements, element.as_str().unwrap_or_default()) {
+                    tgt_elements.borrow_mut().push(element);
                 }
             }
         }
-
-        let include_names: Vec<String> = if json_truthy(copy_directive.include.as_ref()) {
-            py_iter(copy_directive.include.as_ref().expect("truthy"))?
-        } else {
-            Vec::new()
-        };
-        let mut include_indices = Vec::new();
-        for name in &include_names {
-            if let Some(i) = src.iter().position(|n| n.as_str() == Some(name.as_str())) {
-                include_indices.push(i);
+        if json_truthy(copy_directive.exclude.as_ref()) {
+            for element in py_iter(copy_directive.exclude.as_ref().expect("truthy"))? {
+                let pos = tgt_elements
+                    .borrow()
+                    .iter()
+                    .position(|n| n.as_str() == Some(element.as_str()));
+                if let Some(pos) = pos {
+                    tgt_elements.borrow_mut().remove(pos);
+                }
             }
         }
-
-        apply_copy_directive(
-            &mut present,
-            copy_all,
-            &exclude_indices,
-            exclude_all,
-            &include_indices,
-        );
-
-        let mut tgt = tgt_elements.borrow_mut();
-        if exclude_all {
-            tgt.clear();
-            for &idx in &include_indices {
-                if present[idx]
-                    && let Some(name) = src[idx].as_str()
-                    && !contains(&tgt, name)
-                {
-                    tgt.push(Node::str(name));
-                }
-            }
-        } else {
-            if copy_all {
-                for (i, element) in src.iter().enumerate() {
-                    if present[i]
-                        && !is_excluded[i]
-                        && !contains(&tgt, element.as_str().unwrap_or_default())
-                    {
-                        tgt.push(element.clone());
-                    }
-                }
-            }
-            for name in &exclude_names {
-                if let Some(pos) = tgt.iter().position(|n| n.as_str() == Some(name.as_str())) {
-                    tgt.remove(pos);
-                }
-            }
-            for &idx in &include_indices {
-                if present[idx]
-                    && let Some(name) = src[idx].as_str()
-                    && !contains(&tgt, name)
-                {
-                    tgt.push(Node::str(name));
+        if copy_directive.exclude_all == Some(true) {
+            tgt_elements.borrow_mut().clear();
+        }
+        if json_truthy(copy_directive.include.as_ref()) {
+            for element in py_iter(copy_directive.include.as_ref().expect("truthy"))? {
+                if contains(src_elements, &element) && !contains(tgt_elements, &element) {
+                    tgt_elements.borrow_mut().push(Node::str(element));
                 }
             }
         }
@@ -731,12 +682,15 @@ impl SchemaMapper {
             self.slot_info
                 .insert((range, dictionary_key.to_string()), ());
         }
-        let cast_kind = slot_derivation.cast_collection_as.as_ref().map(|ct| match ct {
-            CollectionType::SingleValued => CollectionCastKind::SingleValued,
-            CollectionType::MultiValued => CollectionCastKind::MultiValued,
-            CollectionType::MultiValuedList => CollectionCastKind::MultiValuedList,
-            CollectionType::MultiValuedDict => CollectionCastKind::MultiValuedDict,
-        });
+        let cast_kind = slot_derivation
+            .cast_collection_as
+            .as_ref()
+            .map(|ct| match ct {
+                CollectionType::SingleValued => CollectionCastKind::SingleValued,
+                CollectionType::MultiValued => CollectionCastKind::MultiValued,
+                CollectionType::MultiValuedList => CollectionCastKind::MultiValuedList,
+                CollectionType::MultiValuedDict => CollectionCastKind::MultiValuedDict,
+            });
         let derived_cardinality = derive_slot_cardinality(cast_kind);
         // PARITY: upstream `schema_mapper.py` `_derive_slot` only writes `inlined` /
         // `inlined_as_list` for `cast_collection_as` and leaves `multivalued` unchanged.

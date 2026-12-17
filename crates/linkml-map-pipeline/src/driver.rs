@@ -559,7 +559,12 @@ async fn stream_segment(
                 }
                 // Drain consecutive completed rows (errors advance past gaps).
                 while let Some(result) = pending.remove(&tracker.next_seq()) {
+                    // `on_insert` counted this row, so only `next_seq == usize::MAX`
+                    // can refuse it. Fail loudly rather than drop the remaining rows.
                     let Some(emitted_seq) = tracker.try_pop_next(true) else {
+                        fatal = Some(anyhow::anyhow!(
+                            "internal error: row sequence number overflowed usize"
+                        ));
                         break 'recv;
                     };
                     match result {
