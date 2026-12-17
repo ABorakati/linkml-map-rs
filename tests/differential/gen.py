@@ -44,7 +44,10 @@ SLOT_POOL = {
     "MyStr": ["code"],
     "MyInt": ["rank"],
 }
-UNIT_PAIRS = [("kg", "g"), ("g", "kg"), ("m", "cm"), ("cm", "m"), ("s", "min"), ("L", "mL")]
+UNIT_PAIRS = [("kg", "g"), ("g", "kg"), ("m", "cm"), ("cm", "m"), ("s", "min"), ("L", "mL"),
+              # UCUM expressions, an offset unit and a pair upstream refuses (DimensionalityError)
+              ("g/m2", "kg/m2"), ("U", "umol/min"), ("mg/dL", "g/L"), ("Cel", "K"), ("%", "[ppth]"),
+              ("m.s-2", "[ft_i].s-2"), ("mmol/L", "mg/dL")]
 
 
 class Raw(str):

@@ -1,65 +1,80 @@
 //! Differential test of `linkml_map_core::engine::units` against upstream.
 //!
 //! `tests/units/units_cases.json` holds `[value, from_unit, to_unit, system,
-//! outcome]` cases with what upstream linkml-map 0.6.0's `convert_units` did
-//! (regenerate with `tests/units/generate.py` under the upstream venv). A unit
-//! the Rust table supports must convert to the same bits, and fail with the
-//! same exception and message, as upstream. The value may differ from
-//! upstream's in its last bits (relative error at most `1e-14`): pint
-//! multiplies the scales along each unit's definition chain in turn, and the
-//! table holds one factor per unit. Each spelling the table does not
-//! support is a coverage gap: upstream converts it or fails differently, and
-//! the case is skipped when the gap list below names it.
+//! outcome]` cases with what upstream linkml-map 0.6.0's `convert_units` did,
+//! in one Python process, in file order (regenerate with
+//! `tests/units/generate.py` under the upstream venv). Every case must convert
+//! to the same bits, or fail with the same exception and the same message, as
+//! upstream. The cases are replayed in order in one process too, as pint's
+//! registries remember the prefixed units they have met.
+//!
+//! [`UNMATCHABLE`] lists what the port does not follow, with the reason; no
+//! case of the corpus is among them.
 
 use linkml_map_core::engine::units::convert_units;
 use linkml_map_core::schema::UnitSystem;
 use serde_json::Value as Json;
 
-/// Spellings upstream's registry accepts but the Rust table does not.
-const UCUM_GAPS: &[&str] = &["g/m2", "kg/m2", "mg/m/s", "umol/min"];
-const PINT_GAPS: &[&str] = &["g/m2", "kg/m2", "mg/m/s", "umol/min"];
+/// Inputs on which the port does not do what upstream does, and why. None of
+/// them is in the corpus; each is an input class, not a unit spelling.
+pub const UNMATCHABLE: &[(&str, &str)] = &[
+    (
+        "a pint expression whose evaluation recurses more than ~900 frames deep, \
+         e.g. 1000 nested parentheses",
+        "Python's RecursionError depends on the interpreter's stack, not on the \
+         expression; the port raises RecursionError from a fixed depth",
+    ),
+    (
+        "an exponent or magnitude past 20,000 bits, e.g. `m**9**9**9` or `10+99999999`",
+        "CPython computes the integer, for minutes and gigabytes, then fails to print \
+         it or to make it a float; the port knows the result is too large without \
+         computing it and raises the same exception, unless CPython would run out of \
+         memory first (MemoryError)",
+    ),
+    (
+        "a NaN unit exponent reaching pint's root-unit cancellation, e.g. `m**nan / m`",
+        "pint loops for ever (NaN never compares); the port stops and reports \
+         NotImplementedError",
+    ),
+    (
+        "a pint expression with a coding cookie (`# -*- coding: latin-1 -*-`), or with \
+         an f-string replacement field (`f'{m}'`, also unclosed: `f'{`)",
+        "Python's tokenizer re-decodes the source, or tokenizes the field as code (and \
+         reports TokenError or SyntaxError from inside it); the port reports \
+         NotImplementedError instead. No unit is written so.",
+    ),
+];
 
 #[test]
 fn units_match_upstream_convert_units() {
     let cases: Vec<Json> =
         serde_json::from_str(include_str!("units/units_cases.json")).expect("valid JSON");
     let mut failures = Vec::new();
-    let mut checked = 0;
-    let mut last_bit = 0;
     for case in &cases {
         let value = case[0].as_f64().unwrap();
         let (from, to) = (case[1].as_str().unwrap(), case[2].as_str().unwrap());
-        let (system, gaps) = match case[3].as_str().unwrap() {
-            "ucum" => (UnitSystem::Ucum, UCUM_GAPS),
-            "other" => (UnitSystem::Other, PINT_GAPS),
-            "iec" => (UnitSystem::Iec61360, &[][..]),
+        let system = match case[3].as_str().unwrap() {
+            "ucum" => UnitSystem::Ucum,
+            "other" => UnitSystem::Other,
+            "iec" => UnitSystem::Iec61360,
             other => panic!("unknown system {other}"),
         };
-        if gaps.contains(&from) || gaps.contains(&to) {
-            continue;
-        }
-        checked += 1;
         let outcome = &case[4];
         let got = convert_units(value, from, to, system);
         let ok = match (outcome.get("ok").and_then(Json::as_str), &got) {
             (Some(want), Ok(v)) => {
-                let want = want.parse::<f64>().unwrap();
-                if want.to_bits() != v.to_bits() {
-                    last_bit += 1;
-                }
-                (want - v).abs() <= want.abs() * 1e-14
+                let want = match want {
+                    "nan" => f64::NAN,
+                    "inf" => f64::INFINITY,
+                    "-inf" => f64::NEG_INFINITY,
+                    w => w.parse::<f64>().unwrap(),
+                };
+                want.to_bits() == v.to_bits() || (want.is_nan() && v.is_nan())
             }
             (Some(_), Err(_)) | (None, Ok(_)) => false,
             (None, Err(e)) => {
-                let class = outcome["err"].as_str().unwrap();
-                let msg = outcome["msg"].as_str().unwrap();
-                e.exception == class
-                    && if class == "InvalidUcumError" {
-                        // Upstream adds where lark's parser stopped.
-                        msg.starts_with(&format!("{}: ", e.message))
-                    } else {
-                        e.message == msg
-                    }
+                e.exception == outcome["err"].as_str().unwrap()
+                    && e.message == outcome["msg"].as_str().unwrap()
             }
         };
         if !ok {
@@ -68,12 +83,12 @@ fn units_match_upstream_convert_units() {
             ));
         }
     }
-    assert!(checked > 3000, "only {checked} cases checked");
-    eprintln!("{last_bit} of {checked} converted values differ from upstream in the last bits");
+    assert!(cases.len() > 4000, "only {} cases", cases.len());
     assert!(
         failures.is_empty(),
-        "{} of {checked} cases differ from upstream:\n{}",
+        "{} of {} cases differ from upstream:\n{}",
         failures.len(),
+        cases.len(),
         failures.join("\n")
     );
 }
