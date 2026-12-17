@@ -1,0 +1,4 @@
+id: https://example.org/cycle_a
+name: cycle_a
+imports:
+  - cycle_b

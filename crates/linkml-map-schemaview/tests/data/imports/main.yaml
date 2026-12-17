@@ -1,0 +1,28 @@
+id: https://example.org/main
+name: main
+prefixes:
+  linkml: https://w3id.org/linkml/
+  ex: https://example.org/root/
+  schema: http://example.org/not-schema/
+imports:
+  - linkml:types
+  - common
+  - sub/a
+default_range: string
+classes:
+  Person:
+    attributes:
+      id:
+        identifier: true
+      color:
+        range: Color
+      size:
+        range: mytype
+      home:
+        range: Address
+  Shared:
+    attributes:
+      from_main: {}
+slots:
+  m_slot: {}
+  p q: {}

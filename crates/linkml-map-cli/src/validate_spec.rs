@@ -23,7 +23,7 @@ use linkml_map_core::schema::SchemaProvider;
 use linkml_map_core::validate::{
     Severity, ValidationMessage, check_deprecated_fields, validate_spec_semantics,
 };
-use linkml_map_schemaview::SchemaViewProvider;
+use linkml_map_schemaview::{ImportError, SchemaViewProvider};
 use serde_json::{Map, Value as Json};
 
 /// The `validate-spec` options (upstream's click options).
@@ -178,26 +178,23 @@ pub fn validate_spec_file(
             ),
         )]);
     }
-    Ok(validate_spec_value(
-        &data,
-        source_schema,
-        target_schema,
-        strict,
-        path.parent(),
-    ))
+    validate_spec_value(&data, source_schema, target_schema, strict, path.parent())
 }
 
 /// `validator.validate_spec`: the structural check, then (only when it finds nothing)
 /// the deprecated-field scan and the semantic checks.
 ///
 /// `base_path` is the directory relative schema paths in the spec resolve against.
+///
+/// # Errors
+/// A schema's import cannot be loaded (see [`semantic_messages`]).
 pub fn validate_spec_value(
     data: &Json,
     source_schema: Option<&str>,
     target_schema: Option<&str>,
     strict: bool,
     base_path: Option<&Path>,
-) -> Vec<ValidationMessage> {
+) -> anyhow::Result<Vec<ValidationMessage>> {
     // The scan reads the raw shape (it handles compact keys itself); the typed
     // datamodel needs the normalised one.
     let scan_messages = check_deprecated_fields(data);
@@ -205,7 +202,13 @@ pub fn validate_spec_value(
     normalise_spec_json(&mut normalised);
     let spec: TransformationSpecification = match serde_json::from_value(normalised) {
         Ok(spec) => spec,
-        Err(e) => return vec![ValidationMessage::new(Severity::Error, "$", e.to_string())],
+        Err(e) => {
+            return Ok(vec![ValidationMessage::new(
+                Severity::Error,
+                "$",
+                e.to_string(),
+            )]);
+        }
     };
 
     let mut messages = scan_messages;
@@ -215,27 +218,36 @@ pub fn validate_spec_value(
         target_schema,
         strict,
         base_path,
-    ));
-    messages
+    )?);
+    Ok(messages)
 }
 
 /// `validator.validate_spec_semantics`'s schema resolution around the typed check.
+///
+/// # Errors
+/// PARITY: `_resolve_schemaview` (validator.py L448-487) turns a schema that cannot be
+/// *loaded* into a message, but `SchemaView(path)` reads only the root file; its imports are
+/// loaded the first time the closure is read, by `set(source_sv.all_classes())` (L546), which
+/// nothing catches. An [`ImportError`] therefore ends the command, like an unreadable spec.
 fn semantic_messages(
     spec: &TransformationSpecification,
     source_schema: Option<&str>,
     target_schema: Option<&str>,
     strict: bool,
     base_path: Option<&Path>,
-) -> Vec<ValidationMessage> {
+) -> anyhow::Result<Vec<ValidationMessage>> {
     let mut messages = Vec::new();
+    // PARITY: `_load_schemaview_with_timeout` is a bare `SchemaView(path)`: `validate-spec`
+    // does not apply `source_schema_patches` (only the transformer does, in
+    // `Transformer._apply_source_schema_patches`).
     let source = resolve_schemaview(
         spec.source_schema.as_ref(),
         source_schema,
         base_path,
         "source_schema",
-        |p| SchemaViewProvider::load_from_path_with_patch(p, spec.source_schema_patches.as_ref()),
+        SchemaViewProvider::load_from_path,
         &mut messages,
-    );
+    )?;
     let target = resolve_schemaview(
         spec.target_schema.as_ref(),
         target_schema,
@@ -243,14 +255,14 @@ fn semantic_messages(
         "target_schema",
         SchemaViewProvider::load_from_path,
         &mut messages,
-    );
+    )?;
     messages.extend(validate_spec_semantics(
         spec,
         source.as_ref().map(|p| p as &dyn SchemaProvider),
         target.as_ref().map(|p| p as &dyn SchemaProvider),
         strict,
     ));
-    messages
+    Ok(messages)
 }
 
 /// `validator._resolve_schema_path`: an explicit path wins; else the spec's
@@ -279,17 +291,25 @@ fn resolve_schema_path(
 
 /// `validator._resolve_schemaview`: load the schema, recording a failure as an error
 /// (explicit path) or a warning (auto-detected).
-fn resolve_schemaview<E: std::fmt::Display>(
+///
+/// # Errors
+/// An [`ImportError`], which upstream raises later, outside the `try` (see
+/// [`semantic_messages`]).
+fn resolve_schemaview(
     spec_value: Option<&SchemaReference>,
     explicit: Option<&str>,
     base_path: Option<&Path>,
     label: &str,
-    load: impl FnOnce(&Path) -> Result<SchemaViewProvider, E>,
+    load: impl FnOnce(&Path) -> anyhow::Result<SchemaViewProvider>,
     messages: &mut Vec<ValidationMessage>,
-) -> Option<SchemaViewProvider> {
-    let (path, explicit_provided) = resolve_schema_path(spec_value, explicit, base_path)?;
+) -> anyhow::Result<Option<SchemaViewProvider>> {
+    let Some((path, explicit_provided)) = resolve_schema_path(spec_value, explicit, base_path)
+    else {
+        return Ok(None);
+    };
     match load(Path::new(&path)) {
-        Ok(sv) => Some(sv),
+        Ok(sv) => Ok(Some(sv)),
+        Err(exc) if exc.downcast_ref::<ImportError>().is_some() => Err(exc),
         Err(exc) => {
             messages.push(ValidationMessage::new(
                 if explicit_provided {
@@ -300,7 +320,7 @@ fn resolve_schemaview<E: std::fmt::Display>(
                 label,
                 format!("Could not load {} '{path}': {exc}", label.replace('_', " ")),
             ));
-            None
+            Ok(None)
         }
     }
 }
@@ -335,13 +355,20 @@ fn validate_spec_merged(
         }
     }
 
-    let messages = validate_spec_value(
+    let messages = match validate_spec_value(
         &Json::Object(merged.clone()),
         opts.source_schema.as_deref(),
         opts.target_schema.as_deref(),
         opts.strict,
         None,
-    );
+    ) {
+        Ok(m) => m,
+        Err(e) => {
+            // Upstream lets the exception (an import that cannot be loaded) escape.
+            let _ = writeln!(err, "Error: {e:#}");
+            return 1;
+        }
+    };
     let errors: Vec<_> = messages
         .iter()
         .filter(|m| m.severity == Severity::Error)

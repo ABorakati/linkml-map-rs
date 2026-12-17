@@ -1,0 +1,13 @@
+id: https://example.org/agent_defs
+name: agent_defs
+classes:
+  Agent:
+    attributes:
+      id:
+        identifier: true
+      years:
+        range: integer
+      code: {}
+      colour: {}
+      doubled:
+        range: integer

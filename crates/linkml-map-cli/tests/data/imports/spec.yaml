@@ -1,0 +1,14 @@
+id: https://example.org/person-to-agent
+source_schema: src/main.yaml
+target_schema: tgt/agent.yaml
+class_derivations:
+  Agent:
+    populated_from: Person
+    slot_derivations:
+      id: {}
+      years:
+        populated_from: age
+      code: {}
+      colour: {}
+      doubled:
+        expr: "age * 2"

@@ -1,0 +1,7 @@
+id: https://example.org/vocab
+name: vocab
+enums:
+  Colour:
+    permissible_values:
+      red: {}
+      green: {}

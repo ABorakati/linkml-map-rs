@@ -1,0 +1,12 @@
+id: https://example.org/main
+name: main
+prefixes:
+  linkml: https://w3id.org/linkml/
+imports:
+  - linkml:types
+  - parts/person
+default_range: string
+classes:
+  Shared:
+    attributes:
+      from_main: {}

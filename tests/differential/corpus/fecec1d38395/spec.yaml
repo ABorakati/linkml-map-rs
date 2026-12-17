@@ -1,0 +1,19 @@
+id: https://example.org/spec
+title: fuzz spec
+class_derivations:
+  Person:
+    populated_from: Person
+    slot_derivations:
+      out_c:
+        populated_from: amount
+      out_f:
+        populated_from: id
+      out_d:
+        populated_from: age
+  Order:
+    populated_from: Order
+    slot_derivations:
+      flag:
+        populated_from: flag
+      out_f:
+        populated_from: flag

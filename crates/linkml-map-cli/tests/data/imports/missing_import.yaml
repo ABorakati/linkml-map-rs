@@ -1,0 +1,11 @@
+id: https://example.org/broken
+name: broken
+imports:
+  - linkml:types
+  - parts/not_there
+classes:
+  Person:
+    tree_root: true
+    attributes:
+      id:
+        identifier: true

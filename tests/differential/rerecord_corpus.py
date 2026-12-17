@@ -31,7 +31,8 @@ import harness as H  # noqa: E402
 def load_case(d: Path) -> H.Case:
     meta = json.loads((d / "case.json").read_text())
     return H.Case(root=str(d), schema=meta["schema"], spec=meta["spec"], input=meta["input"], source_type=meta["source_type"],
-                  target_schema=meta.get("target_schema"), flags=meta.get("flags", []), formats=meta.get("formats", list(H.FORMATS)))
+                  target_schema=meta.get("target_schema"), flags=meta.get("flags", []), formats=meta.get("formats", list(H.FORMATS)),
+                  extra=meta.get("extra", []))
 
 
 def stored(d: Path, fmt: str) -> tuple[str, bytes | dict]:

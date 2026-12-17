@@ -1,0 +1,16 @@
+class_derivations:
+- name: Person
+  populated_from: Agent
+  slot_derivations:
+    id:
+      name: id
+      populated_from: id
+    age:
+      name: age
+      populated_from: years
+    code:
+      name: code
+      populated_from: code
+    colour:
+      name: colour
+      populated_from: colour

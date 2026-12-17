@@ -1,0 +1,21 @@
+{
+  "schema": "schema.yaml",
+  "spec": "spec.yaml",
+  "input": "data/Order.tsv",
+  "source_type": "Order",
+  "target_schema": null,
+  "flags": [
+    "--unrestricted-eval"
+  ],
+  "formats": [
+    "yaml",
+    "json",
+    "jsonl",
+    "tsv",
+    "csv"
+  ],
+  "extra": [
+    "lib/src_base.yaml",
+    "lib/src_common.yaml"
+  ]
+}

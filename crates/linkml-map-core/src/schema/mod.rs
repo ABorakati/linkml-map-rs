@@ -12,6 +12,9 @@
 //! - [`InMemorySchema`]: a builder-based in-process stub, dependency-free,
 //!   used by unit tests and as a reference implementation.
 
+// gate:internal — import resolution shared by the schema view crates.
+pub mod imports;
+
 use std::collections::HashMap;
 
 // ── Data structs ─────────────────────────────────────────────────────────────

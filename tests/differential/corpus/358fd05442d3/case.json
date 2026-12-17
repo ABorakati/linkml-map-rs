@@ -1,0 +1,19 @@
+{
+  "schema": "schema.yaml",
+  "spec": "spec.yaml",
+  "input": "data",
+  "source_type": null,
+  "target_schema": "target.yaml",
+  "flags": [],
+  "formats": [
+    "yaml",
+    "json",
+    "jsonl",
+    "tsv",
+    "csv"
+  ],
+  "extra": [
+    "src_common.yaml",
+    "tgt_common.yaml"
+  ]
+}

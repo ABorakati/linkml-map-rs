@@ -1,0 +1,38 @@
+id: https://example.org/tgt_base
+name: tgt_base
+prefixes:
+  linkml: https://w3id.org/linkml/
+  ex: https://example.org/
+default_prefix: ex
+imports:
+- linkml:types
+classes:
+  Record:
+    attributes:
+      decoy_id:
+        range: integer
+        required: true
+      decoy_out_c:
+        range: integer
+        required: true
+      decoy_out_d:
+        range: integer
+        required: true
+      decoy_out_b:
+        range: integer
+        required: true
+  Person:
+    attributes:
+      decoy_decoy_id:
+        range: integer
+        required: true
+      decoy_decoy_out_c:
+        range: integer
+        required: true
+      decoy_decoy_out_d:
+        range: integer
+        required: true
+      decoy_decoy_out_b:
+        range: integer
+        required: true
+default_range: integer

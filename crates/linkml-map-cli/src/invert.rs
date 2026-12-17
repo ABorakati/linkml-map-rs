@@ -133,13 +133,30 @@ fn iter_derivation_dicts(raw: Option<&Value>) -> Vec<Value> {
 fn preflight_source_classes(spec: &Value, sv: &SchemaView) -> Result<(), String> {
     let all: BTreeSet<String> = sv
         .all_classes()
-        .map_err(|e| format!("ValueError: {}", e.0))?
+        .map_err(|e| format!("{}: {}", exception_type(&e.0), e.0))?
         .into_keys()
         .collect();
     for cd in iter_derivation_dicts(spec.get("class_derivations")) {
         preflight_class_derivation(&cd, None, sv, &all)?;
     }
     Ok(())
+}
+
+/// The Python exception a failure of the first `all_classes()` call surfaces as: loading the
+/// imports closure raises `OSError` subclasses (`[Errno N] ...`) for unreadable files, and
+/// `ValueError` otherwise.
+fn exception_type(message: &str) -> &'static str {
+    match message
+        .strip_prefix("[Errno ")
+        .and_then(|m| m.split_once(']'))
+    {
+        Some(("2", _)) => "FileNotFoundError",
+        Some(("13", _)) => "PermissionError",
+        Some(("21", _)) => "IsADirectoryError",
+        Some(("20", _)) => "NotADirectoryError",
+        Some(_) => "OSError",
+        None => "ValueError",
+    }
 }
 
 fn induced_slot_names(sv: &SchemaView, class: &str) -> Result<BTreeSet<String>, String> {

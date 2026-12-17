@@ -1,0 +1,6 @@
+id: https://example.org/lib
+name: lib
+classes:
+  Lib:
+    attributes:
+      l: {}

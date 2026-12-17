@@ -11,6 +11,10 @@ blocks and ``populated_from: ref.slot`` paths, over every input kind. Upstream b
 input (a YAML / JSON file; ``yaml_container`` / ``json_container`` hold every class's rows as one ``Container``), so a table or
 directory leaves a reference as its bare identifier.
 
+``imports`` (outside ``ALL_FEATS``) splits the source schema, and sometimes the target schema, over local files the root schema
+``imports`` (beside it, or under ``lib/`` with a second level of import), with decoy definitions in the imported files that the
+importing schema's own must override (``SchemaView._get_dict``: later schemas in ``imports_closure`` win, the root last).
+
 ``sources`` adds slot derivations with the deprecated slot-level ``sources:`` list (upstream ``_resolve_sources``). The arm is
 only reachable for slot derivations ``induce_missing_values`` leaves alone, so they are placed where that holds: nested
 ``class_derivations``, a shared ``is_a`` base template, and own slots whose ``populated_from`` / ``expr`` is the empty string.
@@ -118,6 +122,8 @@ class World:
     class_by_name: dict = field(default_factory=dict)
     #: the input is one ``Container`` object holding every class's rows (single-object input, so upstream builds an index)
     container: bool = False
+    #: ``imports``: how the schemas are split over imported files (see :func:`split_imports`)
+    imports: dict | None = None
 
     def induced(self, cname: str) -> list[Slot]:
         c = next(c for c in self.classes if c.name == cname)
@@ -800,8 +806,16 @@ def worlds(draw, feats=ALL_FEATS):
         flags.append("--unrestricted-eval")
     if draw(st.sampled_from([False, False, True])):
         flags.append("--strict")
+    imports = None
+    if "imports" in feats:
+        imports = {
+            "layout": draw(st.sampled_from(["flat", "subdir"])),
+            "moved": [c.name for c in classes if draw(st.booleans())],
+            "decoy": draw(st.booleans()),
+            "target": has_target and draw(st.booleans()),
+        }
     return World(feats, classes, enums, default_range, typeof, blocks, tgt_enums, enum_derivs, has_target, spec_extra, list_form,
-                 rows, input_kind, st_name, flags, container=container)
+                 rows, input_kind, st_name, flags, container=container, imports=imports)
 
 
 # ── rendering ────────────────────────────────────────────────────────────────
@@ -842,6 +856,52 @@ def render_source(w: World) -> dict:
             "attributes": {f"{c.name.lower()}s": {"range": c.name, "multivalued": True, "inlined_as_list": True} for c in w.classes},
         }
     return d
+
+
+def _decoy(cd: dict) -> dict:
+    """A definition of a class that an overriding schema replaces whole: it shares no attribute with the real one."""
+    return {"attributes": {"decoy_" + n: {"range": "integer", "required": True} for n in cd.get("attributes", {})}}
+
+
+def split_imports(root: dict, name: str, w: World, moved: list[str]) -> dict[str, dict]:
+    """``imports``: move ``moved`` classes, and the enums and types, of schema ``root`` into imported local files.
+
+    Returns the imported files (path relative to the root schema -> document); ``root`` gains the import. ``flat`` writes
+    ``<name>_common.yaml`` beside the root; ``subdir`` writes ``lib/<name>_common.yaml`` (imported as ``lib/<name>_common``,
+    resolved against the root's directory) which imports ``<name>_base`` (``lib/<name>_base.yaml``, resolved against the
+    importer's own directory) holding the enums and types. With ``decoy``, a lower-priority file also defines each class
+    differently, and declares a ``default_range`` (only the root schema's counts) and a clashing ``ex`` prefix.
+    """
+    flat = w.imports["layout"] == "flat"
+    common_name, base_name = f"{name}_common", f"{name}_base"
+    common = schema_header(common_name)
+    common["prefixes"]["ex"] = f"https://example.org/{common_name}/"
+    base = None if flat else schema_header(base_name)
+    for key in ("enums", "types"):
+        if key in root:
+            (common if flat else base)[key] = root.pop(key)
+    kept = {}
+    moved_classes = {}
+    for cname, cd in root.get("classes", {}).items():
+        (moved_classes if cname in moved else kept)[cname] = cd
+    if moved_classes:
+        common["classes"] = moved_classes
+    root["classes"] = kept
+    if w.imports["decoy"]:
+        # `common` is overridden by the root, `base` by `common`
+        decoys = {c: _decoy(cd) for c, cd in kept.items()}
+        if decoys:
+            common.setdefault("classes", {}).update({c: d for c, d in decoys.items() if c not in common.get("classes", {})})
+        if base is not None and moved_classes:
+            base["classes"] = {c: _decoy(cd) for c, cd in moved_classes.items()}
+        if "default_range" not in root:
+            (common if flat else base)["default_range"] = "integer"
+    if flat:
+        root["imports"] = [*root["imports"], common_name]
+        return {f"{common_name}.yaml": common}
+    common["imports"] = [base_name]
+    root["imports"] = [*root["imports"], f"lib/{common_name}"]
+    return {f"lib/{common_name}.yaml": common, f"lib/{base_name}.yaml": base}
 
 
 def _tslot_attr(t: TSlot) -> dict:
@@ -983,9 +1043,18 @@ def write_world(w: World, root: Path) -> H.Case:
     import json as _json
 
     root.mkdir(parents=True, exist_ok=True)
-    (root / "schema.yaml").write_text(_dump(render_source(w)))
-    (root / "spec.yaml").write_text(_dump(render_spec(w)))
+    src = render_source(w)
     tgt = render_target(w)
+    extra: dict[str, dict] = {}
+    if w.imports:
+        extra.update(split_imports(src, "src", w, w.imports["moved"]))
+        if tgt is not None and w.imports["target"]:
+            extra.update(split_imports(tgt, "tgt", w, list(tgt.get("classes", {}))[1:]))
+    for rel, doc in extra.items():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(_dump(doc))
+    (root / "schema.yaml").write_text(_dump(src))
+    (root / "spec.yaml").write_text(_dump(render_spec(w)))
     if tgt is not None:
         (root / "target.yaml").write_text(_dump(tgt))
     data = root / "data"
@@ -1045,7 +1114,7 @@ def write_world(w: World, root: Path) -> H.Case:
         (data / "Container-001.yaml").write_text(text)
         inp = "data/Container-001.yaml"
     return H.Case(root=str(root), schema="schema.yaml", spec="spec.yaml", input=inp, source_type=w.source_type,
-                  target_schema="target.yaml" if tgt is not None else None, flags=list(w.flags))
+                  target_schema="target.yaml" if tgt is not None else None, flags=list(w.flags), extra=sorted(extra))
 
 
 def _plain(r: dict) -> dict:

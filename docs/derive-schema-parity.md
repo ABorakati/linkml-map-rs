@@ -48,9 +48,11 @@ The replay test is `crates/linkml-map-cli/tests/derive_schema_upstream_parity.rs
 
 ## Remaining divergences
 
-- `linkml:*` imports are empty stand-in schemas (upstream loads the bundled metamodel files;
-  `linkml:types` has no classes, slots or enums, so this only matters for `linkml:meta` and friends).
-  Remote and CURIE-mapped imports are not resolved. Relative file imports are.
+- `linkml:*` imports are empty stand-in schemas carrying only `linkml:types`' prefixes (upstream loads
+  the bundled metamodel files; `linkml:types` has no classes, slots or enums, so this only matters for
+  `linkml:meta` and friends). Remote (`http(s):`) imports are not fetched and fail with an error.
+  Relative file, `file:` URL and CURIE-mapped imports resolve as `SchemaView.imports_closure` does
+  (`crates/linkml-map-core/src/schema/imports.rs`, shared with `map-data` and `validate-spec`).
 - Schemas are parsed as YAML 1.2 (`serde_yaml_ng`); PyYAML's 1.1 scalars (`yes`/`no`, unquoted
   dates) can differ.
 - Unknown fields in a spec are ignored; pydantic rejects them (`extra_forbidden`), so upstream

@@ -1,0 +1,22 @@
+id: https://example.org/tgt_common
+name: tgt_common
+prefixes:
+  linkml: https://w3id.org/linkml/
+  ex: https://example.org/tgt_common/
+default_prefix: ex
+imports:
+- linkml:types
+classes:
+  Person:
+    attributes:
+      out_a:
+        range: float
+      out_b:
+        range: integer
+    is_a: BaseT
+  BaseT:
+    attributes:
+      decoy_id:
+        range: integer
+        required: true
+default_range: integer

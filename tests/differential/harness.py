@@ -63,6 +63,9 @@ class Case:
     target_schema: str | None = None
     flags: list[str] = field(default_factory=list)
     formats: list[str] = field(default_factory=lambda: list(FORMATS))
+    #: further files the case needs beside the schemas (local schema ``imports``), relative to ``root``; a saved case keeps
+    #: their relative paths, so an import resolves the same way from the copied schema
+    extra: list[str] = field(default_factory=list)
 
     def p(self, rel: str) -> str:
         return str(Path(self.root) / rel)
@@ -82,6 +85,8 @@ class Case:
     def to_json(self) -> dict:
         d = asdict(self)
         d.pop("root")
+        if not d["extra"]:
+            d.pop("extra")  # (keeps the hash, and case.json, of every case recorded before the field existed)
         return d
 
 
@@ -258,7 +263,7 @@ def signature(results: list[FormatResult]) -> str:
 
 def case_hash(case: Case) -> str:
     h = hashlib.sha1()
-    for rel in (case.schema, case.spec, case.target_schema):
+    for rel in (case.schema, case.spec, case.target_schema, *case.extra):
         if rel:
             h.update(Path(case.p(rel)).read_bytes())
     inp = Path(case.p(case.input))
@@ -289,6 +294,9 @@ def save_corpus_case(case: Case, results: list[FormatResult], corpus_dir: Path, 
     shutil.copy(root / case.spec, dest / rel["spec"])
     if case.target_schema:
         shutil.copy(root / case.target_schema, dest / rel["target"])
+    for extra in case.extra:
+        (dest / extra).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(root / extra, dest / extra)
     src_in = root / case.input
     if src_in.is_dir():
         shutil.copytree(src_in, dest / "data")
@@ -299,7 +307,7 @@ def save_corpus_case(case: Case, results: list[FormatResult], corpus_dir: Path, 
         new_input = f"data/{src_in.name}"
     saved = Case(
         root=str(dest), schema=rel["schema"], spec=rel["spec"], input=new_input, source_type=case.source_type,
-        target_schema=rel["target"] if case.target_schema else None, flags=case.flags, formats=case.formats,
+        target_schema=rel["target"] if case.target_schema else None, flags=case.flags, formats=case.formats, extra=case.extra,
     )
     (dest / "case.json").write_text(json.dumps(saved.to_json(), indent=2) + "\n")
     for r in results:

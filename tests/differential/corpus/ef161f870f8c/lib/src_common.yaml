@@ -1,0 +1,33 @@
+id: https://example.org/src_common
+name: src_common
+prefixes:
+  linkml: https://w3id.org/linkml/
+  ex: https://example.org/src_common/
+default_prefix: ex
+imports:
+- src_base
+classes:
+  Order:
+    attributes:
+      id:
+        range: string
+        identifier: true
+      person_ref:
+        range: Person
+      born:
+        range: date
+      code:
+        range: MyStr
+      amount:
+        range: decimal
+  Person:
+    attributes:
+      decoy_id:
+        range: integer
+        required: true
+      decoy_code:
+        range: integer
+        required: true
+      decoy_order_ref:
+        range: integer
+        required: true

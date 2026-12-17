@@ -1,0 +1,13 @@
+id: https://example.org/spec
+title: fuzz spec
+class_derivations:
+  BaseT:
+    slot_derivations:
+      id: null
+  Person:
+    is_a: BaseT
+    slot_derivations:
+      out_a:
+        populated_from: score
+      out_b:
+        populated_from: score

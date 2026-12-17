@@ -1,0 +1,23 @@
+{
+  "schema": "schema.yaml",
+  "spec": "spec.yaml",
+  "input": "data/Order-001.yaml",
+  "source_type": "Order",
+  "target_schema": "target.yaml",
+  "flags": [
+    "--unrestricted-eval"
+  ],
+  "formats": [
+    "yaml",
+    "json",
+    "jsonl",
+    "tsv",
+    "csv"
+  ],
+  "extra": [
+    "lib/src_base.yaml",
+    "lib/src_common.yaml",
+    "lib/tgt_base.yaml",
+    "lib/tgt_common.yaml"
+  ]
+}

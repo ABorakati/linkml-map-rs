@@ -1,0 +1,25 @@
+name: curie-derived
+id: https://example.org/curie-derived
+imports:
+- linkml:types
+- loc:vocab
+prefixes:
+  linkml:
+    prefix_prefix: linkml
+    prefix_reference: https://w3id.org/linkml/
+  loc:
+    prefix_prefix: loc
+    prefix_reference: src/common/
+default_prefix: https://example.org/curie-derived/
+default_range: string
+classes:
+  Agent:
+    name: Agent
+    attributes:
+      id:
+        name: id
+        identifier: true
+      colour:
+        name: colour
+        range: Colour
+    tree_root: true

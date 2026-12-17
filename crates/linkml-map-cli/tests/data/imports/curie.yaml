@@ -1,0 +1,17 @@
+id: https://example.org/curie
+name: curie
+prefixes:
+  linkml: https://w3id.org/linkml/
+  loc: src/common/
+imports:
+  - linkml:types
+  - loc:vocab
+default_range: string
+classes:
+  Person:
+    tree_root: true
+    attributes:
+      id:
+        identifier: true
+      colour:
+        range: Colour

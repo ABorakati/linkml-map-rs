@@ -23,7 +23,7 @@ import triage  # noqa: E402
 def check(case_dir: Path) -> dict[str, H.Run]:
     meta = json.loads((case_dir / "case.json").read_text())
     case = H.Case(root=str(case_dir), schema=meta["schema"], spec=meta["spec"], input=meta["input"], source_type=meta["source_type"],
-                  target_schema=meta.get("target_schema"), flags=meta.get("flags", []))
+                  target_schema=meta.get("target_schema"), flags=meta.get("flags", []), extra=meta.get("extra", []))
     bad: dict[str, H.Run] = {}
     for fmt in meta.get("formats", H.FORMATS):
         rs = H.run_rust(case.map_data_args(fmt))

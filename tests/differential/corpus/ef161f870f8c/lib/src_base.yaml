@@ -1,0 +1,44 @@
+id: https://example.org/src_base
+name: src_base
+prefixes:
+  linkml: https://w3id.org/linkml/
+  ex: https://example.org/
+default_prefix: ex
+imports:
+- linkml:types
+types:
+  MyStr:
+    typeof: string
+    description: a string type
+  MyInt:
+    typeof: integer
+classes:
+  Order:
+    attributes:
+      decoy_id:
+        range: integer
+        required: true
+      decoy_person_ref:
+        range: integer
+        required: true
+      decoy_born:
+        range: integer
+        required: true
+      decoy_code:
+        range: integer
+        required: true
+      decoy_amount:
+        range: integer
+        required: true
+  Person:
+    attributes:
+      decoy_decoy_id:
+        range: integer
+        required: true
+      decoy_decoy_code:
+        range: integer
+        required: true
+      decoy_decoy_order_ref:
+        range: integer
+        required: true
+default_range: integer

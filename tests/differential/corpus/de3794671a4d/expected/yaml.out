@@ -1,0 +1,14 @@
+out_b: true
+---
+out_b: true
+---
+out_b: true
+---
+out_b: true
+out_f: 0.5
+---
+out_b: true
+out_f: 1234567890.1234567
+---
+out_b: true
+out_f: 1.0

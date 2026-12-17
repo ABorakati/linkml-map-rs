@@ -1,0 +1,4 @@
+id: https://example.org/extension
+name: extension
+imports:
+  - common.yaml

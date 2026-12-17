@@ -1,0 +1,2 @@
+spec_patch.yaml:
+  class_derivations[Agent].slot_derivations[id]: [error] Source slot 'extra' (populated_from) not found on source class

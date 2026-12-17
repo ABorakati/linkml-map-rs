@@ -1,0 +1,36 @@
+id: https://example.org/common
+name: common
+prefixes:
+  cm: https://example.org/cm/
+  ex: https://example.org/common/
+imports:
+  - linkml:types
+default_range: integer
+classes:
+  Address:
+    attributes:
+      street: {}
+      x y: {}
+      zip:
+        range: integer
+  Shared:
+    attributes:
+      from_common: {}
+  Dup:
+    attributes:
+      from_common: {}
+  Holder:
+    attributes:
+      p_q: {}
+slots:
+  c_slot:
+    multivalued: true
+enums:
+  Color:
+    permissible_values:
+      red:
+        meaning: cm:red
+types:
+  mytype:
+    typeof: integer
+    base: int

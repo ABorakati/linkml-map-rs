@@ -29,8 +29,12 @@ use linkml_map_core::schema::{
     SlotDef, underscore,
 };
 use linkml_schemaview::Converter;
-use linkml_schemaview::identifier::Identifier;
+use linkml_schemaview::identifier::{Identifier, converter_from_schema};
 use linkml_schemaview::schemaview::SchemaView;
+
+mod imports;
+// gate:internal — error type for the CLI; the Python binding sees it as text.
+pub use imports::ImportError;
 
 /// A [`SchemaProvider`] backed by the pure-Rust `linkml_schemaview` crate.
 ///
@@ -52,8 +56,7 @@ pub struct SchemaViewProvider {
 /// reads, shared across worker threads); the maps themselves are fixed at
 /// construction.
 struct SchemaCache {
-    /// The CURIE converter over every loaded schema.
-    /// `SchemaView::converter` rebuilds it from scratch on every call.
+    /// The CURIE converter of `SchemaView.namespaces()`, which `expand_curie` reads.
     converter: Converter,
     /// The source schema's own `prefixes` (after `source_schema_patches`,
     /// before `default_curi_maps` and builtin imports are merged in), as
@@ -81,6 +84,29 @@ struct SchemaCache {
     slot_order: Vec<String>,
 }
 
+/// The CURIE converter of `namespaces` (`SchemaView.namespaces()`, see `imports::Loader`).
+fn namespace_converter(
+    merged: &linkml_meta::SchemaDefinition,
+    namespaces: &[(String, String)],
+) -> Converter {
+    let mut schema = merged.clone();
+    schema.prefixes = Some(
+        namespaces
+            .iter()
+            .map(|(p, r)| {
+                (
+                    p.clone(),
+                    linkml_meta::Prefix {
+                        prefix_prefix: p.clone(),
+                        prefix_reference: r.clone(),
+                    },
+                )
+            })
+            .collect(),
+    );
+    converter_from_schema(&schema)
+}
+
 /// Everything the provider derives from one class's `ClassView`.
 struct ClassCache {
     def: ClassDef,
@@ -99,13 +125,20 @@ struct ClassCache {
 // ── Constructors ──────────────────────────────────────────────────────────────
 
 impl SchemaViewProvider {
-    /// Wrap a fully populated `SchemaView`, building the [`SchemaCache`].
+    /// Wrap a `SchemaView` holding the merged imports closure, building the [`SchemaCache`].
     /// `own_prefixes` are the source schema's own prefixes
-    /// ([`SchemaCache::own_prefixes`]).
-    fn new(sv: SchemaView, own_prefixes: Vec<(String, String)>, slot_order: Vec<String>) -> Self {
+    /// ([`SchemaCache::own_prefixes`]), `converter` that of `SchemaView.namespaces()`, and
+    /// `slot_order` the declaration order of the merged classes, slots and attributes.
+    fn new(
+        sv: SchemaView,
+        own_prefixes: Vec<(String, String)>,
+        slot_order: SlotOrder,
+        converter: Converter,
+    ) -> Self {
+        let class_order: Vec<String> = slot_order.classes.iter().map(|(c, _)| c.clone()).collect();
         let mut p = Self {
             cache: SchemaCache {
-                converter: sv.converter(),
+                converter,
                 own_prefixes,
                 class_names: Vec::new(),
                 enum_names: Vec::new(),
@@ -119,11 +152,11 @@ impl SchemaViewProvider {
                 default_range: None,
                 tree_root: OnceLock::new(),
                 classless_multivalued: FastMap::default(),
-                slot_order,
+                slot_order: slot_order.all_slots(),
             },
             sv,
         };
-        let class_names = p.all_class_names_internal();
+        let class_names = p.all_class_names_internal(&class_order);
         let enum_names = p.all_enum_names_internal();
         let type_names = p.all_type_names_internal();
         p.cache.enum_set = enum_names.iter().cloned().collect();
@@ -146,12 +179,11 @@ impl SchemaViewProvider {
         p
     }
 
-    /// Load a LinkML schema YAML from a file path.
+    /// Load a LinkML schema YAML from a file path, with its imports closure.
     ///
-    /// The file must be self-contained (i.e. all `imports` must be resolvable
-    /// on the local filesystem relative to the file's directory, or absent).
-    /// Schemas that import remote URLs (e.g. `linkml:types`) will fail unless
-    /// the `resolve` feature is enabled on the backend crate.
+    /// Local imports resolve as upstream's `SchemaView` resolves them: relative to the
+    /// importing schema's file, with `.yaml` appended, CURIEs expanded through the schemas'
+    /// prefixes (see [`imports`]). `linkml:` imports are not read; remote ones fail.
     pub fn load_from_path(path: &Path) -> anyhow::Result<Self> {
         Self::load_from_path_with_patch(path, None)
     }
@@ -165,7 +197,7 @@ impl SchemaViewProvider {
     ) -> anyhow::Result<Self> {
         let loaded = load_schema_definition_from_path(path)
             .map_err(|e| anyhow::anyhow!("failed to load schema from {}: {}", path.display(), e))?;
-        Self::from_loaded(loaded, patch)
+        Self::from_loaded(loaded, Some(path.to_string_lossy().into_owned()), patch)
     }
 
     /// Load a LinkML schema from a YAML string.
@@ -181,13 +213,21 @@ impl SchemaViewProvider {
     ) -> anyhow::Result<Self> {
         let loaded = load_schema_definition_from_str(yaml)
             .map_err(|e| anyhow::anyhow!("failed to parse schema YAML: {}", e))?;
-        Self::from_loaded(loaded, patch)
+        Self::from_loaded(loaded, None, patch)
     }
 
-    /// Apply `patch`, note the schema's own prefixes, merge in the builtin
-    /// curie maps and index the schema.
+    /// Apply `patch`, note the schema's own prefixes, load and merge its imports closure
+    /// (see [`imports`]) and index the result.
+    ///
+    /// `source_file` is the path the schema was read from: relative imports resolve against
+    /// its directory (against the working directory without one).
+    ///
+    /// # Errors
+    /// The patch does not apply, an import cannot be loaded ([`ImportError`]), or the backend
+    /// rejects the merged schema.
     fn from_loaded(
         loaded: LoadedSchema,
+        source_file: Option<String>,
         patch: Option<&serde_json::Value>,
     ) -> anyhow::Result<Self> {
         let LoadedSchema {
@@ -195,6 +235,8 @@ impl SchemaViewProvider {
             mut prefix_order,
             mut slot_order,
         } = loaded;
+        // `SchemaView.schema_map = {schema.name: schema}` is keyed before any patch.
+        let loaded_name = schema.name.clone();
         if let Some(patch) = patch {
             apply_schema_patch_to_definition(&mut schema, patch)?;
             // `schema.prefixes[pname] = ...`: a new prefix goes last.
@@ -208,13 +250,22 @@ impl SchemaViewProvider {
             slot_order.apply_patch(patch);
         }
         let own_prefixes = own_prefixes(&schema, &prefix_order);
-        resolve_default_curi_maps(&mut schema);
+        let merged = imports::resolve(
+            LoadedSchema {
+                schema,
+                prefix_order,
+                slot_order,
+            },
+            source_file,
+            &loaded_name,
+        )?;
+        let converter = namespace_converter(&merged.schema, &merged.namespaces);
 
         let mut sv = SchemaView::new();
-        sv.add_schema(schema)
+        sv.add_schema(merged.schema)
             .map_err(|e| anyhow::anyhow!("SchemaView::add_schema failed: {}", e))?;
 
-        Ok(Self::new(sv, own_prefixes, slot_order.all_slots()))
+        Ok(Self::new(sv, own_prefixes, merged.slot_order, converter))
     }
 }
 
@@ -230,8 +281,9 @@ struct LoadedSchema {
 }
 
 /// The declaration order of a schema's top-level slots and of its classes' attributes, which
-/// `SchemaView.all_slots()` follows (the backend keeps both in hash maps).
-#[derive(Default)]
+/// `SchemaView.all_slots()` follows (the backend keeps both in hash maps), and of its classes,
+/// which `SchemaView.all_classes()` follows.
+#[derive(Default, Clone)]
 struct SlotOrder {
     /// `slots:` keys, in order.
     slots: Vec<String>,
@@ -300,6 +352,18 @@ impl SlotOrder {
         push_new(&mut self.slots, names_in_order(patch.get("slots")));
     }
 
+    /// The order after `{**self, **later}` (`SchemaView._get_dict`): a name keeps the position
+    /// it first had, and a class the attributes of its last definition.
+    fn overlay(&mut self, later: &SlotOrder) {
+        push_new(&mut self.slots, later.slots.clone());
+        for (class, attributes) in &later.classes {
+            match self.classes.iter_mut().find(|(name, _)| name == class) {
+                Some((_, existing)) => existing.clone_from(attributes),
+                None => self.classes.push((class.clone(), attributes.clone())),
+            }
+        }
+    }
+
     /// The names of `SchemaView.all_slots()`, in its order: the top-level slots, then each
     /// class's attributes that no earlier entry names.
     fn all_slots(self) -> Vec<String> {
@@ -354,135 +418,22 @@ fn own_prefixes(schema: &linkml_meta::SchemaDefinition, order: &[String]) -> Vec
 
 // ── builtin prefix resolution (default_curi_maps + builtin `linkml:` imports) ────
 //
-// The vendored `linkml_schemaview` backend never reads `default_curi_maps`, and it
-// does not fetch/merge the prefixes of builtin `linkml:` imports (`linkml:types`
-// etc.). Its `converter_from_schemas` (identifier.rs) only registers prefixes
-// declared inline under `schema.prefixes`, plus a hardcoded `rdfs`/`rdf`/`dcterms`
-// fallback. So a schema that omits e.g. `schema:`/`xsd:` from `prefixes:` and
-// relies on `default_curi_maps: [semweb_context]` and/or `imports: [linkml:types]`
-// to supply them makes `add_schema` fail with `CurieError(NotFound("schema"))`
-// while indexing a `slot_uri: schema:...` (see `tests/golden/flattening`).
+// The vendored `linkml_schemaview` backend never reads `default_curi_maps`, and it cannot load
+// the builtin `linkml:` schemas (`linkml:types` etc.). Its `converter_from_schemas`
+// (identifier.rs) only registers prefixes declared inline under `schema.prefixes`, plus a
+// hardcoded `rdfs`/`rdf`/`dcterms` fallback, so `add_schema` fails with
+// `CurieError(NotFound("schema"))` on a `slot_uri: schema:...` whose prefix only
+// `default_curi_maps: [semweb_context]` or `imports: [linkml:types]` supplies (see
+// `tests/golden/flattening`).
 //
-// Python `linkml_runtime.SchemaView` builds its converter from ALL loaded schemas
-// (the main schema + every resolved import) via `SchemaLoader.load()`
-// (linkml `utils/schemaloader.py`): it seeds the namespace from each schema's
-// explicit `prefixes`, then runs
-// `for cmap in default_curi_maps: namespaces.add_prefixmap(cmap, include_defaults=False)`.
-// `Namespaces.add_prefixmap` (linkml_runtime `utils/namespaces.py`) adds each
-// prefix **only if not already defined** (`elif k not in self`), and imported
-// schemas' prefixes are likewise merged without clobbering the importer's.
-//
-// We reproduce the *prefix side* of that resolution here (the only part
-// `add_schema` needs) by expanding the known builtin curie maps and builtin
-// `linkml:` import prefixes into `schema.prefixes` before `add_schema`, never
-// overriding a prefix that is already present — matching the `k not in self`
-// precedence exactly. We do NOT attempt to load import *content*; the vendored
-// backend already tolerates unresolved builtin imports for everything else.
-fn resolve_default_curi_maps(schema: &mut linkml_meta::SchemaDefinition) {
-    // Collect (prefix, uri) contributions in Python's merge order: explicit
-    // `prefixes:` win, then `default_curi_maps`, then builtin `linkml:` imports.
-    // A single non-overriding merge into `prefixes` realises that precedence.
-    let curi_maps = schema.default_curi_maps.clone().unwrap_or_default();
-    let imports = schema.imports.clone().unwrap_or_default();
-    if curi_maps.is_empty() && imports.is_empty() {
-        return;
-    }
-
-    let mut contributions: Vec<(&'static str, &'static str)> = Vec::new();
-    for map_name in &curi_maps {
-        if let Some(entries) = builtin_curi_map(map_name) {
-            contributions.extend_from_slice(entries);
-        }
-        // Unknown map names (e.g. a `prefixmaps` context we don't bundle) are left
-        // for the backend, matching its existing "unresolved is not fatal here"
-        // behaviour for anything we can't supply.
-    }
-    for import in &imports {
-        if let Some(entries) = builtin_import_prefixes(import) {
-            contributions.extend_from_slice(entries);
-        }
-    }
-    if contributions.is_empty() {
-        return;
-    }
-
-    let prefixes = schema.prefixes.get_or_insert_with(Default::default);
-    for (pfx, reference) in contributions {
-        // PARITY: linkml_runtime Namespaces.add_prefixmap only adds a prefix when
-        // `k not in self`, and imported-schema prefixes never clobber the
-        // importer's — so an explicit `prefixes:` entry (and any earlier
-        // contributor) always wins over a later one.
-        prefixes
-            .entry(pfx.to_string())
-            .or_insert_with(|| linkml_meta::Prefix {
-                prefix_prefix: pfx.to_string(),
-                prefix_reference: reference.to_string(),
-            });
-    }
-}
-
-/// Return the prefix→URI pairs for a known builtin LinkML curie map, or `None`
-/// if we don't bundle that map.
-///
-/// Currently only `semweb_context` is bundled — the sole `default_curi_maps`
-/// entry the LinkML schemas in this repo declare, and a `BIOCONTEXT_CONTEXTS`
-/// name. Its contents mirror `prefixcommons`'
-/// `prefixcommons/registry/semweb_context.jsonld` (read by `linkml_runtime` via
-/// `curie_util.read_biocontext`), verbatim.
-fn builtin_curi_map(name: &str) -> Option<&'static [(&'static str, &'static str)]> {
-    match name {
-        "semweb_context" => Some(SEMWEB_CONTEXT),
-        _ => None,
-    }
-}
-
-/// Return the prefixes contributed by a builtin `linkml:` import that the
-/// vendored backend cannot fetch, or `None` for anything we don't bundle
-/// (local imports are resolved by the backend; other remote imports are left
-/// unresolved exactly as before).
-///
-/// Only `linkml:types` is bundled — it is the sole builtin import the repo's
-/// fixtures use, and (as in real Python) it is imported to make `xsd:`/`schema:`
-/// resolvable. Its prefixes mirror `linkml_runtime`'s
-/// `linkml_model/model/schema/types.yaml` `prefixes:` block, verbatim.
-fn builtin_import_prefixes(import: &str) -> Option<&'static [(&'static str, &'static str)]> {
-    match import {
-        "linkml:types" => Some(LINKML_TYPES_PREFIXES),
-        _ => None,
-    }
-}
-
-/// The `semweb_context` prefix map, copied from `prefixcommons`
-/// `prefixcommons/registry/semweb_context.jsonld` (the `@context` object).
-/// This is what `linkml_runtime`'s `default_curi_maps: [semweb_context]` expands
-/// to. All keys are valid NCNames, so all pass `is_ncname` and are registered.
-const SEMWEB_CONTEXT: &[(&str, &str)] = &[
-    ("dc", "http://purl.org/dc/terms/"),
-    ("dcat", "http://www.w3.org/ns/dcat#"),
-    ("dcterms", "http://purl.org/dc/terms/"),
-    ("faldo", "http://biohackathon.org/resource/faldo#"),
-    ("foaf", "http://xmlns.com/foaf/0.1/"),
-    ("idot", "http://identifiers.org/"),
-    ("oa", "http://www.w3.org/ns/oa#"),
-    ("owl", "http://www.w3.org/2002/07/owl#"),
-    ("prov", "http://www.w3.org/ns/prov#"),
-    ("rdf", "http://www.w3.org/1999/02/22-rdf-syntax-ns#"),
-    ("rdfs", "http://www.w3.org/2000/01/rdf-schema#"),
-    ("void", "http://rdfs.org/ns/void#"),
-    ("xsd", "http://www.w3.org/2001/XMLSchema#"),
-    ("oboInOwl", "http://www.geneontology.org/formats/oboInOwl#"),
-];
-
-/// The `prefixes:` block of LinkML's builtin `types` schema, copied from
-/// `linkml_runtime`'s `linkml_model/model/schema/types.yaml`. Importing
-/// `linkml:types` is how a schema makes `schema:`/`xsd:` resolvable without
-/// listing them inline.
-const LINKML_TYPES_PREFIXES: &[(&str, &str)] = &[
-    ("linkml", "https://w3id.org/linkml/"),
-    ("xsd", "http://www.w3.org/2001/XMLSchema#"),
-    ("shex", "http://www.w3.org/ns/shex#"),
-    ("schema", "http://schema.org/"),
-];
+// Upstream needs neither to load a schema; it reads them in `SchemaView.namespaces()`
+// (`utils/schemaview.py` L610-625), which `expand_curie` uses: the root schema's
+// `default_curi_maps` through `Namespaces.add_prefixmap` (which adds a prefix only
+// `elif k not in self`), then the `prefixes` of every schema in `schema_map`, the shipped
+// `types.yaml` included, each replacing an earlier binding. `imports::resolve` rebuilds that
+// mapping, and also hands the backend every prefix any loaded schema declares or brings in, so
+// that indexing succeeds. `linkml_map_core::schema::imports` holds the builtin contributions
+// (`builtin_curi_map`, `builtin_import_prefixes`).
 
 fn normalise_python_compatible_metaslots(value: &mut serde_json::Value, in_examples: bool) {
     match value {
@@ -575,6 +526,10 @@ fn merge_schema_patch(doc: &mut JsonMap, patch: &JsonMap) {
         let arr = doc
             .entry("imports".to_string())
             .or_insert_with(|| Value::Array(Vec::new()));
+        // `SchemaDefinition` serialises a one-element list as its element.
+        if let Value::String(single) = arr {
+            *arr = Value::Array(vec![Value::String(std::mem::take(single))]);
+        }
         if let Some(a) = arr.as_array_mut() {
             for imp in imports {
                 if !a.contains(imp) {
@@ -706,15 +661,21 @@ fn named_object(name: &str) -> JsonMap {
 // ── Internal helpers ──────────────────────────────────────────────────────────
 
 impl SchemaViewProvider {
-    /// Collect all class names across all loaded schemas.
-    fn all_class_names_internal(&self) -> Vec<String> {
+    /// The class names of the merged closure in `SchemaView.all_classes()` order (`order`); any
+    /// the declaration order missed follow, sorted.
+    fn all_class_names_internal(&self, order: &[String]) -> Vec<String> {
         let mut names = Vec::new();
         self.sv.with_schema_definitions(|schemas| {
             for schema in schemas.values() {
                 if let Some(classes) = &schema.classes {
-                    for name in classes.keys() {
-                        names.push(name.clone());
-                    }
+                    names.extend(order.iter().filter(|n| classes.contains_key(*n)).cloned());
+                    let mut rest: Vec<String> = classes
+                        .keys()
+                        .filter(|n| !order.contains(n))
+                        .cloned()
+                        .collect();
+                    rest.sort();
+                    names.extend(rest);
                 }
             }
         });
@@ -1214,8 +1175,8 @@ impl SchemaProvider for SchemaViewProvider {
     // `{underscore(s.name): s for s in self.all_slots().values()}`, where `all_slots()` (L714-731)
     // is the top-level slots, then each class's attributes not already named, in declaration
     // order; a later entry wins a clash. The backend keeps schemas, slots and attributes in hash
-    // maps, so the order is the one the YAML declares, kept at load (see `SlotOrder`). Only the
-    // loaded schema's own slots are ordered: the backend does not load local imports here.
+    // maps, so the order is the one the YAML of each schema of the imports closure declares,
+    // kept at load and merged in closure order (see `SlotOrder::overlay`).
     fn slot_name_mapping(&self, slot_name: &str) -> Option<String> {
         self.cache
             .slot_order
@@ -1543,10 +1504,15 @@ classes:
       x:
         range: string
 "#;
-        let mut schema: linkml_meta::SchemaDefinition = serde_yaml::from_str(yaml).unwrap();
-        resolve_default_curi_maps(&mut schema);
-        let rdfs = &schema.prefixes.as_ref().unwrap()["rdfs"];
-        assert_eq!(rdfs.prefix_reference, "http://example.org/OVERRIDDEN#");
+        let prov = SchemaViewProvider::from_yaml_str(yaml).unwrap();
+        assert_eq!(
+            prov.schema_expand_curie("rdfs:x").as_deref(),
+            Some("http://example.org/OVERRIDDEN#x")
+        );
+        assert_eq!(
+            prov.schema_expand_curie("foaf:x").as_deref(),
+            Some("http://xmlns.com/foaf/0.1/x")
+        );
     }
 
     // PARITY: `SchemaView.all_types()` covers the imports closure, so a schema importing a
@@ -1564,7 +1530,6 @@ classes:
             ("", false),
             ("imports: [linkml:types]\n", true),
             ("imports: [linkml:meta]\n", true),
-            ("imports: [other]\n", false),
         ] {
             let prov = SchemaViewProvider::from_yaml_str(&schema(imports)).unwrap();
             assert!(prov.has_type("mytype"), "{imports}");

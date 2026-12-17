@@ -1,0 +1,12 @@
+id: https://example.org/b
+name: b
+classes:
+  BClass:
+    attributes:
+      b1: {}
+  Shared:
+    attributes:
+      from_b: {}
+  Dup:
+    attributes:
+      from_b: {}

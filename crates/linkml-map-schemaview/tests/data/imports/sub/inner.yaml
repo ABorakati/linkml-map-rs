@@ -1,0 +1,6 @@
+id: https://example.org/inner
+name: inner
+prefixes:
+  loc: schemas/
+imports:
+  - loc:lib

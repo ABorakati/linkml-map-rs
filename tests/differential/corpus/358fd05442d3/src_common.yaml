@@ -1,0 +1,40 @@
+id: https://example.org/src_common
+name: src_common
+prefixes:
+  linkml: https://w3id.org/linkml/
+  ex: https://example.org/src_common/
+default_prefix: ex
+imports:
+- linkml:types
+types:
+  MyStr:
+    typeof: string
+    description: a string type
+  MyInt:
+    typeof: integer
+classes:
+  Person:
+    attributes:
+      id:
+        range: string
+        identifier: true
+      score:
+        range: float
+      flag:
+        range: boolean
+      rank:
+        range: MyInt
+      order_ref:
+        range: Order
+  Order:
+    attributes:
+      decoy_id:
+        range: integer
+        required: true
+      decoy_note:
+        range: integer
+        required: true
+      decoy_flag:
+        range: integer
+        required: true
+default_range: integer

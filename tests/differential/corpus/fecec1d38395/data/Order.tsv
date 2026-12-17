@@ -1,0 +1,5 @@
+id	amount	status	age	flag	note	status2	amount2	status22
+o1	10	X_1	1	false	a	other	-0.0	A
+o2	.5	Ünï	9223372036854775808	no	#c	C	0.5	x_1
+o3	1E-7	a	-9223372036854775809	true	hello	Ünï	1.50	a
+o4	1E-7	Ünï	2147483648	False	é	x_1	a	x_1

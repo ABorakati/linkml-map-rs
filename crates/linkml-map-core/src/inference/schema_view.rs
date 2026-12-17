@@ -6,15 +6,12 @@
 //! this keeps the *raw* metamodel objects (every field, in dataclass order), because
 //! `SchemaMapper` copies whole definitions into the derived schema.
 
-use std::{
-    cell::RefCell,
-    path::{Path, PathBuf},
-    rc::Rc,
-};
+use std::{cell::RefCell, path::Path, rc::Rc};
 
 use indexmap::IndexMap;
 
 use super::metamodel::{MetamodelResult, Node, Object, Shared, err};
+use crate::schema::imports;
 use crate::value::Value;
 
 /// `linkml_runtime.SchemaView`, minus everything `SchemaMapper` does not call.
@@ -29,6 +26,41 @@ pub struct SchemaView {
     closure: RefCell<Option<Vec<String>>>,
     /// `get_slot` is `lru_cache`d upstream: a lookup is answered from the first result.
     slot_cache: RefCell<std::collections::HashMap<String, Option<Object>>>,
+    /// Memoised `namespaces()`.
+    namespaces: RefCell<Option<Vec<(String, String)>>>,
+}
+
+/// [`SchemaView::imports_closure`]'s walk over `schema_map`.
+struct ClosureWalk<'a>(&'a SchemaView);
+
+impl imports::ImportLoader for ClosureWalk<'_> {
+    type Error = super::metamodel::MetamodelError;
+
+    fn is_loaded(&self, key: &str) -> bool {
+        self.0.schema_map.borrow().contains_key(key)
+    }
+
+    fn load(
+        &mut self,
+        key: &str,
+        raw_import: Option<&str>,
+        importer: Option<&str>,
+    ) -> MetamodelResult<()> {
+        let loaded = self.0.load_closure_import(key, raw_import, importer)?;
+        self.0
+            .schema_map
+            .borrow_mut()
+            .insert(key.to_owned(), loaded);
+        Ok(())
+    }
+
+    fn imports(&self, key: &str) -> Vec<String> {
+        let map = self.0.schema_map.borrow();
+        map.get(key)
+            .and_then(|s| s.borrow().list("imports").ok())
+            .map(|l| l.borrow().iter().map(Node::py_str).collect())
+            .unwrap_or_default()
+    }
 }
 
 /// Parse YAML text with the loader upstream uses for schemas.
@@ -83,50 +115,145 @@ impl SchemaView {
             schema,
             closure: RefCell::new(None),
             slot_cache: RefCell::default(),
+            namespaces: RefCell::default(),
         }
     }
 
-    /// `SchemaView.load_import` for the cases that need no network: relative file
-    /// imports, and the metamodel's own `linkml:` schemas.
+    /// `SchemaView.namespaces()` (schemaview.py L610-625), `lru_cache`d: the root schema's
+    /// `default_curi_maps` (never replacing a prefix), then every prefix of every schema in
+    /// `schema_map`, in load order, each replacing an earlier binding.
+    fn namespaces(&self) -> MetamodelResult<Vec<(String, String)>> {
+        if let Some(ns) = self.namespaces.borrow().as_ref() {
+            return Ok(ns.clone());
+        }
+        let mut ns: Vec<(String, String)> = Vec::new();
+        for map_name in self
+            .schema
+            .borrow()
+            .list("default_curi_maps")?
+            .borrow()
+            .iter()
+        {
+            for (p, r) in imports::builtin_curi_map(&map_name.py_str()).unwrap_or_default() {
+                if !ns.iter().any(|(k, _)| k == p) {
+                    ns.push(((*p).to_owned(), (*r).to_owned()));
+                }
+            }
+        }
+        for schema in self.schema_map.borrow().values() {
+            for (name, prefix) in schema.borrow().dict("prefixes")?.borrow().iter() {
+                let (p, r) = match prefix {
+                    Node::Obj(o) => {
+                        let o = o.borrow();
+                        (
+                            o.get_str("prefix_prefix").unwrap_or_else(|| name.clone()),
+                            o.get("prefix_reference").py_str(),
+                        )
+                    }
+                    other => (name.clone(), other.py_str()),
+                };
+                match ns.iter_mut().find(|(k, _)| *k == p) {
+                    Some(slot) => slot.1 = r,
+                    None => ns.push((p, r)),
+                }
+            }
+        }
+        *self.namespaces.borrow_mut() = Some(ns.clone());
+        Ok(ns)
+    }
+
+    /// `map_import(importmap, self.namespaces, imp)` (context_utils.py L62-87).
+    fn map_import(&self, imp: &str) -> MetamodelResult<imports::MappedImport> {
+        imports::map_import(imp, |s| {
+            let ns = self.namespaces().map_err(|e| e.0)?;
+            imports::uri_for(ns.iter().map(|(p, r)| (p.as_str(), r.as_str())), s)
+        })
+        .map_err(super::metamodel::MetamodelError)
+    }
+
+    /// `SchemaView.load_import(imp, from_schema)` (schemaview.py L346-389), for local files
+    /// and `file:` URLs, and the metamodel's own `linkml:` schemas.
     fn load_import(
         &self,
         imp: &str,
         from_source_file: Option<&str>,
     ) -> MetamodelResult<Shared<Object>> {
-        if let Some(name) = imp.strip_prefix("linkml:") {
-            // PARITY (divergence): upstream loads `linkml_runtime`'s bundled copy of the
-            // metamodel schema. Only `linkml:types` is common in practice and it has no
-            // classes, slots or enums, so an empty schema of that name is equivalent for
-            // everything SchemaMapper reads.
-            return Ok(Rc::new(RefCell::new(Object::new(
-                "SchemaDefinition",
-                vec![
-                    ("id", Node::str(format!("https://w3id.org/linkml/{name}"))),
-                    ("name", Node::str(name)),
-                ],
-            )?)));
+        let sname = match self.map_import(imp)? {
+            imports::MappedImport::Builtin(name) => {
+                // PARITY (divergence): upstream loads `linkml_runtime`'s bundled copy of the
+                // metamodel schema. Only `linkml:types` is common in practice and it has no
+                // classes, slots or enums, so an empty schema of that name (with its prefixes)
+                // is equivalent for everything SchemaMapper reads.
+                if !imports::BUILTIN_LINKML_SCHEMAS.contains(&name.as_str()) {
+                    return err(format!(
+                        "[Errno 2] No such file or directory: '<linkml_runtime>/linkml_model/model/schema/{name}.yaml'"
+                    ));
+                }
+                let prefixes: IndexMap<String, Node> =
+                    imports::builtin_import_prefixes(&format!("linkml:{name}"))
+                        .unwrap_or_default()
+                        .iter()
+                        .map(|(p, r)| ((*p).to_owned(), Node::str(*r)))
+                        .collect();
+                return Ok(Rc::new(RefCell::new(Object::new(
+                    "SchemaDefinition",
+                    vec![
+                        ("id", Node::str(format!("https://w3id.org/linkml/{name}"))),
+                        ("name", Node::str(name)),
+                        ("prefixes", Node::dict(prefixes)),
+                    ],
+                )?)));
+            }
+            imports::MappedImport::Location(sname) => sname,
+        };
+        let base_dir = match from_source_file.filter(|s| !s.is_empty()) {
+            Some(source_file) if !imports::is_absolute_path(&sname) => {
+                Some(imports::dirname(source_file))
+            }
+            _ => None,
+        };
+        let (path, source_file) = match imports::schema_source(&sname, base_dir) {
+            imports::SchemaSource::File(path) => (path.clone(), path),
+            imports::SchemaSource::Url(url) => match url.strip_prefix("file://") {
+                Some(path) => (path.to_owned(), url),
+                None => {
+                    return err(format!(
+                        "cannot resolve import {imp} ({url}): remote imports are not supported"
+                    ));
+                }
+            },
+            imports::SchemaSource::Data(text) => {
+                return err(format!("import {imp}: {text:?} is not a schema"));
+            }
+        };
+        let text = std::fs::read_to_string(&path)
+            .map_err(|e| super::metamodel::MetamodelError(imports::py_os_error(&e, &path)))?;
+        load_schema_text(&text, Some(&source_file))
+    }
+
+    /// `SchemaView._load_closure_import` (schemaview.py L449-478).
+    fn load_closure_import(
+        &self,
+        sn: &str,
+        raw_import: Option<&str>,
+        importer: Option<&str>,
+    ) -> MetamodelResult<Shared<Object>> {
+        let root_source = self.schema.borrow().get_str("source_file");
+        let (Some(raw), Some(importer)) = (raw_import, importer) else {
+            return self.load_import(sn, root_source.as_deref());
+        };
+        let importer_source = self
+            .schema_map
+            .borrow()
+            .get(importer)
+            .and_then(|s| s.borrow().get_str("source_file"))
+            .filter(|s| !s.is_empty());
+        match importer_source {
+            Some(source) if !self.map_import(sn)?.is_mapped(sn) => {
+                self.load_import(raw, Some(&source))
+            }
+            _ => self.load_import(sn, root_source.as_deref()),
         }
-        if imp.contains("://") {
-            return err(format!(
-                "cannot resolve import {imp}: remote imports are not supported"
-            ));
-        }
-        if imp.contains(':') {
-            return err(format!("cannot resolve CURIE import {imp}"));
-        }
-        let mut path = PathBuf::from(format!("{imp}.yaml"));
-        if !path.is_absolute()
-            && let Some(dir) = from_source_file.and_then(|f| Path::new(f).parent())
-        {
-            path = dir.join(path);
-        }
-        let text = std::fs::read_to_string(&path).map_err(|e| {
-            super::metamodel::MetamodelError(format!(
-                "Importing {imp} from source {}: {e}",
-                from_source_file.unwrap_or("None")
-            ))
-        })?;
-        load_schema_text(&text, Some(&path.to_string_lossy()))
     }
 
     /// `imports_closure(imports=True, inject_metadata=True)`.
@@ -135,54 +262,7 @@ impl SchemaView {
             return Ok(c.clone());
         }
         let root_name = self.schema.borrow().get("name").py_str();
-        // (closure key, import as written, importing schema's key)
-        let mut todo: Vec<(String, Option<String>, Option<String>)> = vec![(root_name, None, None)];
-        let mut closure: std::collections::VecDeque<String> = std::collections::VecDeque::new();
-        let mut visited: std::collections::HashSet<String> = std::collections::HashSet::new();
-
-        while let Some((sn, raw_imp, importer_sn)) = todo.pop() {
-            if !self.schema_map.borrow().contains_key(&sn) {
-                let loaded = match (&raw_imp, &importer_sn) {
-                    (Some(raw), Some(importer)) => {
-                        let source_file = self
-                            .schema_map
-                            .borrow()
-                            .get(importer)
-                            .and_then(|s| s.borrow().get_str("source_file"));
-                        self.load_import(raw, source_file.as_deref())?
-                    }
-                    _ => unreachable!("the root schema is always in schema_map"),
-                };
-                self.schema_map.borrow_mut().insert(sn.clone(), loaded);
-            }
-            if !visited.contains(&sn) {
-                let imports: Vec<String> = {
-                    let map = self.schema_map.borrow();
-                    let list = map[&sn].borrow().list("imports")?;
-                    let list = list.borrow();
-                    list.iter().map(Node::py_str).collect()
-                };
-                for i in imports {
-                    if i == sn {
-                        continue;
-                    }
-                    let key = if sn.contains('/') && !sn.contains("://") && !i.contains(':') {
-                        normpath(&Path::new(&sn).parent().unwrap_or(Path::new("")).join(&i))
-                    } else {
-                        i.clone()
-                    };
-                    todo.push((key, Some(i), Some(sn.clone())));
-                }
-            }
-            closure.push_front(sn.clone());
-            visited.insert(sn);
-        }
-        // filter duplicates, keeping the first entry
-        let mut seen = std::collections::HashSet::new();
-        let closure: Vec<String> = closure
-            .into_iter()
-            .filter(|s| seen.insert(s.clone()))
-            .collect();
+        let closure = imports::imports_closure(&root_name, &mut ClosureWalk(self))?;
 
         // inject_metadata
         for schema in self.schema_map.borrow().values() {
@@ -302,24 +382,5 @@ impl SchemaView {
             }
         }
         Ok(found)
-    }
-}
-
-/// `os.path.normpath` for relative POSIX-style paths.
-fn normpath(path: &Path) -> String {
-    let mut parts: Vec<String> = Vec::new();
-    for comp in path.to_string_lossy().split('/') {
-        match comp {
-            "" | "." => {}
-            ".." if parts.last().is_some_and(|p| p != "..") => {
-                parts.pop();
-            }
-            other => parts.push(other.to_string()),
-        }
-    }
-    if parts.is_empty() {
-        ".".into()
-    } else {
-        parts.join("/")
     }
 }

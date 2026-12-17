@@ -1,0 +1,23 @@
+id: https://example.org/person
+name: person
+prefixes:
+  linkml: https://w3id.org/linkml/
+imports:
+  - linkml:types
+  - ../common/vocab
+default_range: integer
+classes:
+  Person:
+    tree_root: true
+    attributes:
+      id:
+        identifier: true
+      age:
+        range: integer
+      code: {}
+      colour:
+        range: Colour
+  Shared:
+    attributes:
+      from_person:
+        range: integer

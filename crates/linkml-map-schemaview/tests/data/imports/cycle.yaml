@@ -1,0 +1,8 @@
+id: https://example.org/cycle
+name: cycle
+imports:
+  - cycle_a
+classes:
+  X:
+    attributes:
+      from_cycle: {}

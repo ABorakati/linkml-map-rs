@@ -1,0 +1,11 @@
+source_schema_patches:
+  classes:
+    Person:
+      attributes:
+        extra: {}
+class_derivations:
+  Agent:
+    populated_from: Person
+    slot_derivations:
+      id:
+        populated_from: extra
