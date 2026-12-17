@@ -29,6 +29,28 @@ macro_rules! verus_only {
     };
 }
 
+/// A closure with a Verus specification: `spec_closure!([ret => requires ..,
+/// ensures ..] |args| -> T { body })`. Under Cargo it is the plain closure;
+/// under Verus the specification is attached to it (an attribute on an
+/// expression, which stable Rust does not accept). Verus checks the body
+/// against it like any function body.
+#[cfg(not(verus_keep_ghost))]
+#[macro_export]
+macro_rules! spec_closure {
+    ([$($spec:tt)*] $closure:expr) => {
+        $closure
+    };
+}
+
+#[cfg(verus_keep_ghost)]
+#[macro_export]
+macro_rules! spec_closure {
+    ([$($spec:tt)*] $closure:expr) => {
+        #[verus_spec($($spec)*)]
+        $closure
+    };
+}
+
 pub mod collection_cast;
 pub mod decimal_exp;
 pub mod enum_coerce;
@@ -42,6 +64,7 @@ pub mod model;
 pub mod ordered_run;
 pub mod parser_depth;
 pub mod pyset_probe;
+pub mod pyset_table;
 pub mod reorder_buffer;
 pub mod schema_rules;
 pub mod slot_precedence;

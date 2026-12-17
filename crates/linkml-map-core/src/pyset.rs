@@ -4,11 +4,14 @@
 //! `list({3, 1, 2})` (and `repr`, `str`, JSON and YAML output, `join`, ...)
 //! follows from the elements' hashes, the table size and the insertion and
 //! deletion history. This module reproduces `Objects/setobject.c` for
-//! elements whose hash is deterministic: open addressing with
+//! elements whose hash is deterministic. The table itself is the verified
+//! [`SlotTable`]: open addressing with
 //! [`linkml_map_verified::pyset_probe::LINEAR_PROBES`] linear probes then
-//! perturbation (the verified [`probe`] loop), the resize rules, dummy
-//! entries, `set_merge`'s table copy, and the iteration choices of the set
-//! operators.
+//! perturbation, the resize rules, dummy entries, `pop`'s finger and
+//! `set_merge`'s table copy, with `fill`, `used` and the slots kept consistent
+//! (so every probe finds an unused slot). This module supplies Python's
+//! element semantics (hash and `==`, passed to the table as a closure) and
+//! the iteration choices of the set operators.
 //!
 //! PARITY: `str` and `bytes` hashes are randomised per process
 //! (`PYTHONHASHSEED`), so the order of a set holding any of them is not
@@ -25,10 +28,7 @@ use std::fmt::Debug;
 use std::hash::Hash;
 
 use indexmap::IndexMap;
-use linkml_map_verified::pyset_probe::{
-    MIN_SIZE, ProbeHit, SlotState, minused_for_add, needs_grow, next_capacity, next_finger, probe,
-    probe_index,
-};
+use linkml_map_verified::pyset_table::{CapacityOverflow, Slot, SlotTable};
 
 /// What a set needs to know about an element.
 pub trait SetItem: Clone + Debug {
@@ -51,202 +51,25 @@ pub trait SetItem: Clone + Debug {
     fn set_eq(&self, other: &Self) -> bool;
 }
 
-/// One slot of CPython's table.
-#[derive(Clone, Debug)]
-enum Slot<T> {
-    /// `key == NULL`: never used since the last resize.
-    Empty,
-    /// `key == dummy`: a deleted entry.
-    Dummy,
-    Full {
-        hash: i64,
-        key: T,
-    },
+/// A table resize that would need more than `usize::MAX / 2 + 1` slots. A set
+/// that large cannot be allocated, so this never happens; were it to, it is a
+/// capacity overflow, as for `Vec` (CPython raises `MemoryError`).
+fn too_large<R>(_: CapacityOverflow) -> R {
+    panic!("capacity overflow")
 }
 
-/// `PySetObject`'s table: `table`/`mask`, `fill` (active + dummy), `used`
-/// (active) and the `pop` finger.
-#[derive(Clone, Debug)]
-struct Table<T> {
-    slots: Vec<Slot<T>>,
-    fill: usize,
-    used: usize,
-    finger: usize,
-}
-
-impl<T: SetItem> Table<T> {
-    fn new() -> Self {
-        Table {
-            slots: vec_of_empty(MIN_SIZE),
-            fill: 0,
-            used: 0,
-            finger: 0,
-        }
-    }
-
-    fn mask(&self) -> usize {
-        self.slots.len() - 1
-    }
-
-    /// What slot `idx` holds, as seen by a probe for `key`.
-    fn slot_state(&self, idx: usize, hash: i64, key: &T) -> SlotState {
-        match &self.slots[idx] {
-            Slot::Empty => SlotState::Unused,
-            Slot::Dummy => SlotState::Dummy,
-            Slot::Full { hash: h, key: k } if *h == hash && k.set_eq(key) => SlotState::Match,
-            Slot::Full { .. } => SlotState::Other,
-        }
-    }
-
-    /// `set_lookkey`: the slot holding `key`, if any.
-    fn lookup(&self, hash: i64, key: &T) -> Option<usize> {
-        let hit = probe(hash as u64, self.mask(), |idx| {
-            self.slot_state(idx, hash, key)
-        });
-        match hit {
-            ProbeHit::Found(idx) => Some(idx),
-            ProbeHit::Vacant { .. } => None,
-        }
-    }
-
-    /// `set_add_entry`; `true` when the element was not already present.
-    fn add(&mut self, key: T, hash: i64) -> bool {
-        let hit = probe(hash as u64, self.mask(), |idx| {
-            self.slot_state(idx, hash, &key)
-        });
-        let (target, freeslot) = match hit {
-            ProbeHit::Found(_) => return false,
-            ProbeHit::Vacant { unused, dummy } => (unused, dummy),
-        };
-        // PARITY: observed on CPython 3.13, the *last* dummy met before the
-        // unused slot is the one reused.
-        if let Some(slot) = freeslot {
-            self.slots[slot] = Slot::Full { hash, key };
-            self.used += 1;
-            return true;
-        }
-        self.slots[target] = Slot::Full { hash, key };
-        self.fill += 1;
-        self.used += 1;
-        if needs_grow(self.fill, self.slots.len()) {
-            self.resize(minused_for_add(self.used));
-        }
-        true
-    }
-
-    /// `set_insert_clean`: insert into a table known to have no duplicates and
-    /// no dummies.
-    fn insert_clean(slots: &mut [Slot<T>], hash: i64, key: T) {
-        let mask = slots.len() - 1;
-        let hit = probe(hash as u64, mask, |idx| match slots[idx] {
-            Slot::Empty => SlotState::Unused,
-            Slot::Dummy | Slot::Full { .. } => SlotState::Other,
-        });
-        let ProbeHit::Vacant { unused, .. } = hit else {
-            unreachable!("no slot is reported as holding the key")
-        };
-        slots[unused] = Slot::Full { hash, key };
-    }
-
-    /// `set_table_resize`: rebuild with room for `minused` entries, dropping
-    /// dummies.
-    fn resize(&mut self, minused: usize) {
-        let newsize = next_capacity(minused);
-        // "No dummies, so no point doing anything" for the small table.
-        if newsize == MIN_SIZE && self.slots.len() == MIN_SIZE && self.fill == self.used {
-            return;
-        }
-        let old = std::mem::replace(&mut self.slots, vec_of_empty(newsize));
-        for slot in old {
-            if let Slot::Full { hash, key } = slot {
-                Self::insert_clean(&mut self.slots, hash, key);
-            }
-        }
-        self.fill = self.used;
-    }
-
-    /// `set_discard_entry`: `true` when the element was present.
-    fn discard(&mut self, hash: i64, key: &T) -> bool {
-        match self.lookup(hash, key) {
-            Some(idx) => {
-                self.slots[idx] = Slot::Dummy;
-                self.used -= 1;
-                true
-            }
-            None => false,
-        }
-    }
-
-    fn contains(&self, hash: i64, key: &T) -> bool {
-        self.lookup(hash, key).is_some()
-    }
-
-    fn iter(&self) -> impl Iterator<Item = (i64, &T)> {
-        self.slots.iter().filter_map(|s| match s {
-            Slot::Full { hash, key } => Some((*hash, key)),
-            _ => None,
-        })
-    }
-
-    /// `set_pop`: the entry at or after the finger.
-    fn pop(&mut self) -> Option<T> {
-        if self.used == 0 {
-            return None;
-        }
-        let mask = self.mask();
-        let mut idx = probe_index(self.finger as u64, mask);
-        while !matches!(self.slots[idx], Slot::Full { .. }) {
-            idx = next_finger(idx, mask);
-        }
-        let Slot::Full { key, .. } = std::mem::replace(&mut self.slots[idx], Slot::Dummy) else {
-            unreachable!("the scan stops at a full slot")
-        };
-        self.used -= 1;
-        self.finger = idx + 1;
-        Some(key)
-    }
-
-    /// `set_merge` of another table into this one.
-    fn merge(&mut self, other: &Table<T>) {
-        if other.used == 0 {
-            return;
-        }
-        // One big resize up front: few overlapping keys are expected.
-        if needs_grow(self.fill + other.used, self.slots.len()) {
-            self.resize((self.used + other.used) * 2);
-        }
-        // An empty table of the same size and no dummies to drop: copy as is.
-        if self.fill == 0 && self.mask() == other.mask() && other.fill == other.used {
-            self.slots.clone_from(&other.slots);
-            self.fill = other.fill;
-            self.used = other.used;
-            return;
-        }
-        // An empty table needs no duplicate checks.
-        if self.fill == 0 {
-            self.fill = other.used;
-            self.used = other.used;
-            for (hash, key) in other.iter() {
-                Self::insert_clean(&mut self.slots, hash, key.clone());
-            }
-            return;
-        }
-        for (hash, key) in other.iter() {
-            self.add(key.clone(), hash);
-        }
-    }
-}
-
-fn vec_of_empty<T>(n: usize) -> Vec<Slot<T>> {
-    let mut v = Vec::with_capacity(n);
-    v.resize_with(n, || Slot::Empty);
-    v
+/// The active entries of a table, in slot order (CPython's iteration order).
+fn entries<T>(table: &SlotTable<T>) -> impl Iterator<Item = (i64, &T)> {
+    table.slots().iter().filter_map(|s| match s {
+        Slot::Full { hash, key } => Some((*hash, key)),
+        _ => None,
+    })
 }
 
 #[derive(Clone, Debug)]
 enum Repr<T: SetItem> {
     /// Every element has a deterministic hash: CPython's table.
-    Table(Table<T>),
+    Table(SlotTable<T>),
     /// An element's hash is randomised: insertion order.
     Ordered(IndexMap<T::Key, T>),
 }
@@ -292,7 +115,7 @@ impl<T: SetItem> PySet<T> {
     #[must_use]
     pub fn new() -> Self {
         PySet {
-            repr: Repr::Table(Table::new()),
+            repr: Repr::Table(SlotTable::new()),
         }
     }
 
@@ -328,7 +151,7 @@ impl<T: SetItem> PySet<T> {
     #[must_use]
     pub fn len(&self) -> usize {
         match &self.repr {
-            Repr::Table(t) => t.used,
+            Repr::Table(t) => t.len(),
             Repr::Ordered(m) => m.len(),
         }
     }
@@ -344,7 +167,7 @@ impl<T: SetItem> PySet<T> {
     pub fn iter(&self) -> Iter<'_, T> {
         Iter {
             inner: match &self.repr {
-                Repr::Table(t) => IterInner::Table(t.slots.iter()),
+                Repr::Table(t) => IterInner::Table(t.slots().iter()),
                 Repr::Ordered(m) => IterInner::Ordered(m.values()),
             },
         }
@@ -361,7 +184,7 @@ impl<T: SetItem> PySet<T> {
     fn make_ordered(&mut self) {
         if let Repr::Table(t) = &self.repr {
             let map: IndexMap<T::Key, T> =
-                t.iter().map(|(_, k)| (k.set_key(), k.clone())).collect();
+                entries(t).map(|(_, k)| (k.set_key(), k.clone())).collect();
             self.repr = Repr::Ordered(map);
         }
     }
@@ -369,7 +192,7 @@ impl<T: SetItem> PySet<T> {
     /// `set_add_entry` with the hash already computed.
     fn add_hashed(&mut self, item: T, hash: Option<i64>) -> bool {
         if let (Repr::Table(t), Some(h)) = (&mut self.repr, hash) {
-            return t.add(item, h);
+            return t.add(h, item, &T::set_eq).unwrap_or_else(too_large);
         }
         self.make_ordered();
         let Repr::Ordered(m) = &mut self.repr else {
@@ -404,7 +227,7 @@ impl<T: SetItem> PySet<T> {
 
     fn contains_hashed(&self, item: &T, hash: Option<i64>) -> bool {
         match (&self.repr, hash) {
-            (Repr::Table(t), Some(h)) => t.contains(h, item),
+            (Repr::Table(t), Some(h)) => t.contains(h, item, &T::set_eq),
             // Every element has a deterministic hash, the needle has not: it
             // equals none of them.
             (Repr::Table(_), None) => false,
@@ -423,7 +246,7 @@ impl<T: SetItem> PySet<T> {
 
     fn discard_hashed(&mut self, item: &T, hash: Option<i64>) -> bool {
         match (&mut self.repr, hash) {
-            (Repr::Table(t), Some(h)) => t.discard(h, item),
+            (Repr::Table(t), Some(h)) => t.discard(h, item, &T::set_eq),
             (Repr::Table(_), None) => false,
             (Repr::Ordered(m), _) => m.shift_remove(&item.set_key()).is_some(),
         }
@@ -439,7 +262,7 @@ impl<T: SetItem> PySet<T> {
 
     /// `s.clear()`.
     pub fn clear(&mut self) {
-        self.repr = Repr::Table(Table::new());
+        self.repr = Repr::Table(SlotTable::new());
     }
 
     /// `set(items)` / a set display: add one element after another.
@@ -475,11 +298,8 @@ impl<T: SetItem> PySet<T> {
             let hash = key.py_hash()?;
             hashed.push((key, hash));
         }
-        if let Repr::Table(t) = &mut self.repr
-            && (t.fill + hashed.len()) * 5 >= t.mask() * 3
-        {
-            let minused = (t.used + hashed.len()) * 2;
-            t.resize(minused);
+        if let Repr::Table(t) = &mut self.repr {
+            t.reserve_for(hashed.len()).unwrap_or_else(too_large);
         }
         for (key, hash) in hashed {
             self.add_hashed(key, hash);
@@ -493,7 +313,7 @@ impl<T: SetItem> PySet<T> {
             return;
         }
         if let (Repr::Table(mine), Repr::Table(theirs)) = (&mut self.repr, &other.repr) {
-            mine.merge(theirs);
+            mine.merge(theirs, &T::set_eq).unwrap_or_else(too_large);
             return;
         }
         for item in other.iter() {
@@ -629,15 +449,8 @@ impl<T: SetItem> PySet<T> {
 
     /// "If more than 1/4th are dummies, then resize them away."
     fn drop_dummies(&mut self) {
-        if let Repr::Table(t) = &mut self.repr
-            && t.fill - t.used > t.mask() / 4
-        {
-            let minused = if t.used > 50_000 {
-                t.used * 2
-            } else {
-                t.used * 4
-            };
-            t.resize(minused);
+        if let Repr::Table(t) = &mut self.repr {
+            t.drop_dummies();
         }
     }
 
@@ -685,30 +498,12 @@ impl<T: SetItem> PySet<T> {
     #[must_use]
     pub fn map_items<U: SetItem>(&self, f: impl Fn(&T) -> U) -> PySet<U> {
         if let Repr::Table(t) = &self.repr {
-            let mut slots = Vec::with_capacity(t.slots.len());
-            let mut same_layout = true;
-            for slot in &t.slots {
-                slots.push(match slot {
-                    Slot::Empty => Slot::Empty,
-                    Slot::Dummy => Slot::Dummy,
-                    Slot::Full { hash, key } => {
-                        let mapped = f(key);
-                        same_layout &= matches!(mapped.py_hash(), Ok(Some(h)) if h == *hash);
-                        Slot::Full {
-                            hash: *hash,
-                            key: mapped,
-                        }
-                    }
-                });
-            }
+            let mapped = t.map_keys(&f);
+            let same_layout = entries(&mapped)
+                .all(|(hash, key)| matches!(key.py_hash(), Ok(Some(h)) if h == hash));
             if same_layout {
                 return PySet {
-                    repr: Repr::Table(Table {
-                        slots,
-                        fill: t.fill,
-                        used: t.used,
-                        finger: t.finger,
-                    }),
+                    repr: Repr::Table(mapped),
                 };
             }
         }

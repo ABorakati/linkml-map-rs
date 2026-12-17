@@ -548,16 +548,42 @@ crate::verus_only! {
     /// The table invariant [`probe`] relies on: `table` has one state per
     /// slot and at least one slot is unused. A set table keeps an unused slot
     /// because it grows before `fill` reaches three fifths of the capacity
-    /// (`needs_grow`).
+    /// (`needs_grow`); `pyset_table::SlotTable::wf` proves it does.
     pub open spec fn probe_table_ok(table: Seq<SlotState>, mask: usize) -> bool {
         &&& table.len() == mask as int + 1
         &&& exists|e: int| 0 <= e < table.len() && table[e] == SlotState::Unused
     }
 
-    /// Every slot examined before position `(t, idx)` holds neither the key
-    /// nor an unused entry, so CPython's loop runs on past it.
+    /// `s`, an answer of the slot closure, is true to `t`, the slot's state in
+    /// the table: an unused slot and a dummy are reported as such, and an
+    /// active entry as holding the key (`Match`) or not (`Other`). Which of
+    /// the two is up to the closure (the key comparison), and may differ from
+    /// one visit of the slot to the next.
+    pub open spec fn reports(s: SlotState, t: SlotState) -> bool {
+        &&& (s == SlotState::Unused <==> t == SlotState::Unused)
+        &&& (s == SlotState::Dummy <==> t == SlotState::Dummy)
+    }
+
+    /// `ans` records answers the closure `slot` gave: the answer at position
+    /// `(t, i)` is one `slot(i)` returns.
+    #[verifier::prophetic]
+    pub open spec fn answered<F: Fn(usize) -> SlotState>(
+        slot: F,
+        ans: Map<(nat, int), SlotState>,
+        mask: usize,
+    ) -> bool {
+        forall|p: (nat, int)| #[trigger] ans.contains_key(p) ==> {
+            &&& 0 <= p.1 <= mask
+            &&& call_ensures(slot, (p.1 as usize,), ans[p])
+        }
+    }
+
+    /// Every slot examined before position `(t, idx)` is not unused, and the
+    /// answer given there (`ans`) was not the key, so CPython's loop runs on
+    /// past it.
     pub open spec fn probed_past(
         table: Seq<SlotState>,
+        ans: Map<(nat, int), SlotState>,
         hash: u64,
         cap: int,
         t: nat,
@@ -566,7 +592,8 @@ crate::verus_only! {
         forall|t2: nat, i2: int|
             #[trigger] spec_visits(hash, cap, t2, i2) && spec_before(t2, i2, t, idx) ==> {
                 &&& table[i2] != SlotState::Unused
-                &&& table[i2] != SlotState::Match
+                &&& ans.contains_key((t2, i2))
+                &&& ans[(t2, i2)] != SlotState::Match
             }
     }
 
@@ -611,6 +638,7 @@ crate::verus_only! {
     /// is accounted for, and `dt` is the window of the last dummy met.
     pub open spec fn scan_inv(
         table: Seq<SlotState>,
+        ans: Map<(nat, int), SlotState>,
         hash: u64,
         cap: int,
         t: nat,
@@ -618,7 +646,7 @@ crate::verus_only! {
         dummy: Option<usize>,
         dt: nat,
     ) -> bool {
-        &&& probed_past(table, hash, cap, t, idx)
+        &&& probed_past(table, ans, hash, cap, t, idx)
         &&& last_dummy_before(table, hash, cap, t, idx, dummy)
         &&& (dummy matches Some(d) ==> last_dummy_at(table, hash, cap, dt, d as int, t, idx))
     }
@@ -636,14 +664,16 @@ crate::verus_only! {
         &&& end < cap
     }
 
-    /// Examining slot `idx` at position `(t, idx)` and finding it neither
-    /// unused nor the key extends [`scan_inv`] past it.
+    /// Examining slot `idx` at position `(t, idx)` and being answered `s`,
+    /// neither unused nor the key, extends [`scan_inv`] past it.
     proof fn lemma_scan_step(
         table: Seq<SlotState>,
+        ans: Map<(nat, int), SlotState>,
         hash: u64,
         cap: int,
         t: nat,
         idx: usize,
+        s: SlotState,
         dummy: Option<usize>,
         dt: nat,
         dummy2: Option<usize>,
@@ -652,24 +682,29 @@ crate::verus_only! {
         requires
             idx < table.len(),
             spec_visits(hash, cap, t, idx as int),
-            scan_inv(table, hash, cap, t, idx as int, dummy, dt),
-            table[idx as int] == SlotState::Dummy || table[idx as int] == SlotState::Other,
-            table[idx as int] == SlotState::Dummy ==> dummy2 == Some(idx) && dt2 == t,
-            table[idx as int] == SlotState::Other ==> dummy2 == dummy && dt2 == dt,
+            scan_inv(table, ans, hash, cap, t, idx as int, dummy, dt),
+            reports(s, table[idx as int]),
+            s == SlotState::Dummy || s == SlotState::Other,
+            s == SlotState::Dummy ==> dummy2 == Some(idx) && dt2 == t,
+            s == SlotState::Other ==> dummy2 == dummy && dt2 == dt,
         ensures
-            scan_inv(table, hash, cap, t, idx as int + 1, dummy2, dt2),
+            scan_inv(table, ans.insert((t, idx as int), s), hash, cap, t, idx as int + 1, dummy2, dt2),
     {
+        let ans2 = ans.insert((t, idx as int), s);
         assert forall|t2: nat, i2: int|
             #[trigger] spec_visits(hash, cap, t2, i2) && spec_before(t2, i2, t, idx as int + 1) implies {
                 &&& table[i2] != SlotState::Unused
-                &&& table[i2] != SlotState::Match
+                &&& ans2.contains_key((t2, i2))
+                &&& ans2[(t2, i2)] != SlotState::Match
             } by {
             if !spec_before(t2, i2, t, idx as int) {
                 assert(t2 == t && i2 == idx as int);
+            } else {
+                assert((t2, i2) != (t, idx as int));
             }
         }
-        assert(probed_past(table, hash, cap, t, idx as int + 1));
-        if table[idx as int] == SlotState::Dummy {
+        assert(probed_past(table, ans2, hash, cap, t, idx as int + 1));
+        if s == SlotState::Dummy {
             assert(dummy2 == Some(idx));
             assert(last_dummy_at(table, hash, cap, t, idx as int, t, idx as int + 1));
             // Unfold the option for the solver.
@@ -704,6 +739,7 @@ crate::verus_only! {
     /// start of window `t + 1`.
     proof fn lemma_next_window(
         table: Seq<SlotState>,
+        ans: Map<(nat, int), SlotState>,
         hash: u64,
         cap: int,
         t: nat,
@@ -713,9 +749,9 @@ crate::verus_only! {
     )
         requires
             window_end_ok(spec_window_start(hash, cap, t), end, cap),
-            scan_inv(table, hash, cap, t, end + 1, dummy, dt),
+            scan_inv(table, ans, hash, cap, t, end + 1, dummy, dt),
         ensures
-            scan_inv(table, hash, cap, t + 1, spec_window_start(hash, cap, t + 1), dummy, dt),
+            scan_inv(table, ans, hash, cap, t + 1, spec_window_start(hash, cap, t + 1), dummy, dt),
     {
         let s1 = spec_window_start(hash, cap, t + 1);
         assert forall|t2: nat, i2: int| #[trigger] spec_visits(hash, cap, t2, i2) implies
@@ -723,6 +759,64 @@ crate::verus_only! {
         }
         if let Some(d) = dummy {
             assert(last_dummy_at(table, hash, cap, dt, d as int, t + 1, s1));
+        }
+    }
+
+    /// Recording the answer `s` that `slot(idx)` just gave keeps [`answered`].
+    proof fn lemma_answered_insert<F: Fn(usize) -> SlotState>(
+        slot: F,
+        ans: Map<(nat, int), SlotState>,
+        mask: usize,
+        t: nat,
+        idx: usize,
+        s: SlotState,
+    )
+        requires
+            answered(slot, ans, mask),
+            idx <= mask,
+            call_ensures(slot, (idx,), s),
+        ensures
+            answered(slot, ans.insert((t, idx as int), s), mask),
+    {
+        let ans2 = ans.insert((t, idx as int), s);
+        assert forall|p: (nat, int)| #[trigger] ans2.contains_key(p) implies {
+            &&& 0 <= p.1 <= mask
+            &&& call_ensures(slot, (p.1 as usize,), ans2[p])
+        } by {
+            if p != (t, idx as int) {
+                assert(ans.contains_key(p));
+            }
+        }
+    }
+
+    /// A closure that answers exactly `table` (the key comparison is pure)
+    /// gives [`probe`] its plain reading: no slot met before position
+    /// `(t, idx)` holds the key.
+    pub proof fn lemma_exact_answers<F: Fn(usize) -> SlotState>(
+        slot: F,
+        table: Seq<SlotState>,
+        ans: Map<(nat, int), SlotState>,
+        hash: u64,
+        mask: usize,
+        t: nat,
+        idx: int,
+    )
+        requires
+            table.len() == mask as int + 1,
+            forall|i: usize, s: SlotState|
+                i <= mask && #[trigger] call_ensures(slot, (i,), s) ==> s == table[i as int],
+            answered(slot, ans, mask),
+            probed_past(table, ans, hash, mask as int + 1, t, idx),
+        ensures
+            forall|t2: nat, i2: int|
+                #[trigger] spec_visits(hash, mask as int + 1, t2, i2) && spec_before(t2, i2, t, idx)
+                    ==> table[i2] != SlotState::Unused && table[i2] != SlotState::Match,
+    {
+        assert forall|t2: nat, i2: int|
+            #[trigger] spec_visits(hash, mask as int + 1, t2, i2) && spec_before(t2, i2, t, idx)
+                implies table[i2] != SlotState::Unused && table[i2] != SlotState::Match by {
+            assert(ans.contains_key((t2, i2)));
+            assert(call_ensures(slot, ((t2, i2).1 as usize,), ans[(t2, i2)]));
         }
     }
 }
@@ -957,14 +1051,22 @@ pub enum ProbeHit {
 /// then `perturb` is shifted and the next window starts at
 /// `(5i + 1 + perturb) mod cap`.
 ///
-/// `slot` must describe one fixed table (the ghost `table`) in which at least
-/// one slot is unused (`probe_table_ok`). Given that, Verus proves:
+/// `slot` must be true to one fixed table (the ghost `table`) in which at
+/// least one slot is unused (`probe_table_ok`): every answer it gives
+/// `reports` the slot's state. Whether an active entry holds the key is the
+/// closure's to decide, at each visit: nothing requires it to answer the same
+/// when a slot is visited twice, just as CPython calls `__eq__` afresh. Given
+/// that, Verus proves:
 /// - the loop terminates: `perturb` reaches 0 after at most 13 windows, and
 ///   from then on the window starts follow `i -> (5i + 1) mod cap`, which
 ///   reaches every slot within `cap` windows (`lemma_lcg_full_period`);
 /// - the result is the first position of the probe sequence whose slot is
-///   unused or holds the key (`probed_past`), and on a miss `dummy` is the
-///   last dummy met before the unused slot (`last_dummy_before`).
+///   unused or was answered as holding the key (`probed_past`, over the
+///   answers `ans` given at each position), and on a miss `dummy` is the last
+///   dummy met before the unused slot (`last_dummy_before`).
+///
+/// For a closure that answers exactly `table`, this is the first position
+/// whose slot is unused or holds the key (`lemma_exact_answers`).
 #[cfg_attr(verus_keep_ghost, verus_spec(res =>
     with Ghost(table): Ghost<Seq<SlotState>>
     requires
@@ -973,20 +1075,24 @@ pub enum ProbeHit {
         probe_table_ok(table, mask),
         forall|idx: usize| idx <= mask ==> call_requires(slot, (idx,)),
         forall|idx: usize, s: SlotState|
-            idx <= mask && #[trigger] call_ensures(slot, (idx,), s) ==> s == table[idx as int],
+            idx <= mask && #[trigger] call_ensures(slot, (idx,), s) ==> reports(s, table[idx as int]),
     ensures
         match res {
             ProbeHit::Found(idx) => {
                 &&& idx <= mask
-                &&& table[idx as int] == SlotState::Match
-                &&& exists|t: nat| #[trigger] spec_visits(hash, mask as int + 1, t, idx as int)
-                    && probed_past(table, hash, mask as int + 1, t, idx as int)
+                &&& call_ensures(slot, (idx,), SlotState::Match)
+                &&& exists|t: nat, ans: Map<(nat, int), SlotState>|
+                    spec_visits(hash, mask as int + 1, t, idx as int)
+                    && answered(slot, ans, mask)
+                    && #[trigger] probed_past(table, ans, hash, mask as int + 1, t, idx as int)
             },
             ProbeHit::Vacant { unused, dummy } => {
                 &&& unused <= mask
                 &&& table[unused as int] == SlotState::Unused
-                &&& exists|t: nat| #[trigger] spec_visits(hash, mask as int + 1, t, unused as int)
-                    && probed_past(table, hash, mask as int + 1, t, unused as int)
+                &&& exists|t: nat, ans: Map<(nat, int), SlotState>|
+                    spec_visits(hash, mask as int + 1, t, unused as int)
+                    && answered(slot, ans, mask)
+                    && #[trigger] probed_past(table, ans, hash, mask as int + 1, t, unused as int)
                     && last_dummy_before(table, hash, mask as int + 1, t, unused as int, dummy)
             },
         },
@@ -999,6 +1105,7 @@ pub fn probe<F: Fn(usize) -> SlotState>(hash: u64, mask: usize, slot: F) -> Prob
         let ghost mut t: nat = 0;
         let ghost mut dt: nat = 0;
         let ghost mut n: nat = 0;
+        let ghost mut ans: Map<(nat, int), SlotState> = Map::empty();
     }
     let mut i = probe_index(hash, mask);
     let mut perturb = hash;
@@ -1018,14 +1125,15 @@ pub fn probe<F: Fn(usize) -> SlotState>(hash: u64, mask: usize, slot: F) -> Prob
             probe_table_ok(table, mask),
             forall|idx: usize| idx <= mask ==> call_requires(slot, (idx,)),
             forall|idx: usize, s: SlotState|
-                idx <= mask && #[trigger] call_ensures(slot, (idx,), s) ==> s == table[idx as int],
+                idx <= mask && #[trigger] call_ensures(slot, (idx,), s) ==> reports(s, table[idx as int]),
+            answered(slot, ans, mask),
             0 <= e < cap,
             table[e] == SlotState::Unused,
             i <= mask,
             i as int == spec_window_start(hash, cap, t),
             perturb as int == spec_perturb_at(hash, t),
             lcg_fuel(perturb, n, i as int, e, cap),
-            scan_inv(table, hash, cap, t, i as int, dummy, dt),
+            scan_inv(table, ans, hash, cap, t, i as int, dummy, dt),
         decreases perturb, n,
     ))]
     loop {
@@ -1038,11 +1146,12 @@ pub fn probe<F: Fn(usize) -> SlotState>(hash: u64, mask: usize, slot: F) -> Prob
                 probe_table_ok(table, mask),
                 forall|idx: usize| idx <= mask ==> call_requires(slot, (idx,)),
                 forall|idx: usize, s: SlotState|
-                    idx <= mask && #[trigger] call_ensures(slot, (idx,), s) ==> s == table[idx as int],
+                    idx <= mask && #[trigger] call_ensures(slot, (idx,), s) ==> reports(s, table[idx as int]),
+                answered(slot, ans, mask),
                 i <= idx <= end + 1,
                 window_end_ok(i as int, end as int, cap),
                 i as int == spec_window_start(hash, cap, t),
-                scan_inv(table, hash, cap, t, idx as int, dummy, dt),
+                scan_inv(table, ans, hash, cap, t, idx as int, dummy, dt),
             decreases end + 1 - idx,
         ))]
         while idx <= end {
@@ -1062,14 +1171,18 @@ pub fn probe<F: Fn(usize) -> SlotState>(hash: u64, mask: usize, slot: F) -> Prob
                     dummy = Some(idx);
                     #[cfg(verus_keep_ghost)]
                     proof! {
-                        lemma_scan_step(table, hash, cap, t, idx, d0, dt, dummy, t);
+                        lemma_scan_step(table, ans, hash, cap, t, idx, state, d0, dt, dummy, t);
+                        lemma_answered_insert(slot, ans, mask, t, idx, state);
+                        ans = ans.insert((t, idx as int), state);
                         dt = t;
                     }
                 }
                 SlotState::Other => {
                     #[cfg(verus_keep_ghost)]
                     proof! {
-                        lemma_scan_step(table, hash, cap, t, idx, d0, dt, dummy, dt);
+                        lemma_scan_step(table, ans, hash, cap, t, idx, state, d0, dt, dummy, dt);
+                        lemma_answered_insert(slot, ans, mask, t, idx, state);
+                        ans = ans.insert((t, idx as int), state);
                     }
                 }
             }
@@ -1090,7 +1203,7 @@ pub fn probe<F: Fn(usize) -> SlotState>(hash: u64, mask: usize, slot: F) -> Prob
             assert(i0 as int != e);
             assert(is_valid_mask(mask, (mask + 1) as usize));
             assert(i as int == spec_window_start(hash, cap, t + 1));
-            lemma_next_window(table, hash, cap, t, end as int, dummy, dt);
+            lemma_next_window(table, ans, hash, cap, t, end as int, dummy, dt);
             if p0 == 0 {
                 n = (n - 1) as nat;
             } else if perturb == 0 {

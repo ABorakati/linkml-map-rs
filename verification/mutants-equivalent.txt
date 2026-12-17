@@ -48,3 +48,15 @@ reason: a 5-byte text has no byte for the month digit at index 5, so the full sc
 
 mutant: yaml_timestamp::scan_timestamp: let ye = digit_run(s, 0, 5);
 reason: a fifth leading digit is rejected either way: with limit 5 the run fails `ye != 4`; with limit 4, s[4] is a digit, not `-`.
+
+mutant: pyset_table::SlotTable::resize_to: let taken = swap_slot(&mut old_slots, i, Slot::Dummy);
+reason: the placeholder left in the detached old slot vector is never read (the loop only reads positions after i) and the vector is dropped when the resize ends.
+
+mutant: pyset_table::SlotTable::add: if grow && minused >= usize::MAX / 2 {
+reason: minused_for_add returns used * 4, used * 2 or usize::MAX; the first two are even and the last is not usize::MAX / 2, which is odd (2^63 - 1 or 2^31 - 1), so minused never equals the bound.
+
+mutant: pyset_table::SlotTable::reserve_for: if minused >= (usize::MAX / 2) as u128 {
+reason: minused is (used + n) * 2, which is even, and usize::MAX / 2 is odd (2^63 - 1 or 2^31 - 1), so minused never equals the bound.
+
+mutant: pyset_table::SlotTable::drop_dummies: if minused < usize::MAX / 2 {
+reason: minused_for_add returns used * 4, used * 2 or usize::MAX; the first two are even and the last is not usize::MAX / 2, which is odd (2^63 - 1 or 2^31 - 1), so minused never equals the bound.
