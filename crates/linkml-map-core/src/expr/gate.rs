@@ -20,6 +20,11 @@
 
 use std::cell::{Cell, RefCell};
 
+use linkml_map_verified::expr_gate::{
+    ErrorDisposition, FallbackAction, GateMode, SlotPreDispatch, fallback_action,
+    gate_mode_from_bool, on_restricted_error, slot_pre_dispatch,
+};
+
 use super::error::ExprResult;
 use super::eval::{Bindings, ParsedExpr, ParsedInner, with_strict_mode};
 use crate::value::Value;
@@ -48,6 +53,12 @@ impl EvalMode {
         strict: false,
         unrestricted: true,
     };
+
+    /// Convert to the formally verified [`GateMode`].
+    #[inline]
+    pub fn gate_mode(self) -> GateMode {
+        gate_mode_from_bool(self.unrestricted)
+    }
 }
 
 /// The restricted evaluator: `eval_expr_with_mapping`.
@@ -91,13 +102,18 @@ pub fn eval_parsed_gated(
     vars: &Bindings,
     mode: EvalMode,
 ) -> ExprResult<Value> {
-    if mode.unrestricted
+    let gate_mode = mode.gate_mode();
+    if slot_pre_dispatch(gate_mode, matches!(&parsed.inner, ParsedInner::Program(_)))
+        == SlotPreDispatch::RunUnrestrictedProgram
         && let ParsedInner::Program(program) = &parsed.inner
     {
         return program.eval_vars(vars, true);
     }
     match with_strict_mode(mode.strict, || eval_restricted(parsed, vars)) {
-        Err(e) if mode.unrestricted && e.is_restricted_rejection() => {
+        Err(e)
+            if on_restricted_error(gate_mode, e.is_restricted_rejection())
+                == ErrorDisposition::FallbackToUnrestricted =>
+        {
             unrestricted_fallback(parsed, Fallback::Vars(vars))
         }
         other => other,
@@ -119,8 +135,12 @@ pub fn eval_enum_parsed(
     src: &Value,
     mode: EvalMode,
 ) -> ExprResult<Value> {
+    let gate_mode = mode.gate_mode();
     match with_strict_mode(mode.strict, || eval_restricted(parsed, vars)) {
-        Err(e) if mode.unrestricted && e.is_restricted_rejection() => {
+        Err(e)
+            if on_restricted_error(gate_mode, e.is_restricted_rejection())
+                == ErrorDisposition::FallbackToUnrestricted =>
+        {
             unrestricted_fallback(parsed, Fallback::Src(src))
         }
         other => other,
@@ -142,12 +162,15 @@ enum Fallback<'a> {
 /// error. Anything that parsed as one expression leaves `target` at its
 /// pre-seeded `None`: asteval evaluates it for nothing and the result is null.
 fn unrestricted_fallback(parsed: &ParsedExpr, src: Fallback<'_>) -> ExprResult<Value> {
-    match &parsed.inner {
-        ParsedInner::Program(program) => match src {
-            Fallback::Vars(vars) => program.eval_vars(vars, false),
-            Fallback::Src(src) => program.eval_src(src, None, false),
+    match fallback_action(matches!(&parsed.inner, ParsedInner::Program(_))) {
+        FallbackAction::EvalProgram => match &parsed.inner {
+            ParsedInner::Program(program) => match src {
+                Fallback::Vars(vars) => program.eval_vars(vars, false),
+                Fallback::Src(src) => program.eval_src(src, None, false),
+            },
+            ParsedInner::NoneLiteral | ParsedInner::Single(_) => Ok(Value::Null),
         },
-        ParsedInner::NoneLiteral | ParsedInner::Single(_) => Ok(Value::Null),
+        FallbackAction::YieldNull => Ok(Value::Null),
     }
 }
 

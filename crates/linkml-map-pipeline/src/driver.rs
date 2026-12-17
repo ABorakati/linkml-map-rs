@@ -41,6 +41,7 @@ use linkml_map_io::{
     Format, jsonl_line, load_all_single_object, load_all_with_numeric_hints,
     load_stream_single_object, load_stream_with_numeric_hints, parse_numeric,
 };
+use linkml_map_verified::reorder_buffer::ReorderTracker;
 use tokio::sync::mpsc;
 
 use crate::{CompiledPlan, DataLoader, join_order::JoinEngine, join_rows};
@@ -551,12 +552,16 @@ async fn stream_segment(
         let mut closed = false;
         if ordered {
             let mut pending: BTreeMap<usize, Result<Value>> = BTreeMap::new();
-            let mut next_seq = 0usize;
+            let mut tracker = ReorderTracker::new();
             'recv: while let Some((seq, result)) = res_rx.recv().await {
-                pending.insert(seq, result);
+                if tracker.on_insert(seq) {
+                    pending.insert(seq, result);
+                }
                 // Drain consecutive completed rows (errors advance past gaps).
-                while let Some(result) = pending.remove(&next_seq) {
-                    next_seq += 1;
+                while let Some(result) = pending.remove(&tracker.next_seq()) {
+                    let Some(emitted_seq) = tracker.try_pop_next(true) else {
+                        break 'recv;
+                    };
                     match result {
                         Ok(v) => {
                             if out_tx.send(Ok(v)).await.is_err() {
@@ -566,7 +571,7 @@ async fn stream_segment(
                             count += 1;
                         }
                         Err(e) => {
-                            let ctx = seg_c.error_context(&plan_c, next_seq - 1);
+                            let ctx = seg_c.error_context(&plan_c, emitted_seq);
                             if continue_on_error {
                                 eprintln!("{ctx}: {e:#}");
                             } else {

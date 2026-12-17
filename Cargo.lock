@@ -1142,6 +1142,7 @@ dependencies = [
  "linkml-map-core",
  "linkml-map-io",
  "linkml-map-schemaview",
+ "linkml-map-verified",
  "proptest",
  "rayon",
  "serde_json",

@@ -38,50 +38,9 @@
 //! stripped, matching the Python behaviour where they carry no dimension.
 
 use crate::schema::UnitSystem;
-
-/// A physical dimension. Conversion is only defined within one dimension.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Dimension {
-    Length,
-    Mass,
-    Volume,
-    Temperature,
-    Time,
-    Pressure,
-    AmountOfSubstance,
-    /// International units (IU) — arbitrary biological activity. Scales within
-    /// itself (IU↔mIU); cannot convert to mass without a substance-specific
-    /// potency, so it stays its own dimension.
-    Activity,
-    /// Enzyme catalytic activity (U = µmol/min, katal = mol/s).
-    EnzymeActivity,
-    /// Equivalents (Eq) — moles × valence. Bridges to molar only with a valence.
-    Equivalents,
-    /// Dimensionless counts (cells, particles): `10*9`, `/uL`, etc.
-    Count,
-    /// A ratio `numerator_dimension / denominator_dimension`.
-    Ratio(RatioDim),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct RatioDim {
-    num: ScalarDim,
-    den: ScalarDim,
-}
-
-/// The non-ratio dimensions usable as numerator/denominator of a ratio.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ScalarDim {
-    Length,
-    Mass,
-    Volume,
-    AmountOfSubstance,
-    Time,
-    Activity,
-    EnzymeActivity,
-    Equivalents,
-    Count,
-}
+use linkml_map_verified::unit_dimensions::{
+    BridgeKind, ConversionPlan, Dimension, check_conversion_with_bridge, make_ratio_dim,
+};
 
 /// Affine spec for one unit: `base = value * factor + offset`.
 #[derive(Debug, Clone, Copy)]
@@ -248,24 +207,6 @@ fn scalar_spec(tok: &str, system: UnitSystem) -> Option<UnitSpec> {
     Some(spec)
 }
 
-/// Map a non-ratio dimension to its [`ScalarDim`] (for ratio composition).
-/// Temperature/time/pressure/amount cannot meaningfully appear as a ratio leg
-/// here (we don't model molar mass), so they map to `None`.
-fn scalar_dim_of(dim: Dimension) -> Option<ScalarDim> {
-    Some(match dim {
-        Dimension::Length => ScalarDim::Length,
-        Dimension::Mass => ScalarDim::Mass,
-        Dimension::Volume => ScalarDim::Volume,
-        Dimension::AmountOfSubstance => ScalarDim::AmountOfSubstance,
-        Dimension::Time => ScalarDim::Time,
-        Dimension::Activity => ScalarDim::Activity,
-        Dimension::EnzymeActivity => ScalarDim::EnzymeActivity,
-        Dimension::Equivalents => ScalarDim::Equivalents,
-        Dimension::Count => ScalarDim::Count,
-        _ => return None,
-    })
-}
-
 /// Resolve any unit token — scalar, `num/den` ratio, or UCUM dot-product
 /// (`m.s-1`) — to a spec, under the given unit `system`. The UCUM dot-product
 /// form is only parsed under `system == Ucum` (pint does not use it).
@@ -288,20 +229,13 @@ fn unit_spec(tok: &str, system: UnitSystem) -> Option<UnitSpec> {
 fn make_ratio(num_s: &str, den_s: &str, system: UnitSystem) -> Option<UnitSpec> {
     let num = scalar_spec(num_s, system)?;
     let den = scalar_spec(den_s, system)?;
-    let num_dim = scalar_dim_of(num.dimension)?;
-    let den_dim = scalar_dim_of(den.dimension)?;
+    let dim = make_ratio_dim(num.dimension, den.dimension)?;
     // A ratio is affine-free: combined factor = num.factor / den.factor.
     // (Both legs are linear; we never build a ratio from temperature.)
     Some(UnitSpec {
         num: num.factor,
         den: den.factor,
-        ..UnitSpec::linear(
-            Dimension::Ratio(RatioDim {
-                num: num_dim,
-                den: den_dim,
-            }),
-            num.factor / den.factor,
-        )
+        ..UnitSpec::linear(dim, num.factor / den.factor)
     })
 }
 
@@ -414,27 +348,35 @@ pub fn convert_checked_ex(
         unit_spec(from_unit, system).ok_or_else(|| ConvError::Undefined(from_unit.to_string()))?;
     let to = unit_spec(to_unit, system).ok_or_else(|| ConvError::Undefined(to_unit.to_string()))?;
 
-    if from.dimension == to.dimension {
-        if from.offset == 0.0 && to.offset == 0.0 {
-            return Ok(value * multiplicative_factor(&from, &to));
+    let mw = molecular_weight.filter(|&v| v > 0.0);
+    let val = valence.filter(|&v| v > 0.0);
+
+    match check_conversion_with_bridge(from.dimension, to.dimension, mw.is_some(), val.is_some()) {
+        Ok(ConversionPlan::Direct) => {
+            if from.offset == 0.0 && to.offset == 0.0 {
+                return Ok(value * multiplicative_factor(&from, &to));
+            }
+            // base = value*from.factor + from.offset; then invert through `to`.
+            let base = value * from.factor + from.offset;
+            Ok((base - to.offset) / to.factor)
         }
-        // base = value*from.factor + from.offset; then invert through `to`.
-        let base = value * from.factor + from.offset;
-        return Ok((base - to.offset) / to.factor);
+        Ok(ConversionPlan::Bridge(kind)) => {
+            if let Some(mult) = bridge_multiplier(kind, mw, val) {
+                // All bridgeable dimensions are linear (offset 0); the multiplier acts
+                // on the (numerator's) base value, leaving any shared denominator intact.
+                let base = value * from.factor * mult;
+                return Ok(base / to.factor);
+            }
+            Err(ConvError::Dimensionality(
+                from_unit.to_string(),
+                to_unit.to_string(),
+            ))
+        }
+        Err(_) => Err(ConvError::Dimensionality(
+            from_unit.to_string(),
+            to_unit.to_string(),
+        )),
     }
-
-    // Different dimensions: attempt a substance bridge (mass/molar/equivalents).
-    if let Some(mult) = bridge_factor(from.dimension, to.dimension, molecular_weight, valence) {
-        // All bridgeable dimensions are linear (offset 0); the multiplier acts
-        // on the (numerator's) base value, leaving any shared denominator intact.
-        let base = value * from.factor * mult;
-        return Ok(base / to.factor);
-    }
-
-    Err(ConvError::Dimensionality(
-        from_unit.to_string(),
-        to_unit.to_string(),
-    ))
 }
 
 /// pint's factor between two multiplicative units of one dimension:
@@ -447,64 +389,16 @@ fn multiplicative_factor(from: &UnitSpec, to: &UnitSpec) -> f64 {
     from.num * from.den.powf(-1.0) * to.num.powf(-1.0) * to.den
 }
 
-/// Multiplier `m` such that `to_base = from_base * m` when a substance bridge
-/// connects two otherwise-incompatible dimensions, or `None` if no bridge
-/// applies. Handles bare scalars and `num/den` ratios with a matching
-/// denominator (the numerator carries the mass/molar/equivalents identity).
-fn bridge_factor(
-    from: Dimension,
-    to: Dimension,
-    mw: Option<f64>,
-    valence: Option<f64>,
-) -> Option<f64> {
-    use ScalarDim as S;
-    // (numerator scalar dim, optional denominator dim)
-    fn parts(d: Dimension) -> Option<(ScalarDim, Option<ScalarDim>)> {
-        match d {
-            Dimension::Mass => Some((S::Mass, None)),
-            Dimension::AmountOfSubstance => Some((S::AmountOfSubstance, None)),
-            Dimension::Equivalents => Some((S::Equivalents, None)),
-            Dimension::Ratio(r) => Some((r.num, Some(r.den))),
-            _ => None,
-        }
+/// Multiplier `m` such that `to_base = from_base * m` for a verified [`BridgeKind`].
+fn bridge_multiplier(kind: BridgeKind, mw: Option<f64>, valence: Option<f64>) -> Option<f64> {
+    match kind {
+        BridgeKind::MassToAmount => mw.map(|m| 1.0 / m),
+        BridgeKind::AmountToMass => mw,
+        BridgeKind::EquivalentsToAmount => valence.map(|v| 1.0 / v),
+        BridgeKind::AmountToEquivalents => valence,
+        BridgeKind::MassToEquivalents => Some(valence? / mw?),
+        BridgeKind::EquivalentsToMass => Some(mw? / valence?),
     }
-    let (f_num, f_den) = parts(from)?;
-    let (t_num, t_den) = parts(to)?;
-    if f_den != t_den {
-        return None; // denominators must match (both None, or same unit dim)
-    }
-    // mass ↔ amount via molecular weight (g → mol = g / mw)
-    if let Some(mw) = mw
-        && mw > 0.0
-    {
-        match (f_num, t_num) {
-            (S::Mass, S::AmountOfSubstance) => return Some(1.0 / mw),
-            (S::AmountOfSubstance, S::Mass) => return Some(mw),
-            _ => {}
-        }
-    }
-    // equivalents ↔ amount via valence (Eq → mol = Eq / valence)
-    if let Some(v) = valence
-        && v > 0.0
-    {
-        match (f_num, t_num) {
-            (S::Equivalents, S::AmountOfSubstance) => return Some(1.0 / v),
-            (S::AmountOfSubstance, S::Equivalents) => return Some(v),
-            _ => {}
-        }
-    }
-    // mass ↔ equivalents needs both (g → Eq = g/mw * valence)
-    if let (Some(mw), Some(v)) = (mw, valence)
-        && mw > 0.0
-        && v > 0.0
-    {
-        match (f_num, t_num) {
-            (S::Mass, S::Equivalents) => return Some(v / mw),
-            (S::Equivalents, S::Mass) => return Some(mw / v),
-            _ => {}
-        }
-    }
-    None
 }
 
 /// Convert `value` from `from_unit` to `to_unit`.

@@ -12,6 +12,11 @@
 //! uncaught exception does.
 
 use indexmap::IndexMap;
+use linkml_map_verified::inverter_rules::{
+    ExprInvertAction, InvertCastKind, decide_expr_inversion, derive_inverted_cast,
+    invert_mapping_pairs, invert_stringification_reversed, is_pv_source_count_invertible,
+    swap_slot_pair,
+};
 
 use super::{
     metamodel::{MetamodelError, Node},
@@ -149,9 +154,14 @@ impl<'a> TransformationSpecificationInverter<'a> {
         cd: &ClassDerivation,
         spec: &TransformationSpecification,
     ) -> Result<ClassDerivation> {
+        let class_pair = [
+            cd.name.as_str(),
+            truthy(&cd.populated_from).unwrap_or(&cd.name),
+        ];
+        let (inv_name_idx, inv_pf_idx) = swap_slot_pair(0, 1);
         let mut inverted_cd = ClassDerivation {
-            name: truthy(&cd.populated_from).unwrap_or(&cd.name).to_string(),
-            populated_from: Some(cd.name.clone()),
+            name: class_pair[inv_name_idx].to_string(),
+            populated_from: Some(class_pair[inv_pf_idx].to_string()),
             ..Default::default()
         };
         let mut slot_derivations = IndexMap::new();
@@ -180,26 +190,32 @@ impl<'a> TransformationSpecificationInverter<'a> {
         ed: &EnumDerivation,
         _spec: &TransformationSpecification,
     ) -> Result<EnumDerivation> {
+        let enum_pair = [
+            ed.name.as_str(),
+            truthy(&ed.populated_from).unwrap_or(&ed.name),
+        ];
+        let (inv_name_idx, inv_pf_idx) = swap_slot_pair(0, 1);
         let mut inverted_ed = EnumDerivation {
-            name: truthy(&ed.populated_from).unwrap_or(&ed.name).to_string(),
-            populated_from: Some(ed.name.clone()),
+            name: enum_pair[inv_name_idx].to_string(),
+            populated_from: Some(enum_pair[inv_pf_idx].to_string()),
             ..Default::default()
         };
         // PARITY: inverter.py tests `inverted_ed.expr` (the freshly built inverse, whose
         // `expr` is always `None`) rather than `ed.expr`, so the "TODO: invert enum
         // derivation with expression" error can never fire. An enum derivation with an
         // `expr` is silently inverted from its permissible value derivations.
-        let mut pvds = IndexMap::new();
+        let mut pv_names: Vec<&str> = Vec::new();
+        let mut forward_pairs: Vec<(usize, usize)> = Vec::new();
         for pv_deriv in ed
             .permissible_value_derivations
             .iter()
             .flat_map(IndexMap::values)
         {
-            let sources: Vec<String> = match &pv_deriv.populated_from {
-                Some(s) if !s.is_empty() => s.clone(),
-                _ => vec![pv_deriv.name.clone()],
+            let sources: &[String] = match &pv_deriv.populated_from {
+                Some(s) if !s.is_empty() => s.as_slice(),
+                _ => &[],
             };
-            if sources.len() > 1 {
+            if !is_pv_source_count_invertible(sources.len()) {
                 let listed = format!(
                     "[{}]",
                     sources
@@ -214,10 +230,22 @@ impl<'a> TransformationSpecificationInverter<'a> {
                     pv_deriv.name
                 )));
             }
-            let inverted_name = sources[0].clone();
+            let target_idx = pv_names.len();
+            pv_names.push(pv_deriv.name.as_str());
+            let source_idx = pv_names.len();
+            let source_name = sources
+                .first()
+                .map(String::as_str)
+                .unwrap_or(pv_deriv.name.as_str());
+            pv_names.push(source_name);
+            forward_pairs.push((target_idx, source_idx));
+        }
+        let mut pvds = IndexMap::new();
+        for (inv_name_idx, inv_pf_idx) in invert_mapping_pairs(&forward_pairs) {
+            let inverted_name = pv_names[inv_name_idx].to_string();
             let inverted_pv_deriv = PermissibleValueDerivation {
                 name: inverted_name,
-                populated_from: Some(vec![pv_deriv.name.clone()]),
+                populated_from: Some(vec![pv_names[inv_pf_idx].to_string()]),
                 ..Default::default()
             };
             pvds.insert(inverted_pv_deriv.name.clone(), inverted_pv_deriv);
@@ -235,13 +263,18 @@ impl<'a> TransformationSpecificationInverter<'a> {
     ) -> Result<Option<SlotDerivation>> {
         let sv = self.source_schemaview;
         let mut populated_from = sd.populated_from.clone();
-        if let Some(expr) = truthy(&sd.expr) {
-            if is_word_string(expr) {
-                populated_from = Some(expr.to_string());
-            } else {
-                if !self.strict {
-                    return Ok(None);
+        let expr_opt = truthy(&sd.expr);
+        let is_word = expr_opt.is_some_and(is_word_string);
+        match decide_expr_inversion(expr_opt.is_some(), is_word, self.strict) {
+            ExprInvertAction::NoExpr => {}
+            ExprInvertAction::UseExprAsPopulatedFrom => {
+                if let Some(expr) = expr_opt {
+                    populated_from = Some(expr.to_string());
                 }
+            }
+            ExprInvertAction::DropNonStrict => return Ok(None),
+            ExprInvertAction::ErrorNonInvertible => {
+                let expr = expr_opt.unwrap_or_default();
                 // TODO (upstream): add logic for reversible expressions
                 return Err(non_invertible(format!(
                     "Cannot invert expression {expr} in slot derivation: {}",
@@ -250,14 +283,15 @@ impl<'a> TransformationSpecificationInverter<'a> {
             }
         }
 
-        let populated_from = match truthy(&populated_from) {
-            Some(p) => p.to_string(),
+        let slot_pair = [
+            sd.name.as_str(),
             // use defaults. TODO (upstream): decide on semantics of defaults
-            None => sd.name.clone(),
-        };
+            truthy(&populated_from).unwrap_or(&sd.name),
+        ];
+        let (inv_name_idx, inv_pf_idx) = swap_slot_pair(0, 1);
         let mut inverted_sd = SlotDerivation {
-            name: populated_from,
-            populated_from: Some(sd.name.clone()),
+            name: slot_pair[inv_name_idx].to_string(),
+            populated_from: Some(slot_pair[inv_pf_idx].to_string()),
             ..Default::default()
         };
         let source_cls_name = cd.populated_from.as_deref();
@@ -286,19 +320,30 @@ impl<'a> TransformationSpecificationInverter<'a> {
                 }
             }
         }
-        if let Some(source_slot) = &source_slot
-            && source_slot.get("multivalued").is_truthy()
-        {
-            if source_slot.get("inlined_as_list").is_truthy() {
-                inverted_sd.cast_collection_as = Some(CollectionType::MultiValuedList);
-            } else if source_slot.get("inlined").is_truthy()
-                && let Some(range) = self.range_class(&source_slot.get("range"))?
-            {
-                let id_slot = sv.get_identifier_slot(&range, true).map_err(value_error)?;
-                if let Some(id_slot) = id_slot {
-                    inverted_sd.cast_collection_as = Some(CollectionType::MultiValuedDict);
-                    inverted_sd.dictionary_key = id_slot.get_str("name");
+        if let Some(source_slot) = &source_slot {
+            let multivalued = source_slot.get("multivalued").is_truthy();
+            let inlined_as_list = multivalued && source_slot.get("inlined_as_list").is_truthy();
+            let inlined =
+                multivalued && !inlined_as_list && source_slot.get("inlined").is_truthy();
+            let id_slot = if inlined {
+                match self.range_class(&source_slot.get("range"))? {
+                    Some(range) => sv.get_identifier_slot(&range, true).map_err(value_error)?,
+                    None => None,
                 }
+            } else {
+                None
+            };
+            match derive_inverted_cast(multivalued, inlined_as_list, inlined, id_slot.is_some()) {
+                InvertCastKind::MultiValuedList => {
+                    inverted_sd.cast_collection_as = Some(CollectionType::MultiValuedList);
+                }
+                InvertCastKind::MultiValuedDict => {
+                    inverted_sd.cast_collection_as = Some(CollectionType::MultiValuedDict);
+                    inverted_sd.dictionary_key = id_slot.and_then(|s| s.get_str("name"));
+                }
+                InvertCastKind::None
+                | InvertCastKind::SingleValued
+                | InvertCastKind::MultiValued => {}
             }
         }
         if let Some(uc) = &sd.unit_conversion {
@@ -355,7 +400,7 @@ impl<'a> TransformationSpecificationInverter<'a> {
         }
         if let Some(stringification) = &sd.stringification {
             let mut inverted = stringification.clone();
-            inverted.reversed = Some(!inverted.reversed.unwrap_or(false));
+            inverted.reversed = Some(invert_stringification_reversed(inverted.reversed));
             inverted_sd.stringification = Some(inverted);
         }
         Ok(Some(inverted_sd))

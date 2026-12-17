@@ -2,13 +2,14 @@ name: Verus formal verification
 
 # Machine-checked proofs across two tiers:
 #   1. Directly-verified production crate (`crates/linkml-map-verified`),
-#      compiled into `linkml-map-core` by Cargo and verified on the exact same
-#      source files by `verus --crate-type=lib crates/linkml-map-verified/src/lib.rs`.
+#      compiled into `linkml-map-core` and `linkml-map-pipeline` by Cargo and
+#      verified on the exact same source files by
+#      `verus --crate-type=lib crates/linkml-map-verified/src/lib.rs`.
 #   2. Standalone Idealised LinkML-Map spec proofs (`verification/verus/*.rs`).
 #
 # Runs on PRs / pushes touching `verification/**`, `crates/linkml-map-verified/**`,
-# this workflow, or the `linkml-map-core` call sites, plus a weekly scheduled
-# check and manual dispatch.
+# this workflow, or the `linkml-map-core` / `linkml-map-pipeline` call sites,
+# plus a weekly scheduled check and manual dispatch.
 # Fails if any proof fails or introduces `admit(`, `assume(false)`, or `external_body`.
 
 on:
@@ -20,12 +21,20 @@ on:
       - '.github/workflows/verus.yml'
       - 'crates/linkml-map-core/src/expr/lexer.rs'
       - 'crates/linkml-map-core/src/expr/parser.rs'
+      - 'crates/linkml-map-core/src/expr/gate.rs'
       - 'crates/linkml-map-core/src/engine/sources.rs'
       - 'crates/linkml-map-core/src/decimal.rs'
       - 'crates/linkml-map-core/src/normalize/inheritance.rs'
       - 'crates/linkml-map-core/src/inference/schema_mapper.rs'
+      - 'crates/linkml-map-core/src/inference/inverter.rs'
       - 'crates/linkml-map-core/src/engine/merged_row.rs'
       - 'crates/linkml-map-core/src/engine/mod.rs'
+      - 'crates/linkml-map-core/src/engine/units.rs'
+      - 'crates/linkml-map-core/src/engine/coerce.rs'
+      - 'crates/linkml-map-core/src/temporal.rs'
+      - 'crates/linkml-map-core/src/pyset.rs'
+      - 'crates/linkml-map-core/src/enum_index.rs'
+      - 'crates/linkml-map-pipeline/src/driver.rs'
   pull_request:
     branches: [ master ]
     paths:
@@ -34,12 +43,20 @@ on:
       - '.github/workflows/verus.yml'
       - 'crates/linkml-map-core/src/expr/lexer.rs'
       - 'crates/linkml-map-core/src/expr/parser.rs'
+      - 'crates/linkml-map-core/src/expr/gate.rs'
       - 'crates/linkml-map-core/src/engine/sources.rs'
       - 'crates/linkml-map-core/src/decimal.rs'
       - 'crates/linkml-map-core/src/normalize/inheritance.rs'
       - 'crates/linkml-map-core/src/inference/schema_mapper.rs'
+      - 'crates/linkml-map-core/src/inference/inverter.rs'
       - 'crates/linkml-map-core/src/engine/merged_row.rs'
       - 'crates/linkml-map-core/src/engine/mod.rs'
+      - 'crates/linkml-map-core/src/engine/units.rs'
+      - 'crates/linkml-map-core/src/engine/coerce.rs'
+      - 'crates/linkml-map-core/src/temporal.rs'
+      - 'crates/linkml-map-core/src/pyset.rs'
+      - 'crates/linkml-map-core/src/enum_index.rs'
+      - 'crates/linkml-map-pipeline/src/driver.rs'
   schedule:
     - cron: '17 4 * * 0'
   workflow_dispatch:

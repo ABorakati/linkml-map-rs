@@ -6,6 +6,7 @@ license.workspace = true
 description = "High-throughput async+concurrent row-transformation pipeline for linkml-map"
 
 [dependencies]
+linkml-map-verified   = { path = "../linkml-map-verified" }
 linkml-map-core       = { path = "../linkml-map-core" }
 linkml-map-schemaview = { path = "../linkml-map-schemaview" }
 linkml-map-io         = { path = "../linkml-map-io" }

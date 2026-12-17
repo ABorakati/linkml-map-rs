@@ -15,6 +15,10 @@ use std::borrow::Cow;
 use std::collections::HashSet;
 use std::sync::Mutex;
 
+use linkml_map_verified::enum_coerce::{
+    CoerceAction, InputValKind, TargetTypeKind, plan_map_object_coerce, plan_scalar_coerce,
+};
+
 use super::FastMap;
 use crate::{
     datamodel::{ClassDerivation, SlotDerivation, TransformationSpecification},
@@ -310,6 +314,45 @@ pub(crate) fn to_bool(v: &Value) -> std::result::Result<bool, String> {
     }
 }
 
+fn classify_target_type(target_range: &str) -> TargetTypeKind {
+    match target_range {
+        "string" => TargetTypeKind::String,
+        "integer" => TargetTypeKind::Integer,
+        "float" => TargetTypeKind::Float,
+        "boolean" => TargetTypeKind::Boolean,
+        "decimal" => TargetTypeKind::Decimal,
+        _ => TargetTypeKind::Other,
+    }
+}
+
+fn classify_map_object_target(target_range: Option<&str>) -> TargetTypeKind {
+    match target_range {
+        Some("string") => TargetTypeKind::String,
+        Some("integer") => TargetTypeKind::Integer,
+        Some("float" | "double") => TargetTypeKind::Float,
+        _ => TargetTypeKind::Other,
+    }
+}
+
+fn classify_input_val(v: &Value) -> InputValKind {
+    match v {
+        Value::Null => InputValKind::Null,
+        Value::Bool(_) => InputValKind::Bool,
+        Value::Int(_) => InputValKind::Int,
+        Value::BigInt(_) => InputValKind::BigInt,
+        Value::Float(_) => InputValKind::Float,
+        Value::Decimal(_) => InputValKind::Decimal,
+        Value::Str(_) => InputValKind::Str,
+        Value::Temporal(_) => InputValKind::Temporal,
+        Value::List(_)
+        | Value::Map(_)
+        | Value::Dict(_)
+        | Value::Tuple(_)
+        | Value::Set(_) => InputValKind::Collection,
+        Value::Complex(_) => InputValKind::Complex,
+    }
+}
+
 /// The type branch of Python `ObjectTransformer.map_object`
 /// (`if source_type in sv.all_types(): ...`).
 ///
@@ -322,13 +365,14 @@ pub(crate) fn to_bool(v: &Value) -> std::result::Result<bool, String> {
 /// # Errors
 /// A value Python's constructor would reject (`int("abc")`, `float([])`).
 pub(crate) fn map_object_type_value(v: &Value, target_range: Option<&str>) -> Result<Value> {
-    match (target_range, v) {
-        // `int(True)` is `1`; `_coerce_datatype`'s `isinstance(v, int)` would keep the bool.
-        (Some("integer"), Value::Bool(b)) => Ok(Value::Int(i64::from(*b))),
-        (Some(t @ ("string" | "integer" | "float")), _) => coerce_scalar(v.clone(), t),
-        (Some("double"), _) => coerce_scalar(v.clone(), "float"),
-        _ => Ok(v.clone()),
-    }
+    let target = classify_map_object_target(target_range);
+    let action = plan_map_object_coerce(target, classify_input_val(v));
+    let target_label = match target_range {
+        Some("double") => "float",
+        Some(t) => t,
+        None => "",
+    };
+    apply_coerce_action(v.clone(), action, target_label)
 }
 
 /// Mirror of Python `Transformer._coerce_datatype`.
@@ -363,31 +407,37 @@ pub(crate) fn coerce_datatype(v: Value, target_range: &str) -> Result<Value> {
 }
 
 fn coerce_scalar(v: Value, target_range: &str) -> Result<Value> {
+    // PARITY: transformer.py::_coerce_datatype passes an unknown range
+    // through silently since f299f3a (it warned at 0469da7).
+    let action = plan_scalar_coerce(classify_target_type(target_range), classify_input_val(&v));
+    apply_coerce_action(v, action, target_range)
+}
+
+fn apply_coerce_action(v: Value, action: CoerceAction, target_label: &str) -> Result<Value> {
     let fail = |v: &Value, cause: String| Error::Coercion {
         value: py_repr(v),
-        target: target_range.to_owned(),
+        target: target_label.to_owned(),
         cause,
     };
-    match target_range {
-        "decimal" => to_decimal(&v)
-            .map(Value::Decimal)
-            .map_err(|cause| fail(&v, cause)),
-        "boolean" => match to_bool(&v) {
-            Ok(b) => Ok(Value::Bool(b)),
-            Err(cause) => Err(fail(&v, cause)),
-        },
-        // `isinstance(True, int)` holds, so a bool stays a bool.
-        "integer" => match &v {
-            Value::Int(_) | Value::BigInt(_) | Value::Bool(_) => Ok(v),
+    match action {
+        CoerceAction::Keep => Ok(v),
+        CoerceAction::ToString => try_py_str(&v)
+            .map(Value::Str)
+            .map_err(|e| fail(&v, expr_cause(e))),
+        CoerceAction::ToInt => py_int(&v).map_err(|e| fail(&v, expr_cause(e))),
+        CoerceAction::DecimalToInt => {
+            let Value::Decimal(ref d) = v else {
+                return py_int(&v).map_err(|e| fail(&v, expr_cause(e)));
+            };
             // `int(Decimal)` truncates toward zero.
-            Value::Decimal(d) => {
-                let fixed = d.to_fixed_string();
-                let int_part = fixed.split_once('.').map_or(fixed.as_str(), |(i, _)| i);
-                int_part
-                    .parse::<crate::pynum::BigInt>()
-                    .map(Value::from_bigint)
-                    .map_err(|e| fail(&v, e.to_string()))
-            }
+            let fixed = d.to_fixed_string();
+            let int_part = fixed.split_once('.').map_or(fixed.as_str(), |(i, _)| i);
+            int_part
+                .parse::<crate::pynum::BigInt>()
+                .map(Value::from_bigint)
+                .map_err(|e| fail(&v, e.to_string()))
+        }
+        CoerceAction::FloatToInt => match &v {
             Value::Float(f) if f.is_nan() => {
                 Err(fail(&v, "cannot convert float NaN to integer".to_owned()))
             }
@@ -397,21 +447,23 @@ fn coerce_scalar(v: Value, target_range: &str) -> Result<Value> {
             )),
             _ => py_int(&v).map_err(|e| fail(&v, expr_cause(e))),
         },
-        "float" => match &v {
-            Value::Float(_) => Ok(v),
+        CoerceAction::BoolToInt => match v {
+            // `int(True)` is `1`; `_coerce_datatype`'s `isinstance(v, int)` would keep the bool.
+            Value::Bool(b) => Ok(Value::Int(i64::from(b))),
+            other => py_int(&other).map_err(|e| fail(&other, expr_cause(e))),
+        },
+        CoerceAction::ToFloat => py_float(&v).map_err(|e| fail(&v, expr_cause(e))),
+        CoerceAction::DecimalToFloat => match &v {
             Value::Decimal(d) => Ok(Value::Float(d.to_f64())),
             _ => py_float(&v).map_err(|e| fail(&v, expr_cause(e))),
         },
-        "string" => match &v {
-            Value::Str(_) => Ok(v),
-            // `str(v)`: an integer of more than 4300 digits is a `ValueError`.
-            other => try_py_str(other)
-                .map(Value::Str)
-                .map_err(|e| fail(&v, expr_cause(e))),
-        },
-        // PARITY: transformer.py::_coerce_datatype passes an unknown range
-        // through silently since f299f3a (it warned at 0469da7).
-        _ => Ok(v),
+        CoerceAction::ParseBoolStr => to_bool(&v)
+            .map(Value::Bool)
+            .map_err(|cause| fail(&v, cause)),
+        CoerceAction::ToBoolTruthy => Ok(Value::Bool(v.is_truthy())),
+        CoerceAction::ToDecimal => to_decimal(&v)
+            .map(Value::Decimal)
+            .map_err(|cause| fail(&v, cause)),
     }
 }
 

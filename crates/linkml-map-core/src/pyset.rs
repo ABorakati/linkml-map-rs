@@ -5,7 +5,7 @@
 //! follows from the elements' hashes, the table size and the insertion and
 //! deletion history. This module reproduces `Objects/setobject.c` for
 //! elements whose hash is deterministic: open addressing with
-//! [`LINEAR_PROBES`] linear probes then perturbation, the resize rules, dummy
+//! [`linkml_map_verified::pyset_probe::LINEAR_PROBES`] linear probes then perturbation, the resize rules, dummy
 //! entries, `set_merge`'s table copy, and the iteration choices of the set
 //! operators.
 //!
@@ -24,13 +24,10 @@ use std::fmt::Debug;
 use std::hash::Hash;
 
 use indexmap::IndexMap;
-
-/// `PySet_MINSIZE`.
-const MIN_SIZE: usize = 8;
-/// `LINEAR_PROBES`: after a collision the next nine slots are tried in order.
-const LINEAR_PROBES: usize = 9;
-/// `PERTURB_SHIFT`.
-const PERTURB_SHIFT: u32 = 5;
+use linkml_map_verified::pyset_probe::{
+    MIN_SIZE, minused_for_add, needs_grow, next_capacity, next_finger, next_perturb, next_probe,
+    probe_end, probe_index,
+};
 
 /// What a set needs to know about an element.
 pub trait SetItem: Clone + Debug {
@@ -76,15 +73,6 @@ struct Table<T> {
     finger: usize,
 }
 
-/// `(i * 5 + 1 + perturb) & mask` in `size_t` arithmetic.
-fn next_probe(i: usize, perturb: u64, mask: usize) -> usize {
-    ((i as u64)
-        .wrapping_mul(5)
-        .wrapping_add(1)
-        .wrapping_add(perturb) as usize)
-        & mask
-}
-
 impl<T: SetItem> Table<T> {
     fn new() -> Self {
         Table {
@@ -102,15 +90,11 @@ impl<T: SetItem> Table<T> {
     /// `set_lookkey`: the slot holding `key`, if any.
     fn lookup(&self, hash: i64, key: &T) -> Option<usize> {
         let mask = self.mask();
-        let mut i = (hash as u64 as usize) & mask;
+        let mut i = probe_index(hash as u64, mask);
         let mut perturb = hash as u64;
         loop {
-            let probes = if i + LINEAR_PROBES <= mask {
-                LINEAR_PROBES
-            } else {
-                0
-            };
-            for idx in i..=i + probes {
+            let end = probe_end(i, mask);
+            for idx in i..=end {
                 match &self.slots[idx] {
                     Slot::Empty => return None,
                     Slot::Full { hash: h, key: k } if *h == hash && k.set_eq(key) => {
@@ -119,7 +103,7 @@ impl<T: SetItem> Table<T> {
                     _ => {}
                 }
             }
-            perturb >>= PERTURB_SHIFT;
+            perturb = next_perturb(perturb);
             i = next_probe(i, perturb, mask);
         }
     }
@@ -127,16 +111,12 @@ impl<T: SetItem> Table<T> {
     /// `set_add_entry`; `true` when the element was not already present.
     fn add(&mut self, key: T, hash: i64) -> bool {
         let mask = self.mask();
-        let mut i = (hash as u64 as usize) & mask;
+        let mut i = probe_index(hash as u64, mask);
         let mut perturb = hash as u64;
         let mut freeslot: Option<usize> = None;
         let target = 'search: loop {
-            let probes = if i + LINEAR_PROBES <= mask {
-                LINEAR_PROBES
-            } else {
-                0
-            };
-            for idx in i..=i + probes {
+            let end = probe_end(i, mask);
+            for idx in i..=end {
                 match &self.slots[idx] {
                     Slot::Empty => break 'search idx,
                     Slot::Full { hash: h, key: k } if *h == hash && k.set_eq(&key) => {
@@ -148,7 +128,7 @@ impl<T: SetItem> Table<T> {
                     _ => {}
                 }
             }
-            perturb >>= PERTURB_SHIFT;
+            perturb = next_perturb(perturb);
             i = next_probe(i, perturb, mask);
         };
         if let Some(slot) = freeslot {
@@ -159,13 +139,8 @@ impl<T: SetItem> Table<T> {
         self.slots[target] = Slot::Full { hash, key };
         self.fill += 1;
         self.used += 1;
-        if self.fill * 5 >= mask * 3 {
-            let minused = if self.used > 50_000 {
-                self.used * 2
-            } else {
-                self.used * 4
-            };
-            self.resize(minused);
+        if needs_grow(self.fill, self.slots.len()) {
+            self.resize(minused_for_add(self.used));
         }
         true
     }
@@ -174,22 +149,23 @@ impl<T: SetItem> Table<T> {
     /// no dummies.
     fn insert_clean(slots: &mut [Slot<T>], hash: i64, key: T) {
         let mask = slots.len() - 1;
-        let mut i = (hash as u64 as usize) & mask;
+        let mut i = probe_index(hash as u64, mask);
         let mut perturb = hash as u64;
         loop {
             if matches!(slots[i], Slot::Empty) {
                 slots[i] = Slot::Full { hash, key };
                 return;
             }
-            if i + LINEAR_PROBES <= mask
-                && let Some(slot) = slots[i + 1..=i + LINEAR_PROBES]
+            let end = probe_end(i, mask);
+            if end > i
+                && let Some(slot) = slots[i + 1..=end]
                     .iter_mut()
                     .find(|s| matches!(s, Slot::Empty))
             {
                 *slot = Slot::Full { hash, key };
                 return;
             }
-            perturb >>= PERTURB_SHIFT;
+            perturb = next_perturb(perturb);
             i = next_probe(i, perturb, mask);
         }
     }
@@ -197,10 +173,7 @@ impl<T: SetItem> Table<T> {
     /// `set_table_resize`: rebuild with room for `minused` entries, dropping
     /// dummies.
     fn resize(&mut self, minused: usize) {
-        let mut newsize = MIN_SIZE;
-        while newsize <= minused {
-            newsize <<= 1;
-        }
+        let newsize = next_capacity(minused);
         // "No dummies, so no point doing anything" for the small table.
         if newsize == MIN_SIZE && self.slots.len() == MIN_SIZE && self.fill == self.used {
             return;
@@ -243,12 +216,9 @@ impl<T: SetItem> Table<T> {
             return None;
         }
         let mask = self.mask();
-        let mut idx = self.finger & mask;
+        let mut idx = probe_index(self.finger as u64, mask);
         while !matches!(self.slots[idx], Slot::Full { .. }) {
-            idx += 1;
-            if idx > mask {
-                idx = 0;
-            }
+            idx = next_finger(idx, mask);
         }
         let Slot::Full { key, .. } = std::mem::replace(&mut self.slots[idx], Slot::Dummy) else {
             unreachable!("the scan stops at a full slot")
@@ -264,7 +234,7 @@ impl<T: SetItem> Table<T> {
             return;
         }
         // One big resize up front: few overlapping keys are expected.
-        if (self.fill + other.used) * 5 >= self.mask() * 3 {
+        if needs_grow(self.fill + other.used, self.slots.len()) {
             self.resize((self.used + other.used) * 2);
         }
         // An empty table of the same size and no dummies to drop: copy as is.

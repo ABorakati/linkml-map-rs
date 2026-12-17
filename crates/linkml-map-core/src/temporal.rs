@@ -17,6 +17,8 @@
 
 use std::fmt;
 
+use linkml_map_verified::temporal_calendar;
+
 /// A calendar date (`datetime.date`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Date {
@@ -109,9 +111,13 @@ impl Temporal {
     /// (a date against a datetime, a naive against an aware datetime).
     pub fn py_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
         match (self, other) {
-            (Temporal::Date(a), Temporal::Date(b)) => {
-                Some((a.year, a.month, a.day).cmp(&(b.year, b.month, b.day)))
-            }
+            (Temporal::Date(a), Temporal::Date(b)) => Some(
+                temporal_calendar::cmp_ymd(
+                    (i32::from(a.year), a.month, a.day),
+                    (i32::from(b.year), b.month, b.day),
+                )
+                .to_ordering(),
+            ),
             (Temporal::DateTime(a), Temporal::DateTime(b))
                 if a.utc_offset_minutes.is_some() == b.utc_offset_minutes.is_some() =>
             {
@@ -125,12 +131,8 @@ impl Temporal {
 impl Date {
     /// Days since 0001-01-01 (`date.toordinal() - 1`).
     fn ordinal_days(&self) -> i64 {
-        let y = i64::from(self.year) - 1;
-        let before_year = y * 365 + y / 4 - y / 100 + y / 400;
-        let before_month: i64 = (1..self.month)
-            .map(|m| i64::from(days_in_month(self.year, m)))
-            .sum();
-        before_year + before_month + i64::from(self.day) - 1
+        temporal_calendar::ordinal_days(i32::from(self.year), self.month, self.day)
+            .expect("Date invariant: valid Gregorian date")
     }
 }
 
@@ -143,19 +145,6 @@ impl DateTime {
             + i128::from(self.second)
             - i128::from(self.utc_offset_minutes.unwrap_or(0)) * 60;
         seconds * 1_000_000 + i128::from(self.microsecond)
-    }
-}
-
-fn is_leap(year: u16) -> bool {
-    year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400))
-}
-
-fn days_in_month(year: u16, month: u8) -> u8 {
-    match month {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        _ if is_leap(year) => 29,
-        _ => 28,
     }
 }
 
@@ -186,13 +175,13 @@ impl Temporal {
         let (day, rest) = take_digits(rest, 1, 2).ok_or_else(no_match)?;
 
         let (year, month, day) = (digits(year), digits(month) as u8, digits(day) as u8);
-        if year < 1 {
-            return Err(format!("year {year} is out of range"));
-        }
-        if !(1..=12).contains(&month) {
-            return Err("month must be in 1..12".to_owned());
-        }
-        if day < 1 || day > days_in_month(year as u16, month) {
+        if !temporal_calendar::is_valid_date(year as i32, month, day) {
+            if year < 1 {
+                return Err(format!("year {year} is out of range"));
+            }
+            if !(1..=12).contains(&month) {
+                return Err("month must be in 1..12".to_owned());
+            }
             return Err("day is out of range for month".to_owned());
         }
         let date = Date {
@@ -257,32 +246,37 @@ impl Temporal {
                     m
                 };
                 let minutes = digits(tz_hour) as i32 * 60 + digits(tz_minute) as i32;
-                if minutes >= 24 * 60 {
+                let signed_minutes = sign * minutes;
+                if !temporal_calendar::is_valid_tz_offset_minutes(signed_minutes) {
                     return Err(
                         "offset must be a timedelta strictly between -timedelta(hours=24) \
                          and timedelta(hours=24)"
                             .to_owned(),
                     );
                 }
-                utc_offset_minutes = Some(sign * minutes);
+                utc_offset_minutes = Some(signed_minutes);
             }
         }
 
-        let (hour, minute, second) = (digits(hour), digits(minute), digits(second));
-        if hour > 23 {
-            return Err("hour must be in 0..23".to_owned());
-        }
-        if minute > 59 {
-            return Err("minute must be in 0..59".to_owned());
-        }
-        if second > 59 {
+        let (hour, minute, second) = (
+            digits(hour) as u8,
+            digits(minute) as u8,
+            digits(second) as u8,
+        );
+        if !temporal_calendar::is_valid_time(hour, minute, second, microsecond) {
+            if hour > 23 {
+                return Err("hour must be in 0..23".to_owned());
+            }
+            if minute > 59 {
+                return Err("minute must be in 0..59".to_owned());
+            }
             return Err("second must be in 0..59".to_owned());
         }
         Ok(Temporal::DateTime(DateTime {
             date,
-            hour: hour as u8,
-            minute: minute as u8,
-            second: second as u8,
+            hour,
+            minute,
+            second,
             microsecond,
             utc_offset_minutes,
         }))

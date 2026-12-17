@@ -512,6 +512,7 @@ fn set_visit_state(state: &mut Vec<VisitState>, idx: usize, val: VisitState) {
         },
     decreases count_unvisited(old(state)@),
 ))]
+#[cfg_attr(verus_keep_ghost, verifier::rlimit(50))]
 fn dfs_node(
     graph: &[ClassParents],
     root: usize,

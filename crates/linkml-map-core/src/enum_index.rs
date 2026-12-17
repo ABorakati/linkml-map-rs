@@ -18,6 +18,10 @@
 
 use std::collections::{BTreeSet, HashMap};
 
+use linkml_map_verified::enum_coerce::{
+    EnumResolution, resolve_match_count, select_tier_resolution,
+};
+
 use crate::pyfmt::py_repr_str;
 use crate::schema::{EnumDef, SchemaProvider};
 
@@ -73,13 +77,22 @@ impl EnumIndex {
     /// in that tier.
     pub fn match_value(&self, value: &str, sv: &dyn SchemaProvider) -> BTreeSet<String> {
         let expanded = expand(sv, value);
-        let spellings = [value, expanded.as_str(), value, value];
-        for (tier, spelling) in self.tiers.iter().zip(spellings) {
-            if let Some(keys) = tier.get(spelling) {
-                return keys.clone();
+        let tier_hits = [
+            self.tiers[0].get(value),
+            self.tiers[1].get(expanded.as_str()),
+            self.tiers[2].get(value),
+            self.tiers[3].get(value),
+        ];
+        let tier_res = |idx: usize| -> EnumResolution {
+            match tier_hits[idx] {
+                Some(keys) if !keys.is_empty() => EnumResolution::Unique(idx),
+                _ => EnumResolution::Unresolved,
             }
+        };
+        match select_tier_resolution(tier_res(0), tier_res(1), tier_res(2), tier_res(3)) {
+            EnumResolution::Unique(idx) => tier_hits[idx].cloned().unwrap_or_default(),
+            EnumResolution::Unresolved | EnumResolution::Ambiguous => BTreeSet::new(),
         }
-        BTreeSet::new()
     }
 
     /// The key `value` resolves to, or why it does not resolve to exactly one.
@@ -89,14 +102,14 @@ impl EnumIndex {
     /// and `'blue' is not a permissible value of enum Color`.
     pub fn resolve(&self, value: &str, sv: &dyn SchemaProvider) -> Result<String, String> {
         let keys = self.match_value(value, sv);
-        match keys.len() {
-            1 => Ok(keys.into_iter().next().unwrap_or_default()),
-            0 => Err(format!(
+        match resolve_match_count(keys.len()) {
+            EnumResolution::Unique(_) => Ok(keys.into_iter().next().unwrap_or_default()),
+            EnumResolution::Unresolved => Err(format!(
                 "{} is not a permissible value of enum {}",
                 py_repr_str(value),
                 self.enum_name
             )),
-            _ => {
+            EnumResolution::Ambiguous => {
                 let listed: Vec<String> = keys.iter().map(|k| py_repr_str(k)).collect();
                 Err(format!(
                     "{} matches more than one permissible value of enum {}: [{}]",

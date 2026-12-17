@@ -27,9 +27,16 @@ macro_rules! verus_only {
 
 pub mod collection_cast;
 pub mod decimal_exp;
+pub mod enum_coerce;
+pub mod expr_gate;
 pub mod inheritance;
+pub mod inverter_rules;
 pub mod lexer_brackets;
 pub mod merged_row;
 pub mod parser_depth;
+pub mod pyset_probe;
+pub mod reorder_buffer;
 pub mod schema_rules;
 pub mod slot_precedence;
+pub mod temporal_calendar;
+pub mod unit_dimensions;
