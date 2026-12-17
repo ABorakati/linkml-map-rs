@@ -12,14 +12,22 @@
 //! itself shares no code with the specification. Minimality, closure,
 //! acyclicity and the genuineness of a reported cycle follow as theorems.
 //!
-//! [`resolve_named_ancestors`] is the entry point production uses. It takes the
-//! class derivations as a list of interned names and builds the graph itself
-//! (first-match name lookup included); it is proved against `named_ancestors`,
-//! which transcribes `_class_derivation_ancestors` together with
-//! `_find_class_derivation_by_name` over that list, keyed by name.
+//! [`resolve_named_ancestors`] takes the class derivations as a list of
+//! interned names and builds the graph itself (first-match name lookup
+//! included); it is proved against `named_ancestors`, which transcribes
+//! `_class_derivation_ancestors` together with `_find_class_derivation_by_name`
+//! over that list, keyed by name. [`resolve_ancestors_by_name`], the entry point
+//! production uses, takes the names as strings and interns them first.
+//!
+//! The DFS keeps upstream's recursion on an explicit stack, so its use of the
+//! Rust call stack does not grow with the depth of the hierarchy.
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+use crate::interner::Interner;
+#[cfg(verus_keep_ghost)]
+use crate::interner::{distinct_names, names_with};
 
 /// A single parent edge from a class derivation.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -73,6 +81,19 @@ pub enum VisitState {
     Unvisited,
     Visiting,
     Visited,
+}
+
+/// One active call of upstream's recursion on `resolve_ancestors`'s explicit
+/// stack: the class derivation it walks and how far through its parents it is.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct Frame {
+    /// The class derivation this call walks.
+    pub node: usize,
+    /// How many of its `mixins` the call has handled.
+    pub mixins_done: usize,
+    /// Whether the call has handled `is_a` (only after every mixin).
+    pub is_a_done: bool,
 }
 
 crate::verus_only! {
@@ -170,26 +191,6 @@ crate::verus_only! {
                     ==> new_s[k] == VisitState::Visited)
     }
 
-    pub open spec fn state_visiting_preserved(
-        old_s: Seq<VisitState>,
-        new_s: Seq<VisitState>,
-    ) -> bool {
-        old_s.len() == new_s.len()
-            && (forall|k: int|
-                0 <= k < old_s.len() && old_s[k] == VisitState::Visiting
-                    ==> new_s[k] == VisitState::Visiting)
-    }
-
-    pub open spec fn no_new_visiting(
-        old_s: Seq<VisitState>,
-        new_s: Seq<VisitState>,
-    ) -> bool {
-        old_s.len() == new_s.len()
-            && (forall|k: int|
-                0 <= k < old_s.len() && old_s[k] == VisitState::Unvisited
-                    ==> new_s[k] != VisitState::Visiting)
-    }
-
     pub open spec fn contains_node(order: Seq<usize>, target: usize) -> bool {
         exists|i: int| 0 <= i < order.len() && order[i] == target
     }
@@ -220,37 +221,6 @@ crate::verus_only! {
             && state.len() == i
             && (forall|k: int| 0 <= k < i ==> state[k] == VisitState::Unvisited)
             && count_unvisited(state) == i
-    }
-
-    pub open spec fn mixins_loop_inv(
-        graph: Seq<ClassParents>,
-        root: usize,
-        node: usize,
-        mixins_len: usize,
-        i: usize,
-        state_at_entry: Seq<VisitState>,
-        state: Seq<VisitState>,
-        order: Seq<usize>,
-    ) -> bool {
-        let state_after_mark = state_at_entry.update(node as int, VisitState::Visiting);
-        i <= mixins_len
-            && mixins_len == graph[node as int].mixins@.len()
-            && graph_valid(graph)
-            && (root as int) < graph.len()
-            && (node as int) < graph.len()
-            && state.len() == graph.len()
-            && state_monotone(state_at_entry, state)
-            && state_monotone(state_after_mark, state)
-            && state_visiting_preserved(state_after_mark, state)
-            && no_new_visiting(state_after_mark, state)
-            && state[node as int] == VisitState::Visiting
-            && state[root as int] == VisitState::Visiting
-            && count_unvisited(state) <= count_unvisited(state_after_mark)
-            && count_unvisited(state) < count_unvisited(state_at_entry)
-            && order_inv(state, order, root)
-            && visited_closed(graph, state, root)
-            && order.len() + count_unvisited(state) + 1 == graph.len()
-            && (forall|j: int| 0 <= j < i ==> edge_visited(graph[node as int].mixins@[j], state, root))
     }
 
     proof fn lemma_count_unvisited_all_unvisited(state: Seq<VisitState>)
@@ -671,46 +641,11 @@ crate::verus_only! {
 
     // ---- DFS bookkeeping in upstream terms ---------------------------------
 
-    pub open spec fn entry_order(order: Seq<usize>, node: usize, include_self: bool) -> Seq<usize> {
-        if include_self {
-            order.push(node)
-        } else {
-            order
-        }
-    }
-
     /// Every finished node is one on which upstream returns.
     pub open spec fn visited_upstream_ok(graph: Seq<ClassParents>, state: Seq<VisitState>) -> bool {
         forall|v: int|
             0 <= v < state.len() && state[v] == VisitState::Visited
                 ==> #[trigger] upstream_ok(parent_graph(graph), v as usize)
-    }
-
-    /// The DFS has handled parents `0..i` of `node` exactly as upstream's loop would.
-    pub open spec fn dfs_upstream_inv(
-        graph: Seq<ClassParents>,
-        node: usize,
-        i: int,
-        entry: Seq<usize>,
-        state: Seq<VisitState>,
-        order: Seq<usize>,
-    ) -> bool {
-        visited_upstream_ok(graph, state)
-            && exists|a: Seq<usize>|
-                loop_returns(parent_graph(graph), parent_graph(graph)[node as int].take(i), a)
-                    && order == dict_update(entry, a)
-    }
-
-    pub open spec fn dfs_upstream_loop_inv(
-        graph: Seq<ClassParents>,
-        node: usize,
-        i: usize,
-        include_self: bool,
-        order_at_entry: Seq<usize>,
-        state: Seq<VisitState>,
-        order: Seq<usize>,
-    ) -> bool {
-        dfs_upstream_inv(graph, node, i as int, entry_order(order_at_entry, node, include_self), state, order)
     }
 
     pub open spec fn edges_visited(ps: Seq<ParentRef>, state: Seq<VisitState>, root: usize) -> bool {
@@ -1578,69 +1513,6 @@ crate::verus_only! {
     {
     }
 
-    /// The DFS meets a node on its stack: upstream descends from `node` into it.
-    proof fn lemma_cycle_direct(pg: Seq<Seq<ParentRef>>, node: usize, i: int, p: usize)
-        requires
-            0 <= i < pg[node as int].len(),
-            pg[node as int][i] == ParentRef::Node(p),
-            exists|a: Seq<usize>| loop_returns(pg, pg[node as int].take(i), a),
-        ensures
-            descends_to(pg, node, p),
-            p == node ==> on_descent_cycle(pg, p),
-    {
-        lemma_step_at(pg, node, i, p);
-        let path = seq![node, p];
-        assert(path[0] == node && path[1] == p);
-        assert(step_at(pg, path, 0));
-        assert(descent_path(pg, path));
-    }
-
-    /// A cycle reported from parent `p` extends to `node`; it closes if it is `node`.
-    proof fn lemma_cycle_child(pg: Seq<Seq<ParentRef>>, node: usize, i: int, p: usize, c: usize)
-        requires
-            0 <= i < pg[node as int].len(),
-            pg[node as int][i] == ParentRef::Node(p),
-            exists|a: Seq<usize>| loop_returns(pg, pg[node as int].take(i), a),
-            descends_to(pg, p, c),
-        ensures
-            descends_to(pg, node, c),
-            c == node ==> on_descent_cycle(pg, c),
-    {
-        lemma_step_at(pg, node, i, p);
-        let q = choose|q: Seq<usize>| descent_path(pg, q) && q[0] == p && q.last() == c;
-        let path = seq![node] + q;
-        assert forall|j: int| 0 <= j < path.len() - 1 implies #[trigger] step_at(pg, path, j) by {
-            if j == 0 {
-                assert(path[0] == node && path[1] == p);
-            } else {
-                assert(path[j] == q[j - 1] && path[j + 1] == q[j]);
-                assert(step_at(pg, q, j - 1));
-            }
-        };
-        assert(path.last() == c);
-        assert(descent_path(pg, path));
-    }
-
-    /// A node on the DFS stack other than `node` was already on it when `node` was entered.
-    proof fn lemma_visiting_was_on_stack(
-        entry_state: Seq<VisitState>,
-        node: usize,
-        state: Seq<VisitState>,
-        c: usize,
-    )
-        requires
-            (node as int) < entry_state.len(),
-            (c as int) < entry_state.len(),
-            c != node,
-            state_monotone(entry_state.update(node as int, VisitState::Visiting), state),
-            no_new_visiting(entry_state.update(node as int, VisitState::Visiting), state),
-            state[c as int] == VisitState::Visiting,
-        ensures
-            entry_state[c as int] == VisitState::Visiting,
-    {
-        assert(entry_state.update(node as int, VisitState::Visiting)[c as int] == entry_state[c as int]);
-    }
-
     proof fn lemma_unvisited_not_in_order(state: Seq<VisitState>, order: Seq<usize>, root: usize, p: usize)
         requires
             order_inv(state, order, root),
@@ -1685,6 +1557,727 @@ crate::verus_only! {
             assert(edges_into(pg[u as int], order));
         }
         assert(edge_in_order(pg[u as int][i], order));
+    }
+
+    // ---- The explicit stack ------------------------------------------------------
+    //
+    // `resolve_ancestors` runs upstream's recursion on an explicit stack of
+    // frames, one per active call of `_class_derivation_ancestors`, bottom
+    // (the root) first. Frame `k` walks `stack[k].node` and has handled the
+    // first `frame_done(stack[k])` of its parents; below the top, the last of
+    // those is the call in the frame above, still running. `entries[k]` is the
+    // dictionary's keys when frame `k` started: empty for the root, and for any
+    // other frame the keys just after the frame below ran
+    // `ancestors[parent] = parent_cd`.
+
+    /// How many of its parents (`mixins` first, then `is_a`) frame `f` has handled.
+    pub open spec fn frame_done(f: Frame) -> int {
+        f.mixins_done as int + if f.is_a_done { 1int } else { 0int }
+    }
+
+    /// `f`'s counters fit the parents of `cp`: `is_a` comes after every mixin.
+    pub open spec fn frame_fits(cp: ClassParents, f: Frame) -> bool {
+        f.mixins_done <= cp.mixins@.len()
+            && (f.is_a_done ==> f.mixins_done == cp.mixins@.len() && cp.is_a is Some)
+    }
+
+    pub open spec fn frame_wf(graph: Seq<ClassParents>, f: Frame) -> bool {
+        (f.node as int) < graph.len() && frame_fits(graph[f.node as int], f)
+    }
+
+    /// The parents frame `f` has still to handle.
+    pub open spec fn frame_left(graph: Seq<ClassParents>, f: Frame) -> nat {
+        let n = upstream_parents(graph[f.node as int].mixins@, graph[f.node as int].is_a).len();
+        if frame_done(f) <= n {
+            (n - frame_done(f)) as nat
+        } else {
+            0
+        }
+    }
+
+    /// The parents every frame on `stack` has still to handle.
+    pub open spec fn stack_left(graph: Seq<ClassParents>, stack: Seq<Frame>) -> nat
+        decreases stack.len(),
+    {
+        if stack.len() == 0 {
+            0
+        } else {
+            stack_left(graph, stack.drop_last()) + frame_left(graph, stack.last())
+        }
+    }
+
+    /// Every parent frame `k` has handled is finished, bar the running call above it.
+    pub open spec fn frame_handled(
+        pg: Seq<Seq<ParentRef>>,
+        stack: Seq<Frame>,
+        state: Seq<VisitState>,
+        root: usize,
+        k: int,
+    ) -> bool {
+        let upto = if k < stack.len() - 1 { frame_done(stack[k]) - 1 } else { frame_done(stack[k]) };
+        forall|j: int| 0 <= j < upto ==> edge_visited(#[trigger] pg[stack[k].node as int][j], state, root)
+    }
+
+    /// Frame `k` called frame `k + 1` for its last handled parent, after the
+    /// parents before it returned, and frame `k + 1` started from the keys the
+    /// call added that parent to.
+    pub open spec fn frame_link(
+        pg: Seq<Seq<ParentRef>>,
+        stack: Seq<Frame>,
+        entries: Seq<Seq<usize>>,
+        k: int,
+    ) -> bool {
+        let u = stack[k].node;
+        let d = frame_done(stack[k]);
+        let child = stack[k + 1].node;
+        &&& 1 <= d <= pg[u as int].len()
+        &&& pg[u as int][d - 1] == ParentRef::Node(child)
+        &&& exists|a: Seq<usize>|
+            loop_returns(pg, pg[u as int].take(d - 1), a)
+                && !dict_update(entries[k], a).contains(child)
+                && entries[k + 1] == dict_update(entries[k], a).push(child)
+    }
+
+    /// The running call has handled its first `frame_done(f)` parents as
+    /// upstream's loop would, and `order` is the dictionary so far.
+    pub open spec fn frame_top(pg: Seq<Seq<ParentRef>>, f: Frame, entry: Seq<usize>, order: Seq<usize>) -> bool {
+        exists|a: Seq<usize>| loop_returns(pg, pg[f.node as int].take(frame_done(f)), a) && order == dict_update(entry, a)
+    }
+
+    /// Loop invariant of `resolve_ancestors`.
+    pub open spec fn stack_inv(
+        graph: Seq<ClassParents>,
+        root: usize,
+        state: Seq<VisitState>,
+        order: Seq<usize>,
+        stack: Seq<Frame>,
+        entries: Seq<Seq<usize>>,
+    ) -> bool {
+        let pg = parent_graph(graph);
+        let t = stack.len() - 1;
+        &&& graph_valid(graph)
+        &&& (root as int) < graph.len()
+        &&& state.len() == graph.len()
+        &&& stack.len() >= 1
+        &&& entries.len() == stack.len()
+        &&& stack[0].node == root
+        &&& entries[0] == Seq::<usize>::empty()
+        &&& forall|k: int| 0 <= k < stack.len()
+            ==> frame_wf(graph, #[trigger] stack[k]) && state[stack[k].node as int] == VisitState::Visiting
+        &&& forall|j: int, k: int| 0 <= j < k < stack.len() ==> #[trigger] stack[j].node != #[trigger] stack[k].node
+        &&& forall|v: int| 0 <= v < state.len() && #[trigger] state[v] == VisitState::Visiting
+            ==> exists|k: int| 0 <= k < stack.len() && stack[k].node == v
+        &&& order_inv(state, order, root)
+        &&& visited_closed(graph, state, root)
+        &&& visited_upstream_ok(graph, state)
+        &&& order.len() + count_unvisited(state) + 1 == graph.len()
+        &&& forall|k: int| 0 <= k < stack.len() ==> #[trigger] frame_handled(pg, stack, state, root, k)
+        &&& forall|k: int| 0 <= k < t ==> #[trigger] frame_link(pg, stack, entries, k)
+        &&& frame_top(pg, stack[t], entries[t], order)
+    }
+
+    proof fn lemma_parent_edge_valid(graph: Seq<ClassParents>, node: usize, j: int)
+        requires
+            graph_valid(graph),
+            (node as int) < graph.len(),
+            0 <= j < parent_graph(graph)[node as int].len(),
+        ensures
+            edge_valid(parent_graph(graph)[node as int][j], graph.len()),
+    {
+        lemma_parent_graph_node(graph, node);
+        assert(class_parents_valid(graph[node as int], graph.len()));
+    }
+
+    /// A frame that has handled every parent, all finished, closes its node.
+    proof fn lemma_handled_closes(graph: Seq<ClassParents>, node: usize, state: Seq<VisitState>, root: usize)
+        requires
+            (node as int) < graph.len(),
+            forall|j: int| 0 <= j < parent_graph(graph)[node as int].len()
+                ==> edge_visited(#[trigger] parent_graph(graph)[node as int][j], state, root),
+        ensures
+            node_edges_visited(graph[node as int], state, root),
+    {
+        let pg = parent_graph(graph);
+        lemma_parent_graph_node(graph, node);
+        let cp = graph[node as int];
+        assert forall|j: int| 0 <= j < cp.mixins@.len() implies edge_visited(cp.mixins@[j], state, root) by {
+            assert(pg[node as int][j] == cp.mixins@[j]);
+        };
+        if let Some(e) = cp.is_a {
+            assert(pg[node as int][cp.mixins@.len() as int] == e);
+        }
+    }
+
+    proof fn lemma_stack_left_last(graph: Seq<ClassParents>, s: Seq<Frame>, g: Frame)
+        requires
+            s.len() >= 1,
+        ensures
+            stack_left(graph, s) == stack_left(graph, s.drop_last()) + frame_left(graph, s.last()),
+            stack_left(graph, s.update(s.len() - 1, g)) == stack_left(graph, s.drop_last()) + frame_left(graph, g),
+    {
+        let u = s.update(s.len() - 1, g);
+        assert(u.drop_last() =~= s.drop_last());
+        assert(u.last() == g);
+    }
+
+    /// The stack holds the root alone, unstarted, and every other node is unvisited.
+    proof fn lemma_stack_init(
+        graph: Seq<ClassParents>,
+        root: usize,
+        state0: Seq<VisitState>,
+        state: Seq<VisitState>,
+    )
+        requires
+            graph_valid(graph),
+            (root as int) < graph.len(),
+            state0.len() == graph.len(),
+            forall|k: int| 0 <= k < state0.len() ==> state0[k] == VisitState::Unvisited,
+            count_unvisited(state0) == graph.len(),
+            state =~= state0.update(root as int, VisitState::Visiting),
+            count_unvisited(state) + 1 == count_unvisited(state0),
+        ensures
+            stack_inv(
+                graph,
+                root,
+                state,
+                Seq::empty(),
+                seq![Frame { node: root, mixins_done: 0, is_a_done: false }],
+                seq![Seq::<usize>::empty()],
+            ),
+    {
+        let pg = parent_graph(graph);
+        let stack = seq![Frame { node: root, mixins_done: 0, is_a_done: false }];
+        let entries = seq![Seq::<usize>::empty()];
+        let order = Seq::<usize>::empty();
+        assert forall|v: int| 0 <= v < state.len() && #[trigger] state[v] == VisitState::Visiting
+            implies exists|k: int| 0 <= k < stack.len() && stack[k].node == v
+        by {
+            assert(v == root as int);
+            assert(stack[0].node == v);
+        };
+        assert(frame_handled(pg, stack, state, root, 0));
+        lemma_loop_start(pg, root);
+        assert(order == dict_update(entries[0], Seq::empty()));
+        assert(frame_top(pg, stack[0], entries[0], order));
+    }
+
+    /// The top frame skips a finished parent.
+    proof fn lemma_stack_skip(
+        graph: Seq<ClassParents>,
+        root: usize,
+        state: Seq<VisitState>,
+        order: Seq<usize>,
+        s0: Seq<Frame>,
+        entries: Seq<Seq<usize>>,
+        g: Frame,
+        p: usize,
+    )
+        requires
+            stack_inv(graph, root, state, order, s0, entries),
+            g.node == s0.last().node,
+            frame_wf(graph, g),
+            frame_done(g) == frame_done(s0.last()) + 1,
+            frame_done(s0.last()) < parent_graph(graph)[g.node as int].len(),
+            parent_graph(graph)[g.node as int][frame_done(s0.last())] == ParentRef::Node(p),
+            (p as int) < graph.len(),
+            state[p as int] == VisitState::Visited,
+        ensures
+            stack_inv(graph, root, state, order, s0.update(s0.len() - 1, g), entries),
+            stack_left(graph, s0.update(s0.len() - 1, g)) < stack_left(graph, s0),
+    {
+        let pg = parent_graph(graph);
+        let t = s0.len() - 1;
+        let f = s0[t];
+        let s1 = s0.update(t, g);
+        assert(state[root as int] == VisitState::Visiting) by {
+            assert(state[s0[0].node as int] == VisitState::Visiting);
+        };
+        assert forall|k: int| 0 <= k < s1.len()
+            implies frame_wf(graph, #[trigger] s1[k]) && state[s1[k].node as int] == VisitState::Visiting
+        by {
+            assert(state[s0[k].node as int] == VisitState::Visiting);
+        };
+        assert forall|j: int, k: int| 0 <= j < k < s1.len() implies #[trigger] s1[j].node != #[trigger] s1[k].node by {
+            assert(s0[j].node != s0[k].node);
+        };
+        assert forall|v: int| 0 <= v < state.len() && #[trigger] state[v] == VisitState::Visiting
+            implies exists|k: int| 0 <= k < s1.len() && s1[k].node == v
+        by {
+            let k = choose|k: int| 0 <= k < s0.len() && s0[k].node == v;
+            assert(s1[k].node == v);
+        };
+        assert forall|k: int| 0 <= k < s1.len() implies #[trigger] frame_handled(pg, s1, state, root, k) by {
+            assert(frame_handled(pg, s0, state, root, k));
+            if k == t {
+                assert forall|j: int| 0 <= j < frame_done(g)
+                    implies edge_visited(#[trigger] pg[s1[k].node as int][j], state, root)
+                by {
+                    if j < frame_done(f) {
+                        assert(edge_visited(pg[s0[k].node as int][j], state, root));
+                    }
+                };
+            }
+        };
+        assert forall|k: int| 0 <= k < t implies #[trigger] frame_link(pg, s1, entries, k) by {
+            assert(frame_link(pg, s0, entries, k));
+            assert(s1[k] == s0[k]);
+            assert(s1[k + 1].node == s0[k + 1].node);
+        };
+        lemma_advance_visited(graph, state, order, root, f.node, frame_done(f), entries[t], p);
+        assert(frame_top(pg, s1[t], entries[t], order));
+        lemma_stack_left_last(graph, s0, g);
+    }
+
+    /// The top frame calls itself on an unvisited parent `p`.
+    proof fn lemma_stack_descend(
+        graph: Seq<ClassParents>,
+        root: usize,
+        state0: Seq<VisitState>,
+        state: Seq<VisitState>,
+        order0: Seq<usize>,
+        s0: Seq<Frame>,
+        entries: Seq<Seq<usize>>,
+        g: Frame,
+        p: usize,
+    )
+        requires
+            stack_inv(graph, root, state0, order0, s0, entries),
+            g.node == s0.last().node,
+            frame_wf(graph, g),
+            frame_done(g) == frame_done(s0.last()) + 1,
+            frame_done(s0.last()) < parent_graph(graph)[g.node as int].len(),
+            parent_graph(graph)[g.node as int][frame_done(s0.last())] == ParentRef::Node(p),
+            (p as int) < graph.len(),
+            state0[p as int] == VisitState::Unvisited,
+            state =~= state0.update(p as int, VisitState::Visiting),
+            count_unvisited(state) + 1 == count_unvisited(state0),
+        ensures
+            stack_inv(
+                graph,
+                root,
+                state,
+                order0.push(p),
+                s0.update(s0.len() - 1, g).push(Frame { node: p, mixins_done: 0, is_a_done: false }),
+                entries.push(order0.push(p)),
+            ),
+    {
+        let pg = parent_graph(graph);
+        let t = s0.len() - 1;
+        let f = s0[t];
+        let h = Frame { node: p, mixins_done: 0, is_a_done: false };
+        let s1 = s0.update(t, g).push(h);
+        let order = order0.push(p);
+        let e1 = entries.push(order);
+        assert(state0[root as int] == VisitState::Visiting) by {
+            assert(state0[s0[0].node as int] == VisitState::Visiting);
+        };
+        assert(s1[0].node == root);
+        assert(e1[0] == entries[0]);
+        assert forall|k: int| 0 <= k < s1.len()
+            implies frame_wf(graph, #[trigger] s1[k]) && state[s1[k].node as int] == VisitState::Visiting
+        by {
+            if k < s0.len() {
+                assert(state0[s0[k].node as int] == VisitState::Visiting);
+            }
+        };
+        assert forall|j: int, k: int| 0 <= j < k < s1.len() implies #[trigger] s1[j].node != #[trigger] s1[k].node by {
+            assert(state0[s0[j].node as int] == VisitState::Visiting);
+            if k < s0.len() {
+                assert(s0[j].node != s0[k].node);
+            }
+        };
+        assert forall|v: int| 0 <= v < state.len() && #[trigger] state[v] == VisitState::Visiting
+            implies exists|k: int| 0 <= k < s1.len() && s1[k].node == v
+        by {
+            if v == p as int {
+                assert(s1[t + 1].node == v);
+            } else {
+                assert(state0[v] == VisitState::Visiting);
+                let k = choose|k: int| 0 <= k < s0.len() && s0[k].node == v;
+                assert(s1[k].node == v);
+            }
+        };
+        lemma_order_inv_push(state0, state, order0, order, root, p);
+        lemma_visited_closed_monotone(graph, state0, state, root);
+        assert forall|v: int| 0 <= v < state.len() && state[v] == VisitState::Visited
+            implies #[trigger] upstream_ok(pg, v as usize)
+        by {
+            assert(state0[v] == VisitState::Visited);
+        };
+        assert forall|k: int| 0 <= k < s1.len() implies #[trigger] frame_handled(pg, s1, state, root, k) by {
+            if k <= t {
+                assert(frame_handled(pg, s0, state0, root, k));
+                assert(s1[k].node == s0[k].node);
+                assert forall|j: int| 0 <= j < frame_done(s1[k]) - 1
+                    implies edge_visited(#[trigger] pg[s1[k].node as int][j], state, root)
+                by {
+                    assert(edge_visited(pg[s0[k].node as int][j], state0, root));
+                };
+            }
+        };
+        lemma_unvisited_not_in_order(state0, order0, root, p);
+        assert forall|k: int| 0 <= k < t + 1 implies #[trigger] frame_link(pg, s1, e1, k) by {
+            if k < t {
+                assert(frame_link(pg, s0, entries, k));
+                assert(s1[k] == s0[k]);
+                assert(s1[k + 1].node == s0[k + 1].node);
+                assert(e1[k] == entries[k] && e1[k + 1] == entries[k + 1]);
+            } else {
+                let a = choose|a: Seq<usize>|
+                    loop_returns(pg, pg[f.node as int].take(frame_done(f)), a) && order0 == dict_update(entries[t], a);
+                assert(s1[k] == g && s1[k + 1] == h);
+                assert(e1[k] == entries[t] && e1[k + 1] == order);
+                lemma_parent_graph_node(graph, g.node);
+            }
+        };
+        lemma_loop_start(pg, p);
+        assert(order == dict_update(e1[t + 1], Seq::empty()));
+        assert(frame_top(pg, s1[t + 1], e1[t + 1], order));
+    }
+
+    /// Returning keeps every frame's handled parents finished, and the frame
+    /// below has now handled its call too.
+    proof fn lemma_return_handled(
+        graph: Seq<ClassParents>,
+        root: usize,
+        state0: Seq<VisitState>,
+        state: Seq<VisitState>,
+        s0: Seq<Frame>,
+        entries: Seq<Seq<usize>>,
+    )
+        requires
+            s0.len() >= 2,
+            state0.len() == graph.len(),
+            (s0.last().node as int) < graph.len(),
+            s0[0].node == root,
+            s0[0].node != s0.last().node,
+            state =~= state0.update(s0.last().node as int, VisitState::Visited),
+            forall|k: int| 0 <= k < s0.len() ==> #[trigger] frame_handled(parent_graph(graph), s0, state0, root, k),
+            frame_link(parent_graph(graph), s0, entries, s0.len() - 2),
+        ensures
+            forall|k: int| 0 <= k < s0.len() - 1
+                ==> #[trigger] frame_handled(parent_graph(graph), s0.drop_last(), state, root, k),
+    {
+        let pg = parent_graph(graph);
+        let t = s0.len() - 1;
+        let u = s0[t].node;
+        let s1 = s0.drop_last();
+        assert forall|k: int| 0 <= k < s1.len() implies #[trigger] frame_handled(pg, s1, state, root, k) by {
+            assert(frame_handled(pg, s0, state0, root, k));
+            assert(s1[k] == s0[k]);
+            assert forall|j: int| 0 <= j < frame_done(s0[k]) - 1
+                implies edge_visited(#[trigger] pg[s1[k].node as int][j], state, root)
+            by {
+                assert(edge_visited(pg[s0[k].node as int][j], state0, root));
+            };
+            if k == t - 1 {
+                assert forall|j: int| 0 <= j < frame_done(s0[k])
+                    implies edge_visited(#[trigger] pg[s1[k].node as int][j], state, root)
+                by {
+                    if j < frame_done(s0[k]) - 1 {
+                        assert(edge_visited(pg[s0[k].node as int][j], state0, root));
+                    } else {
+                        assert(pg[s0[k].node as int][j] == ParentRef::Node(u));
+                    }
+                };
+            }
+        };
+    }
+
+    /// The top frame has handled every parent: it returns to the frame below.
+    proof fn lemma_stack_return(
+        graph: Seq<ClassParents>,
+        root: usize,
+        state0: Seq<VisitState>,
+        state: Seq<VisitState>,
+        order: Seq<usize>,
+        s0: Seq<Frame>,
+        entries: Seq<Seq<usize>>,
+    )
+        requires
+            stack_inv(graph, root, state0, order, s0, entries),
+            s0.len() >= 2,
+            frame_done(s0.last()) == parent_graph(graph)[s0.last().node as int].len(),
+            state =~= state0.update(s0.last().node as int, VisitState::Visited),
+            count_unvisited(state) == count_unvisited(state0),
+        ensures
+            stack_inv(graph, root, state, order, s0.drop_last(), entries.drop_last()),
+            stack_left(graph, s0.drop_last()) == stack_left(graph, s0),
+    {
+        let pg = parent_graph(graph);
+        let t = s0.len() - 1;
+        let f = s0[t];
+        let u = f.node;
+        let s1 = s0.drop_last();
+        let e1 = entries.drop_last();
+        assert(frame_wf(graph, s0[t]));
+        assert(state0[u as int] == VisitState::Visiting);
+        // The finished call returns its dictionary.
+        let a = choose|a: Seq<usize>| loop_returns(pg, pg[u as int].take(frame_done(f)), a) && order == dict_update(entries[t], a);
+        lemma_loop_finish(pg, u, a);
+        assert(s0[0].node != u) by {
+            assert(s0[0].node != s0[t].node);
+        };
+        assert forall|k: int| 0 <= k < s1.len()
+            implies frame_wf(graph, #[trigger] s1[k]) && state[s1[k].node as int] == VisitState::Visiting
+        by {
+            assert(s0[k].node != s0[t].node);
+            assert(state0[s0[k].node as int] == VisitState::Visiting);
+        };
+        assert forall|j: int, k: int| 0 <= j < k < s1.len() implies #[trigger] s1[j].node != #[trigger] s1[k].node by {
+            assert(s0[j].node != s0[k].node);
+        };
+        assert forall|v: int| 0 <= v < state.len() && #[trigger] state[v] == VisitState::Visiting
+            implies exists|k: int| 0 <= k < s1.len() && s1[k].node == v
+        by {
+            assert(state0[v] == VisitState::Visiting);
+            let k = choose|k: int| 0 <= k < s0.len() && s0[k].node == v;
+            assert(k != t);
+            assert(s1[k].node == v);
+        };
+        lemma_order_inv_same_support(state0, state, order, root);
+        assert(frame_handled(pg, s0, state0, root, t));
+        lemma_handled_closes(graph, u, state0, root);
+        lemma_mark_visited_closes_node(graph, state0, state, u, root);
+        assert forall|v: int| 0 <= v < state.len() && state[v] == VisitState::Visited
+            implies #[trigger] upstream_ok(pg, v as usize)
+        by {
+            if v != u as int {
+                assert(state0[v] == VisitState::Visited);
+            }
+        };
+        let fl = frame_link(pg, s0, entries, t - 1);
+        assert(fl);
+        lemma_return_handled(graph, root, state0, state, s0, entries);
+        assert forall|k: int| 0 <= k < t - 1 implies #[trigger] frame_link(pg, s1, e1, k) by {
+            assert(frame_link(pg, s0, entries, k));
+            assert(s1[k] == s0[k] && s1[k + 1] == s0[k + 1]);
+            assert(e1[k] == entries[k] && e1[k + 1] == entries[k + 1]);
+        };
+        // The frame below adds the finished call's keys to its own.
+        let w = s0[t - 1];
+        let d = frame_done(w);
+        let pre = pg[w.node as int].take(d - 1);
+        let e0 = entries[t - 1];
+        let e1t = entries[t];
+        let a0 = choose|a0: Seq<usize>|
+            #[trigger] loop_returns(pg, pre, a0) && !dict_update(e0, a0).contains(u) && e1t == dict_update(e0, a0).push(u);
+        let before = dict_update(entries[t - 1], a0);
+        lemma_advance_unvisited(pg, w.node, d - 1, entries[t - 1], before, u, order);
+        assert(s1[t - 1] == w && e1[t - 1] == entries[t - 1]);
+        assert(frame_top(pg, s1[t - 1], e1[t - 1], order));
+        lemma_stack_left_last(graph, s0, f);
+    }
+
+    /// The root's frame has handled every parent: upstream returns `order`.
+    proof fn lemma_stack_done(
+        graph: Seq<ClassParents>,
+        root: usize,
+        state0: Seq<VisitState>,
+        state: Seq<VisitState>,
+        order: Seq<usize>,
+        s0: Seq<Frame>,
+        entries: Seq<Seq<usize>>,
+    )
+        requires
+            stack_inv(graph, root, state0, order, s0, entries),
+            s0.len() == 1,
+            frame_done(s0[0]) == parent_graph(graph)[root as int].len(),
+            state =~= state0.update(root as int, VisitState::Visited),
+        ensures
+            upstream_returns(parent_graph(graph), root, order)
+            && no_duplicates(order)
+            && order.len() < graph.len()
+            && (forall|i: int| 0 <= i < order.len() ==> (order[i] as int) < graph.len() && order[i] != root)
+            && (forall|x: usize| order.contains(x) <==> reaches(parent_graph(graph), root, x))
+            && acyclic_from(parent_graph(graph), root)
+            && node_edges_in_order(graph[root as int], order)
+            && (forall|i: int| 0 <= i < order.len() ==> node_edges_in_order(graph[order[i] as int], order)),
+    {
+        let pg = parent_graph(graph);
+        let f = s0[0];
+        assert(frame_wf(graph, s0[0]));
+        assert(state0[root as int] == VisitState::Visiting);
+        let a = choose|a: Seq<usize>|
+            loop_returns(pg, pg[root as int].take(frame_done(f)), a) && order == dict_update(entries[0], a);
+        lemma_loop_finish(pg, root, a);
+        lemma_order_inv_same_support(state0, state, order, root);
+        assert(frame_handled(pg, s0, state0, root, 0));
+        lemma_handled_closes(graph, root, state0, root);
+        lemma_mark_visited_closes_node(graph, state0, state, root, root);
+        // Only the root was on the stack, so nothing is left running.
+        assert forall|v: int| 0 <= v < state.len() implies state[v] != VisitState::Visiting by {
+            if v != root as int && state0[v] == VisitState::Visiting {
+                let k = choose|k: int| 0 <= k < s0.len() && s0[k].node == v;
+            }
+        };
+
+        lemma_visited_edges_in_order(graph[root as int], state, order, root);
+        assert forall|k: int| 0 <= k < order.len()
+            implies node_edges_in_order(graph[order[k] as int], order)
+        by {
+            let u = order[k];
+            assert(state[u as int] != VisitState::Unvisited);
+            assert(state[u as int] != VisitState::Visiting);
+            assert(state[u as int] == VisitState::Visited);
+            lemma_visited_edges_in_order(graph[u as int], state, order, root);
+        };
+
+        // `order` is upstream's dictionary: `{}.update(result) == result`.
+        let d = choose|d: nat| upstream_ancestors(pg, root, d) == UpstreamResult::Returns(a);
+        lemma_upstream_nodup(pg, root, d);
+        lemma_update_empty(a);
+        assert(upstream_returns(pg, root, order));
+
+        // Minimality: every key upstream returns is a proper ancestor.
+        lemma_upstream_reaches(pg, root, d);
+        // Closure: every proper ancestor is in `order`.
+        lemma_parent_graph_node(graph, root);
+        lemma_parents_in_order(graph[root as int], order);
+        assert forall|x: usize| order.contains(x) implies edges_into(#[trigger] pg[x as int], order) by {
+            let k = choose|k: int| 0 <= k < order.len() && order[k] == x;
+            lemma_parent_graph_node(graph, x);
+            lemma_parents_in_order(graph[x as int], order);
+        };
+        assert forall|x: usize| order.contains(x) <==> reaches(pg, root, x) by {
+            lemma_dict_has_contains(order, x);
+            if reaches(pg, root, x) {
+                let path = choose|path: Seq<usize>|
+                    path.len() >= 2 && path[0] == root && path.last() == x && edge_path(pg, path);
+                lemma_closed_contains_reachable(pg, root, order, path);
+            }
+        };
+        lemma_returns_acyclic(pg, root, order);
+    }
+
+    /// A `KeyError` raised in frame `k` propagates through every call below it.
+    proof fn lemma_unwind_key_error(
+        pg: Seq<Seq<ParentRef>>,
+        stack: Seq<Frame>,
+        entries: Seq<Seq<usize>>,
+        k: int,
+        id: usize,
+    )
+        requires
+            0 <= k < stack.len(),
+            forall|j: int| 0 <= j < stack.len() - 1 ==> #[trigger] frame_link(pg, stack, entries, j),
+            upstream_key_error(pg, stack[k].node, id),
+        ensures
+            upstream_key_error(pg, stack[0].node, id),
+        decreases k,
+    {
+        if k > 0 {
+            let w = stack[k - 1];
+            assert(frame_link(pg, stack, entries, k - 1));
+            lemma_key_error_child(pg, w.node, frame_done(w) - 1, stack[k].node, id);
+            lemma_unwind_key_error(pg, stack, entries, k - 1, id);
+        }
+    }
+
+    /// The top frame meets a missing parent: upstream raises `KeyError` for it.
+    proof fn lemma_stack_key_error(
+        graph: Seq<ClassParents>,
+        root: usize,
+        state: Seq<VisitState>,
+        order: Seq<usize>,
+        s0: Seq<Frame>,
+        entries: Seq<Seq<usize>>,
+        id: usize,
+    )
+        requires
+            stack_inv(graph, root, state, order, s0, entries),
+            frame_done(s0.last()) < parent_graph(graph)[s0.last().node as int].len(),
+            parent_graph(graph)[s0.last().node as int][frame_done(s0.last())] == ParentRef::Missing(id),
+        ensures
+            upstream_key_error(parent_graph(graph), root, id),
+    {
+        let pg = parent_graph(graph);
+        let t = s0.len() - 1;
+        lemma_key_error_direct(pg, s0[t].node, frame_done(s0[t]), id);
+        lemma_unwind_key_error(pg, s0, entries, t, id);
+    }
+
+    /// The nodes of the frames on `stack`, bottom first.
+    pub open spec fn stack_nodes(stack: Seq<Frame>) -> Seq<usize> {
+        Seq::new(stack.len(), |k: int| stack[k].node)
+    }
+
+    /// Each frame descended into the one above it, so frames `i..=j` are a descent path.
+    proof fn lemma_frames_descend(pg: Seq<Seq<ParentRef>>, stack: Seq<Frame>, entries: Seq<Seq<usize>>, i: int, j: int)
+        requires
+            0 <= i <= j < stack.len(),
+            forall|k: int| 0 <= k < stack.len() - 1 ==> #[trigger] frame_link(pg, stack, entries, k),
+        ensures
+            descent_path(pg, stack_nodes(stack).subrange(i, j + 1)),
+    {
+        let path = stack_nodes(stack).subrange(i, j + 1);
+        assert forall|m: int| 0 <= m < path.len() - 1 implies #[trigger] step_at(pg, path, m) by {
+            let k = i + m;
+            assert(frame_link(pg, stack, entries, k));
+            assert(path[m] == stack[k].node && path[m + 1] == stack[k + 1].node);
+            lemma_step_at(pg, stack[k].node, frame_done(stack[k]) - 1, stack[k + 1].node);
+        };
+    }
+
+    proof fn lemma_descent_push(pg: Seq<Seq<ParentRef>>, path: Seq<usize>, v: usize)
+        requires
+            descent_path(pg, path),
+            descent_step(pg, path.last(), v),
+        ensures
+            descent_path(pg, path.push(v)),
+    {
+        let q = path.push(v);
+        assert forall|m: int| 0 <= m < q.len() - 1 implies #[trigger] step_at(pg, q, m) by {
+            if m < path.len() - 1 {
+                assert(step_at(pg, path, m));
+                assert(q[m] == path[m] && q[m + 1] == path[m + 1]);
+            } else {
+                assert(q[m] == path.last() && q[m + 1] == v);
+            }
+        };
+    }
+
+    /// The top frame meets a parent `p` that is still running: the frames from
+    /// `p`'s up to the top, and back to `p`, are a cycle upstream recurses into.
+    proof fn lemma_stack_cycle(
+        graph: Seq<ClassParents>,
+        root: usize,
+        state: Seq<VisitState>,
+        order: Seq<usize>,
+        s0: Seq<Frame>,
+        entries: Seq<Seq<usize>>,
+        p: usize,
+    )
+        requires
+            stack_inv(graph, root, state, order, s0, entries),
+            frame_done(s0.last()) < parent_graph(graph)[s0.last().node as int].len(),
+            parent_graph(graph)[s0.last().node as int][frame_done(s0.last())] == ParentRef::Node(p),
+            (p as int) < graph.len(),
+            state[p as int] == VisitState::Visiting,
+        ensures
+            reaches(parent_graph(graph), root, p),
+            reaches(parent_graph(graph), p, p),
+            upstream_diverges(parent_graph(graph), root),
+    {
+        let pg = parent_graph(graph);
+        let t = s0.len() - 1;
+        let nodes = stack_nodes(s0);
+        let j = choose|j: int| 0 <= j < s0.len() && s0[j].node == p as int;
+        // `p`'s frame up to the top, then back to `p`.
+        lemma_frames_descend(pg, s0, entries, j, t);
+        let up = nodes.subrange(j, t + 1);
+        assert(up.last() == s0[t].node);
+        lemma_step_at(pg, s0[t].node, frame_done(s0[t]), p);
+        lemma_descent_push(pg, up, p);
+        let cyc = up.push(p);
+        assert(cyc[0] == p && cyc.last() == p && cyc.len() >= 2);
+        assert(on_descent_cycle(pg, p));
+        // The root's frame up to `p`'s.
+        lemma_frames_descend(pg, s0, entries, 0, j);
+        let to = nodes.subrange(0, j + 1);
+        assert(to[0] == root && to.last() == p);
+        assert(descends_to(pg, root, p));
+        lemma_reported_cycle(pg, root, p);
     }
 
     // ---- Examples, proved by evaluating the upstream model ---------------------
@@ -2303,289 +2896,45 @@ fn set_visit_state(state: &mut Vec<VisitState>, idx: usize, val: VisitState) {
     }
 }
 
-/// Recursive three-color DFS helper for [`resolve_ancestors`].
-///
-/// On `Ok`, `order` has grown exactly as upstream's dictionary grows when
-/// `_class_derivation_ancestors` adds `node` (if `include_self`) and then its
-/// result for `node`. On `Err`, the error is the one upstream raises for `node`.
-#[allow(clippy::only_used_in_recursion)]
-#[cfg_attr(verus_keep_ghost, verus_spec(res =>
+/// The next parent frame `f` has to handle, and the frame once it has: a
+/// mixin while any is left, then `is_a`; `None` once every parent is handled.
+#[cfg_attr(verus_keep_ghost, verus_spec(r =>
     requires
-        graph_valid(graph@),
-        (root as int) < graph@.len(),
-        (node as int) < graph@.len(),
-        old(state)@.len() == graph@.len(),
-        old(state)@[node as int] == VisitState::Unvisited,
-        include_self ==> (node != root && old(state)@[root as int] == VisitState::Visiting),
-        !include_self ==> (node == root && old(order)@.len() == 0 && count_unvisited(old(state)@) == graph@.len()),
-        order_inv(old(state)@, old(order)@, root),
-        visited_closed(graph@, old(state)@, root),
-        visited_upstream_ok(graph@, old(state)@),
-        include_self ==> (old(order)@.len() + count_unvisited(old(state)@) + 1 == graph@.len()),
+        frame_fits(*cp, f),
     ensures
-        final(state)@.len() == graph@.len(),
-        state_monotone(old(state)@, final(state)@),
-        count_unvisited(final(state)@) < count_unvisited(old(state)@),
-        order_inv(final(state)@, final(order)@, root),
-        final(order)@.len() + count_unvisited(final(state)@) + 1 == graph@.len(),
-        match res {
-            Ok(()) =>
-                state_visiting_preserved(old(state)@, final(state)@)
-                && no_new_visiting(old(state)@, final(state)@)
-                && final(state)@[node as int] == VisitState::Visited
-                && visited_closed(graph@, final(state)@, root)
-                && visited_upstream_ok(graph@, final(state)@)
-                && exists|a: Seq<usize>|
-                    upstream_returns(parent_graph(graph@), node, a)
-                    && final(order)@ == dict_update(entry_order(old(order)@, node, include_self), a),
-            Err(InheritanceError::Cycle(c)) =>
-                (c as int) < graph@.len()
-                && descends_to(parent_graph(graph@), node, c)
-                && (on_descent_cycle(parent_graph(graph@), c) || old(state)@[c as int] == VisitState::Visiting),
-            Err(InheritanceError::MissingParent(id)) => upstream_key_error(parent_graph(graph@), node, id),
+        match r {
+            None => frame_done(f) == upstream_parents(cp.mixins@, cp.is_a).len(),
+            Some((e, g)) =>
+                frame_done(f) < upstream_parents(cp.mixins@, cp.is_a).len()
+                && upstream_parents(cp.mixins@, cp.is_a)[frame_done(f)] == e
+                && g.node == f.node
+                && frame_done(g) == frame_done(f) + 1
+                && frame_fits(*cp, g),
         },
-    decreases count_unvisited(old(state)@),
 ))]
-#[cfg_attr(verus_keep_ghost, verifier::rlimit(100))]
-fn dfs_node(
-    graph: &[ClassParents],
-    root: usize,
-    node: usize,
-    include_self: bool,
-    state: &mut Vec<VisitState>,
-    order: &mut Vec<usize>,
-) -> Result<(), InheritanceError> {
-    #[cfg(verus_keep_ghost)]
-    proof_decl! {
-        let ghost pg = parent_graph(graph@);
-        let ghost entry = entry_order(old(order)@, node, include_self);
-    }
-    #[cfg(verus_keep_ghost)]
-    proof! {
-        lemma_parent_graph_node(graph@, node);
-    }
-
-    set_visit_state(state, node, VisitState::Visiting);
-
-    #[cfg(verus_keep_ghost)]
-    proof! {
-        lemma_visited_closed_monotone(graph@, old(state)@, state@, root);
-    }
-
-    if include_self {
-        order.push(node);
-        #[cfg(verus_keep_ghost)]
-        proof! {
-            lemma_order_inv_push(old(state)@, state@, old(order)@, order@, root, node);
-        }
+fn next_parent(cp: &ClassParents, f: Frame) -> Option<(ParentRef, Frame)> {
+    if f.mixins_done < cp.mixins.len() {
+        let g = Frame {
+            node: f.node,
+            mixins_done: f.mixins_done + 1,
+            is_a_done: false,
+        };
+        Some((cp.mixins[f.mixins_done], g))
+    } else if f.is_a_done {
+        None
     } else {
-        #[cfg(verus_keep_ghost)]
-        proof! {
-            lemma_order_inv_same_support(old(state)@, state@, order@, root);
-        }
-    }
-
-    #[cfg(verus_keep_ghost)]
-    proof! {
-        lemma_loop_start(pg, node);
-        assert(order@ == dict_update(entry, Seq::empty()));
-        assert forall|v: int| 0 <= v < state@.len() && state@[v] == VisitState::Visited
-            implies #[trigger] upstream_ok(pg, v as usize)
-        by {
-            assert(old(state)@[v] == VisitState::Visited);
-        };
-    }
-
-    // 1. Traverse `mixins` in order before `is_a`.
-    let mixins_len = graph[node].mixins.len();
-    let mut i: usize = 0;
-    while i < mixins_len {
-        #[cfg(verus_keep_ghost)]
-        invariant([
-            mixins_loop_inv(
-                graph.view(),
-                root,
-                node,
-                mixins_len,
-                i,
-                old(state).view(),
-                state.view(),
-                order.view(),
-            ),
-            dfs_upstream_loop_inv(
-                graph.view(),
-                node,
-                i,
-                include_self,
-                old(order).view(),
-                state.view(),
-                order.view(),
-            ),
-        ]);
-        #[cfg(verus_keep_ghost)]
-        decreases(mixins_len - i);
-
-        // The loop does not see ghost bindings made before it; restate them.
-        #[cfg(verus_keep_ghost)]
-        proof_decl! {
-            let ghost pg = parent_graph(graph@);
-            let ghost entry = entry_order(old(order)@, node, include_self);
-        }
-        #[cfg(verus_keep_ghost)]
-        proof! {
-            lemma_parent_graph_node(graph@, node);
-        }
-
-        let edge = graph[node].mixins[i];
-        match edge {
-            ParentRef::Missing(id) => {
-                #[cfg(verus_keep_ghost)]
-                proof! {
-                    lemma_key_error_direct(pg, node, i as int, id);
-                }
-                return Err(InheritanceError::MissingParent(id));
+        match cp.is_a {
+            Some(e) => {
+                let g = Frame {
+                    node: f.node,
+                    mixins_done: f.mixins_done,
+                    is_a_done: true,
+                };
+                Some((e, g))
             }
-            ParentRef::Node(p) => match state[p] {
-                VisitState::Visiting => {
-                    #[cfg(verus_keep_ghost)]
-                    proof! {
-                        lemma_cycle_direct(pg, node, i as int, p);
-                        if p != node {
-                            lemma_visiting_was_on_stack(old(state)@, node, state@, p);
-                        }
-                    }
-                    return Err(InheritanceError::Cycle(p));
-                }
-                VisitState::Visited => {
-                    #[cfg(verus_keep_ghost)]
-                    proof! {
-                        lemma_advance_visited(graph@, state@, order@, root, node, i as int, entry, p);
-                    }
-                }
-                VisitState::Unvisited => {
-                    #[cfg(verus_keep_ghost)]
-                    proof_decl! {
-                        let ghost order_before = order@;
-                        let ghost state_before = state@;
-                    }
-                    #[cfg(verus_keep_ghost)]
-                    proof! {
-                        lemma_unvisited_not_in_order(state@, order@, root, p);
-                        assert(exists|a: Seq<usize>| loop_returns(pg, pg[node as int].take(i as int), a));
-                    }
-                    let res = dfs_node(graph, root, p, true, state, order);
-                    #[cfg(verus_keep_ghost)]
-                    proof! {
-                        match res {
-                            Ok(()) => {
-                                lemma_advance_unvisited(pg, node, i as int, entry, order_before, p, order@);
-                            }
-                            Err(InheritanceError::Cycle(c)) => {
-                                lemma_cycle_child(pg, node, i as int, p, c);
-                                if !on_descent_cycle(pg, c) && c != node {
-                                    lemma_visiting_was_on_stack(old(state)@, node, state_before, c);
-                                }
-                            }
-                            Err(InheritanceError::MissingParent(id)) => {
-                                lemma_key_error_child(pg, node, i as int, p, id);
-                            }
-                        }
-                    }
-                    res?;
-                }
-            },
-        }
-        i += 1;
-    }
-
-    // 2. Traverse `is_a` after `mixins`.
-    if let Some(edge) = graph[node].is_a {
-        match edge {
-            ParentRef::Missing(id) => {
-                #[cfg(verus_keep_ghost)]
-                proof! {
-                    lemma_key_error_direct(pg, node, mixins_len as int, id);
-                }
-                return Err(InheritanceError::MissingParent(id));
-            }
-            ParentRef::Node(p) => match state[p] {
-                VisitState::Visiting => {
-                    #[cfg(verus_keep_ghost)]
-                    proof! {
-                        lemma_cycle_direct(pg, node, mixins_len as int, p);
-                        if p != node {
-                            lemma_visiting_was_on_stack(old(state)@, node, state@, p);
-                        }
-                    }
-                    return Err(InheritanceError::Cycle(p));
-                }
-                VisitState::Visited => {
-                    #[cfg(verus_keep_ghost)]
-                    proof! {
-                        lemma_advance_visited(graph@, state@, order@, root, node, mixins_len as int, entry, p);
-                    }
-                }
-                VisitState::Unvisited => {
-                    #[cfg(verus_keep_ghost)]
-                    proof_decl! {
-                        let ghost order_before = order@;
-                        let ghost state_before = state@;
-                    }
-                    #[cfg(verus_keep_ghost)]
-                    proof! {
-                        lemma_unvisited_not_in_order(state@, order@, root, p);
-                        assert(exists|a: Seq<usize>| loop_returns(pg, pg[node as int].take(mixins_len as int), a));
-                    }
-                    let res = dfs_node(graph, root, p, true, state, order);
-                    #[cfg(verus_keep_ghost)]
-                    proof! {
-                        match res {
-                            Ok(()) => {
-                                lemma_advance_unvisited(pg, node, mixins_len as int, entry, order_before, p, order@);
-                            }
-                            Err(InheritanceError::Cycle(c)) => {
-                                lemma_cycle_child(pg, node, mixins_len as int, p, c);
-                                if !on_descent_cycle(pg, c) && c != node {
-                                    lemma_visiting_was_on_stack(old(state)@, node, state_before, c);
-                                }
-                            }
-                            Err(InheritanceError::MissingParent(id)) => {
-                                lemma_key_error_child(pg, node, mixins_len as int, p, id);
-                            }
-                        }
-                    }
-                    res?;
-                }
-            },
+            None => None,
         }
     }
-
-    #[cfg(verus_keep_ghost)]
-    proof_decl! {
-        let ghost state_before_done = state@;
-    }
-
-    set_visit_state(state, node, VisitState::Visited);
-
-    #[cfg(verus_keep_ghost)]
-    proof! {
-        assert(state_before_done =~= state@.update(node as int, VisitState::Visiting));
-        lemma_order_inv_same_support(state_before_done, state@, order@, root);
-        lemma_mark_visited_closes_node(graph@, state_before_done, state@, node, root);
-        let a = choose|a: Seq<usize>|
-            loop_returns(pg, pg[node as int].take(pg[node as int].len() as int), a)
-                && order@ == dict_update(entry, a);
-        lemma_loop_finish(pg, node, a);
-        assert forall|v: int| 0 <= v < state@.len() && state@[v] == VisitState::Visited
-            implies #[trigger] upstream_ok(pg, v as usize)
-        by {
-            if v != node as int {
-                assert(state_before_done[v] == VisitState::Visited);
-            }
-        };
-    }
-
-    Ok(())
 }
 
 /// Resolve all `is_a` / `mixins` ancestors of `root` in upstream insertion order:
@@ -2609,8 +2958,10 @@ fn dfs_node(
 ///
 /// Also: terminates in O(V + E) time (each node is entered once, even on
 /// diamonds), and never panics or indexes out of bounds when
-/// `graph_valid(graph@)` and `root < graph.len()`. Recursion depth is the
-/// length of the longest ancestor chain, the same as upstream's.
+/// `graph_valid(graph@)` and `root < graph.len()`. Upstream's recursion runs
+/// on an explicit stack of frames (one per active call, so at most one per
+/// node), not on the Rust call stack: an ancestor chain of any depth cannot
+/// overflow it.
 #[cfg_attr(verus_keep_ghost, verus_spec(res =>
     requires
         graph_valid(graph@),
@@ -2661,70 +3012,114 @@ pub(crate) fn resolve_ancestors(
     let mut order: Vec<usize> = Vec::new();
     #[cfg(verus_keep_ghost)]
     proof_decl! {
-        let ghost pg = parent_graph(graph@);
         let ghost state_at_start = state@;
+    }
+    set_visit_state(&mut state, root, VisitState::Visiting);
+    let mut stack: Vec<Frame> = Vec::new();
+    stack.push(Frame {
+        node: root,
+        mixins_done: 0,
+        is_a_done: false,
+    });
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost mut entries: Seq<Seq<usize>> = seq![Seq::<usize>::empty()];
     }
     #[cfg(verus_keep_ghost)]
     proof! {
         assert(order@ =~= Seq::<usize>::empty());
-        assert forall|v: int| 0 <= v < state@.len() && state@[v] == VisitState::Visited
-            implies #[trigger] upstream_ok(pg, v as usize)
-        by {
-            assert(state@[v] == VisitState::Unvisited);
-        };
+        assert(stack@ =~= seq![Frame { node: root, mixins_done: 0, is_a_done: false }]);
+        lemma_stack_init(graph@, root, state_at_start, state@);
     }
-    let res = dfs_node(graph, root, root, false, &mut state, &mut order);
-    #[cfg(verus_keep_ghost)]
-    proof! {
-        if let Err(InheritanceError::Cycle(c)) = res {
-            assert(state_at_start[c as int] == VisitState::Unvisited);
-            lemma_reported_cycle(pg, root, c);
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            stack_inv(graph@, root, state@, order@, stack@, entries),
+        decreases count_unvisited(state@), stack_left(graph@, stack@), stack@.len(),
+    ))]
+    loop {
+        let top = stack.len() - 1;
+        let f = stack[top];
+        #[cfg(verus_keep_ghost)]
+        proof_decl! {
+            let ghost s0 = stack@;
+            let ghost state0 = state@;
+            let ghost order0 = order@;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(frame_wf(graph@, stack@[top as int]));
+            lemma_parent_graph_node(graph@, f.node);
+        }
+        match next_parent(&graph[f.node], f) {
+            None => {
+                // Every parent handled: the call returns to the one below.
+                set_visit_state(&mut state, f.node, VisitState::Visited);
+                stack.pop();
+                if stack.is_empty() {
+                    #[cfg(verus_keep_ghost)]
+                    proof! {
+                        lemma_stack_done(graph@, root, state0, state@, order@, s0, entries);
+                    }
+                    return Ok(order);
+                }
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    assert(stack@ =~= s0.drop_last());
+                    lemma_stack_return(graph@, root, state0, state@, order@, s0, entries);
+                    entries = entries.drop_last();
+                }
+            }
+            Some((edge, g)) => {
+                stack[top] = g;
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    assert(stack@ =~= s0.update(top as int, g));
+                    lemma_parent_edge_valid(graph@, f.node, frame_done(f));
+                }
+                match edge {
+                    ParentRef::Missing(id) => {
+                        #[cfg(verus_keep_ghost)]
+                        proof! {
+                            lemma_stack_key_error(graph@, root, state@, order@, s0, entries, id);
+                        }
+                        return Err(InheritanceError::MissingParent(id));
+                    }
+                    ParentRef::Node(p) => match state[p] {
+                        VisitState::Visiting => {
+                            #[cfg(verus_keep_ghost)]
+                            proof! {
+                                lemma_stack_cycle(graph@, root, state@, order@, s0, entries, p);
+                            }
+                            return Err(InheritanceError::Cycle(p));
+                        }
+                        VisitState::Visited => {
+                            #[cfg(verus_keep_ghost)]
+                            proof! {
+                                lemma_stack_skip(graph@, root, state@, order@, s0, entries, g, p);
+                            }
+                        }
+                        VisitState::Unvisited => {
+                            // A call on `p`: upstream's `ancestors[parent] = ...`,
+                            // then its recursion.
+                            set_visit_state(&mut state, p, VisitState::Visiting);
+                            order.push(p);
+                            stack.push(Frame {
+                                node: p,
+                                mixins_done: 0,
+                                is_a_done: false,
+                            });
+                            #[cfg(verus_keep_ghost)]
+                            proof! {
+                                lemma_stack_descend(graph@, root, state0, state@, order0, s0, entries, g, p);
+                                entries = entries.push(order@);
+                            }
+                        }
+                    },
+                }
+            }
         }
     }
-    res?;
-
-    #[cfg(verus_keep_ghost)]
-    proof! {
-        lemma_visited_edges_in_order(graph@[root as int], state@, order@, root);
-        assert forall|k: int| 0 <= k < order@.len()
-            implies node_edges_in_order(graph@[order@[k] as int], order@)
-        by {
-            let u = order@[k];
-            assert(state@[u as int] != VisitState::Unvisited);
-            assert(state@[u as int] != VisitState::Visiting);
-            assert(state@[u as int] == VisitState::Visited);
-            lemma_visited_edges_in_order(graph@[u as int], state@, order@, root);
-        };
-
-        // `order` is upstream's dictionary: `{}.update(result) == result`.
-        let a = choose|a: Seq<usize>| upstream_returns(pg, root, a) && order@ == dict_update(Seq::empty(), a);
-        let d = choose|d: nat| upstream_ancestors(pg, root, d) == UpstreamResult::Returns(a);
-        lemma_upstream_nodup(pg, root, d);
-        lemma_update_empty(a);
-        assert(upstream_returns(pg, root, order@));
-
-        // Minimality: every key upstream returns is a proper ancestor.
-        lemma_upstream_reaches(pg, root, d);
-        // Closure: every proper ancestor is in `order`.
-        lemma_parent_graph_node(graph@, root);
-        lemma_parents_in_order(graph@[root as int], order@);
-        assert forall|x: usize| order@.contains(x) implies edges_into(#[trigger] pg[x as int], order@) by {
-            let k = choose|k: int| 0 <= k < order@.len() && order@[k] == x;
-            lemma_parent_graph_node(graph@, x);
-            lemma_parents_in_order(graph@[x as int], order@);
-        };
-        assert forall|x: usize| order@.contains(x) <==> reaches(pg, root, x) by {
-            lemma_dict_has_contains(order@, x);
-            if reaches(pg, root, x) {
-                let path = choose|path: Seq<usize>|
-                    path.len() >= 2 && path[0] == root && path.last() == x && edge_path(pg, path);
-                lemma_closed_contains_reachable(pg, root, order@, path);
-            }
-        };
-        lemma_returns_acyclic(pg, root, order@);
-    }
-
-    Ok(order)
 }
 
 /// `table[k]` is the index of the first class derivation named `k`, as
@@ -2937,8 +3332,10 @@ fn build_graph(decls: &[ClassDecl], root: &ClassDecl) -> Vec<ClassParents> {
 ///   `order`, in that order, and whose value for each key is the derivation at
 ///   that index (each is the first of its name). `order` has no duplicates.
 /// - `Err(Cycle(c))`: upstream recurses until `RecursionError` whatever the
-///   recursion limit; `c < decls.len()` indexes a derivation (one on the cycle,
-///   by `resolve_ancestors`'s contract, though only the bound is restated here).
+///   recursion limit; `c < decls.len()` indexes a derivation that is its own
+///   ancestor (following parent names, each to the first derivation of that
+///   name). Upstream's `RecursionError` names no derivation, so which one on
+///   the cycle `c` is has nothing upstream to match.
 /// - `Err(MissingParent(name))`: upstream raises `KeyError` for the parent
 ///   name `name` (the first missing one its walk meets).
 ///
@@ -2957,6 +3354,7 @@ fn build_graph(decls: &[ClassDecl], root: &ClassDecl) -> Vec<ClassParents> {
                 && no_duplicates(order@),
             Err(InheritanceError::Cycle(c)) =>
                 (c as int) < decls@.len()
+                && reaches(named_graph(named_classes(decls@), named_class(*root)), c, c)
                 && named_diverges(named_classes(decls@), named_class(*root)),
             Err(InheritanceError::MissingParent(name)) =>
                 named_key_error(named_classes(decls@), named_class(*root), name),
@@ -2996,6 +3394,451 @@ pub fn resolve_named_ancestors(
         }
     }
     res
+}
+
+// ---------------------------------------------------------------------------
+// Interning: from the class derivations' names to the `ClassDecl`s above.
+//
+// `resolve_named_ancestors` takes names as integer ids. `resolve_ancestors_by_name`
+// takes them as strings: it interns them with the verified `Interner` (equal
+// strings, equal ids; the derivations' own names first, so the `i`-th gets an
+// id no greater than `i`) and maps the missing parent's id back to its name.
+// Upstream's walk only ever compares names for equality, and ids are equal
+// exactly when the names are, so the walk over ids is the walk over names.
+// ---------------------------------------------------------------------------
+
+/// One class derivation's names as upstream reads them, before interning.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct DeclNames<'a> {
+    /// `cd.name`.
+    pub name: &'a str,
+    /// `cd.mixins`, in order (empty when unset).
+    pub mixins: &'a [String],
+    /// `cd.is_a`, as written: `Some("")` is kept here and dropped by interning.
+    pub is_a: Option<&'a str>,
+}
+
+/// What [`resolve_ancestors_by_name`] reports where upstream raises.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum NamedInheritanceError<'a> {
+    /// Upstream recurses until `RecursionError`; the index of a class
+    /// derivation on the cycle.
+    Cycle(usize),
+    /// Upstream raises `KeyError` for this parent name.
+    MissingParent(&'a str),
+}
+
+crate::verus_only! {
+    /// `nm[id]` is `s`: the interner gave `s` the id `id`.
+    pub open spec fn interned_id(nm: Seq<Seq<char>>, id: usize, s: Seq<char>) -> bool {
+        (id as int) < nm.len() && nm[id as int] == s
+    }
+
+    /// `d` is `raw` with every name replaced by its id in `nm`, and with `is_a`
+    /// dropped where upstream's `if cd.is_a` is false (unset or `""`).
+    pub open spec fn interned_decl(nm: Seq<Seq<char>>, raw: DeclNames, d: ClassDecl) -> bool {
+        &&& interned_id(nm, d.name, raw.name@)
+        &&& d.mixins@.len() == raw.mixins@.len()
+        &&& forall|j: int| 0 <= j < d.mixins@.len() ==> interned_id(nm, #[trigger] d.mixins@[j], raw.mixins@[j]@)
+        &&& match raw.is_a {
+            Some(p) => if p@.len() == 0 {
+                d.is_a is None
+            } else {
+                match d.is_a {
+                    Some(q) => interned_id(nm, q, p@),
+                    None => false,
+                }
+            },
+            None => d.is_a is None,
+        }
+    }
+
+    /// `decls` and `rd` are `raw` and `root` interned with the names `nm`, which
+    /// are distinct: two ids are equal exactly when their names are.
+    pub open spec fn interning(
+        nm: Seq<Seq<char>>,
+        raw: Seq<DeclNames>,
+        root: DeclNames,
+        decls: Seq<ClassDecl>,
+        rd: ClassDecl,
+    ) -> bool {
+        &&& distinct_names(nm)
+        &&& decls.len() == raw.len()
+        &&& forall|i: int| 0 <= i < decls.len() ==> interned_decl(nm, raw[i], #[trigger] decls[i])
+        &&& interned_decl(nm, root, rd)
+    }
+
+    /// `b` extends `a`.
+    pub open spec fn names_grow(a: Seq<Seq<char>>, b: Seq<Seq<char>>) -> bool {
+        a.len() <= b.len() && forall|k: int| 0 <= k < a.len() ==> #[trigger] b[k] == a[k]
+    }
+
+    proof fn lemma_names_with_grows(a: Seq<Seq<char>>, s: Seq<char>)
+        ensures
+            names_grow(a, names_with(a, s)),
+    {
+    }
+
+    proof fn lemma_interned_decl_grows(a: Seq<Seq<char>>, b: Seq<Seq<char>>, raw: DeclNames, d: ClassDecl)
+        requires
+            names_grow(a, b),
+            interned_decl(a, raw, d),
+        ensures
+            interned_decl(b, raw, d),
+    {
+        assert forall|j: int| 0 <= j < d.mixins@.len() implies interned_id(b, #[trigger] d.mixins@[j], raw.mixins@[j]@) by {
+            assert(interned_id(a, d.mixins@[j], raw.mixins@[j]@));
+        };
+    }
+
+    /// Every parent name of an interned derivation has an id.
+    proof fn lemma_interned_parents(nm: Seq<Seq<char>>, raw: DeclNames, d: ClassDecl, x: usize)
+        requires
+            interned_decl(nm, raw, d),
+            named_parents(named_class(d)).contains(x),
+        ensures
+            (x as int) < nm.len(),
+    {
+        let ps = named_parents(named_class(d));
+        let j = choose|j: int| 0 <= j < ps.len() && ps[j] == x;
+        if j < d.mixins@.len() {
+            assert(interned_id(nm, d.mixins@[j], raw.mixins@[j]@));
+        }
+    }
+
+    /// A `KeyError` from upstream's loop over `ps` names one of `ps` or a parent of a derivation.
+    proof fn lemma_loop_key_error_is_parent(cds: Seq<NamedClass>, ps: Seq<usize>, d: nat, id: usize)
+        requires
+            cds.len() <= usize::MAX,
+            named_loop(cds, ps, d) == NamedResult::KeyError(id),
+        ensures
+            ps.contains(id) || exists|i: int| 0 <= i < cds.len() && #[trigger] named_parents(cds[i]).contains(id),
+        decreases d, ps.len(),
+    {
+        if ps.len() > 0 {
+            if let NamedResult::KeyError(e) = named_loop(cds, ps.drop_last(), d) {
+                lemma_loop_key_error_is_parent(cds, ps.drop_last(), d, id);
+                if ps.drop_last().contains(id) {
+                    let j = choose|j: int| 0 <= j < ps.drop_last().len() && ps.drop_last()[j] == id;
+                    assert(ps[j] == id);
+                }
+            } else if let NamedResult::Returns(_) = named_loop(cds, ps.drop_last(), d) {
+                match find_first(cds, ps.last()) {
+                    None => {
+                        assert(ps[ps.len() - 1] == id);
+                    },
+                    Some(i) => {
+                        lemma_find_first(cds, ps.last());
+                        assert(named_ancestors(cds, cds[i as int], d) == NamedResult::KeyError(id));
+                        assert(d > 0);
+                        assert(named_loop(cds, named_parents(cds[i as int]), (d - 1) as nat) == NamedResult::KeyError(id));
+                        lemma_loop_key_error_is_parent(cds, named_parents(cds[i as int]), (d - 1) as nat, id);
+                        if named_parents(cds[i as int]).contains(id) {
+                            assert(0 <= i < cds.len() && named_parents(cds[i as int]).contains(id));
+                        }
+                    },
+                }
+            }
+        }
+    }
+
+    /// Upstream raises `KeyError` only for a parent name of the root or of a derivation.
+    proof fn lemma_key_error_is_parent(cds: Seq<NamedClass>, cd: NamedClass, id: usize)
+        requires
+            cds.len() <= usize::MAX,
+            named_key_error(cds, cd, id),
+        ensures
+            named_parents(cd).contains(id) || exists|i: int| 0 <= i < cds.len() && #[trigger] named_parents(cds[i]).contains(id),
+    {
+        let d = choose|d: nat| named_ancestors(cds, cd, d) == NamedResult::KeyError(id);
+        lemma_loop_key_error_is_parent(cds, named_parents(cd), (d - 1) as nat, id);
+    }
+}
+
+/// `d` with its name id `name` and its parents' names interned.
+#[cfg_attr(verus_keep_ghost, verus_spec(r =>
+    requires
+        old(interner).wf(),
+        interned_id(old(interner).spec_names(), name, d.name@),
+    ensures
+        final(interner).wf(),
+        names_grow(old(interner).spec_names(), final(interner).spec_names()),
+        interned_decl(final(interner).spec_names(), *d, r),
+        r.name == name,
+))]
+fn intern_parents<'a>(interner: &mut Interner<'a>, d: &DeclNames<'a>, name: usize) -> ClassDecl {
+    let ms: &'a [String] = d.mixins;
+    let m = ms.len();
+    let mut mixins: Vec<usize> = Vec::with_capacity(m);
+    let mut j: usize = 0;
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost nm0 = interner.spec_names();
+    }
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            interner.wf(),
+            names_grow(nm0, interner.spec_names()),
+            interned_id(nm0, name, d.name@),
+            ms@ == d.mixins@,
+            m == ms@.len(),
+            j <= m,
+            mixins@.len() == j,
+            forall|k: int| 0 <= k < j ==> interned_id(interner.spec_names(), #[trigger] mixins@[k], ms@[k]@),
+        decreases m - j,
+    ))]
+    while j < m {
+        #[cfg(verus_keep_ghost)]
+        proof_decl! {
+            let ghost nm1 = interner.spec_names();
+        }
+        let id = interner.intern(ms[j].as_str());
+        mixins.push(id);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            lemma_names_with_grows(nm1, ms@[j as int]@);
+            assert forall|k: int| 0 <= k < j + 1 implies interned_id(interner.spec_names(), #[trigger] mixins@[k], ms@[k]@) by {
+                if k < j {
+                    assert(interned_id(nm1, mixins@[k], ms@[k]@));
+                }
+            };
+        }
+        j += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost nm2 = interner.spec_names();
+    }
+    // PARITY: upstream builds `[cd.is_a] if cd.is_a else []`, so an empty
+    // `is_a` means no parent. Mixins get no such test: an empty mixin name is
+    // looked up, and missing.
+    let is_a = match d.is_a {
+        Some(p) => {
+            if p.is_empty() {
+                None
+            } else {
+                Some(interner.intern(p))
+            }
+        }
+        None => None,
+    };
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if let Some(p) = d.is_a {
+            if p@.len() != 0 {
+                lemma_names_with_grows(nm2, p@);
+            }
+        }
+        let r = ClassDecl { name, mixins, is_a };
+        assert forall|k: int| 0 <= k < r.mixins@.len()
+            implies interned_id(interner.spec_names(), #[trigger] r.mixins@[k], d.mixins@[k]@)
+        by {
+            assert(interned_id(nm2, mixins@[k], ms@[k]@));
+        };
+    }
+    ClassDecl { name, mixins, is_a }
+}
+
+/// The class derivations `all` and the root, with every name interned: the
+/// derivations' own names first, in order, so the `i`-th derivation's name id
+/// is at most `i` (and below `all.len()`, as [`resolve_named_ancestors`]
+/// requires), then each one's parents, then the root's names.
+#[cfg_attr(verus_keep_ghost, verus_spec(r =>
+    ensures
+        r.2.wf(),
+        interning(r.2.spec_names(), all@, *root, r.0@, r.1),
+        forall|i: int| 0 <= i < r.0@.len() ==> (#[trigger] r.0@[i].name as int) <= i,
+        names_bounded(r.0@),
+))]
+pub fn intern_decls<'a>(
+    all: &[DeclNames<'a>],
+    root: &DeclNames<'a>,
+) -> (Vec<ClassDecl>, ClassDecl, Interner<'a>) {
+    let n = all.len();
+    let mut interner = Interner::with_capacity(n);
+    let mut name_ids: Vec<usize> = Vec::with_capacity(n);
+    let mut i: usize = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            interner.wf(),
+            n == all@.len(),
+            i <= n,
+            name_ids@.len() == i,
+            interner.spec_names().len() <= i,
+            forall|j: int| 0 <= j < i ==> (#[trigger] name_ids@[j] as int) <= j
+                && interned_id(interner.spec_names(), name_ids@[j], all@[j].name@),
+        decreases n - i,
+    ))]
+    while i < n {
+        #[cfg(verus_keep_ghost)]
+        proof_decl! {
+            let ghost nm1 = interner.spec_names();
+        }
+        let id = interner.intern(all[i].name);
+        name_ids.push(id);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            lemma_names_with_grows(nm1, all@[i as int].name@);
+            assert forall|j: int| 0 <= j < i + 1 implies (#[trigger] name_ids@[j] as int) <= j
+                && interned_id(interner.spec_names(), name_ids@[j], all@[j].name@)
+            by {
+                if j < i {
+                    assert(interned_id(nm1, name_ids@[j], all@[j].name@));
+                }
+            };
+        }
+        i += 1;
+    }
+
+    let mut decls: Vec<ClassDecl> = Vec::with_capacity(n);
+    let mut i: usize = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            interner.wf(),
+            n == all@.len(),
+            i <= n,
+            name_ids@.len() == n,
+            decls@.len() == i,
+            forall|j: int| 0 <= j < n ==> (#[trigger] name_ids@[j] as int) <= j
+                && interned_id(interner.spec_names(), name_ids@[j], all@[j].name@),
+            forall|j: int| 0 <= j < i ==> interned_decl(interner.spec_names(), all@[j], #[trigger] decls@[j])
+                && decls@[j].name == name_ids@[j],
+        decreases n - i,
+    ))]
+    while i < n {
+        #[cfg(verus_keep_ghost)]
+        proof_decl! {
+            let ghost nm1 = interner.spec_names();
+        }
+        let d = intern_parents(&mut interner, &all[i], name_ids[i]);
+        decls.push(d);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let nm2 = interner.spec_names();
+            assert forall|j: int| 0 <= j < n implies (#[trigger] name_ids@[j] as int) <= j
+                && interned_id(nm2, name_ids@[j], all@[j].name@)
+            by {
+                assert(interned_id(nm1, name_ids@[j], all@[j].name@));
+            };
+            assert forall|j: int| 0 <= j < i + 1 implies interned_decl(nm2, all@[j], #[trigger] decls@[j])
+                && decls@[j].name == name_ids@[j]
+            by {
+                if j < i {
+                    lemma_interned_decl_grows(nm1, nm2, all@[j], decls@[j]);
+                }
+            };
+        }
+        i += 1;
+    }
+
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost nm1 = interner.spec_names();
+    }
+    let root_name = interner.intern(root.name);
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost nm2 = interner.spec_names();
+    }
+    let rd = intern_parents(&mut interner, root, root_name);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        let nm3 = interner.spec_names();
+        lemma_names_with_grows(nm1, root.name@);
+        assert forall|j: int| 0 <= j < n implies interned_decl(nm3, all@[j], #[trigger] decls@[j]) by {
+            lemma_interned_decl_grows(nm1, nm2, all@[j], decls@[j]);
+            lemma_interned_decl_grows(nm2, nm3, all@[j], decls@[j]);
+        };
+        interner.lemma_distinct();
+        assert forall|j: int| 0 <= j < decls@.len() implies (#[trigger] decls@[j].name as int) < decls@.len() by {
+            assert(decls@[j].name == name_ids@[j]);
+        };
+    }
+    (decls, rd, interner)
+}
+
+/// All `is_a` / `mixins` ancestors of `root` among the class derivations `all`,
+/// by name, as upstream `Transformer._class_derivation_ancestors` finds them
+/// with `_find_class_derivation_by_name`: the derivation indices, one per
+/// dictionary key, in upstream's insertion order.
+///
+/// Interns the names ([`intern_decls`]) and runs [`resolve_named_ancestors`].
+/// Proved: there are distinct names `nm` and an interning `decls`, `rd` of
+/// `all` and `root` under them (each id is the index of its name in `nm`; an
+/// empty `is_a` is no parent) such that
+/// - `Ok(order)`: upstream returns a dictionary whose keys are the names of
+///   `order` (each derivation the first of its name), in that order;
+/// - `Err(Cycle(c))`: upstream recurses until `RecursionError` whatever the
+///   recursion limit; `c` indexes a derivation of `all` that is its own
+///   ancestor;
+/// - `Err(MissingParent(name))`: upstream raises `KeyError` for the parent
+///   named `name`.
+#[cfg_attr(verus_keep_ghost, verus_spec(res =>
+    ensures
+        exists|nm: Seq<Seq<char>>, decls: Seq<ClassDecl>, rd: ClassDecl|
+            #[trigger] interning(nm, all@, *root, decls, rd)
+            && match res {
+                Ok(order) =>
+                    named_returns(named_classes(decls), named_class(rd), key_names(named_classes(decls), order@))
+                    && all_first(named_classes(decls), order@)
+                    && no_duplicates(order@),
+                Err(NamedInheritanceError::Cycle(c)) =>
+                    (c as int) < all@.len()
+                    && reaches(named_graph(named_classes(decls), named_class(rd)), c, c)
+                    && named_diverges(named_classes(decls), named_class(rd)),
+                Err(NamedInheritanceError::MissingParent(name)) =>
+                    exists|id: usize| interned_id(nm, id, name@)
+                        && #[trigger] named_key_error(named_classes(decls), named_class(rd), id),
+            },
+))]
+pub fn resolve_ancestors_by_name<'a>(
+    all: &[DeclNames<'a>],
+    root: &DeclNames<'a>,
+) -> Result<Vec<usize>, NamedInheritanceError<'a>> {
+    let (decls, rd, interner) = intern_decls(all, root);
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost nm = interner.spec_names();
+    }
+    match resolve_named_ancestors(&decls, &rd) {
+        Ok(order) => {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(interning(nm, all@, *root, decls@, rd));
+            }
+            Ok(order)
+        }
+        Err(InheritanceError::Cycle(c)) => {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(interning(nm, all@, *root, decls@, rd));
+            }
+            Err(NamedInheritanceError::Cycle(c))
+        }
+        Err(InheritanceError::MissingParent(id)) => {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                let cds = named_classes(decls@);
+                lemma_key_error_is_parent(cds, named_class(rd), id);
+                if named_parents(named_class(rd)).contains(id) {
+                    lemma_interned_parents(nm, *root, rd, id);
+                } else {
+                    let i = choose|i: int| 0 <= i < cds.len() && #[trigger] named_parents(cds[i]).contains(id);
+                    assert(cds[i] == named_class(decls@[i]));
+                    lemma_interned_parents(nm, all@[i], decls@[i], id);
+                }
+            }
+            let name = interner.name(id);
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(interned_id(nm, id, name@));
+                assert(interning(nm, all@, *root, decls@, rd));
+            }
+            Err(NamedInheritanceError::MissingParent(name))
+        }
+    }
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]
@@ -3099,6 +3942,101 @@ mod tests {
             resolve_ancestors(&graph, 0),
             Err(InheritanceError::Cycle(0))
         );
+    }
+
+    const DEPTH: usize = 100_000;
+
+    /// Upstream recurses once per link of an `is_a` chain. The kernel keeps
+    /// that recursion on its own stack, so a chain far deeper than the Rust
+    /// call stack could take (this test thread's is 2 MiB) still resolves.
+    #[test]
+    fn deep_is_a_chain_does_not_overflow_the_stack() {
+        // Class `i` has name `i` and `is_a` class `i + 1`; the last has no parent.
+        let decls: Vec<ClassDecl> = (0..DEPTH)
+            .map(|i| decl(i, &[], (i + 1 < DEPTH).then_some(i + 1)))
+            .collect();
+        let order = resolve_named_ancestors(&decls, &decls[0]).unwrap();
+        assert_eq!(order, (1..DEPTH).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn deep_mixin_chain_and_deep_cycle_do_not_overflow_the_stack() {
+        let decls: Vec<ClassDecl> = (0..DEPTH)
+            .map(|i| ClassDecl {
+                name: i,
+                mixins: (i + 1..DEPTH).take(1).collect(),
+                is_a: None,
+            })
+            .collect();
+        let order = resolve_named_ancestors(&decls, &decls[0]).unwrap();
+        assert_eq!(order, (1..DEPTH).collect::<Vec<_>>());
+
+        // The last class's `is_a` closes the chain into a cycle through all of
+        // them. The walk starts from the root's own node, so the first
+        // derivation it meets again is class 1.
+        let decls: Vec<ClassDecl> = (0..DEPTH)
+            .map(|i| decl(i, &[], Some((i + 1) % DEPTH)))
+            .collect();
+        assert_eq!(
+            resolve_named_ancestors(&decls, &decls[0]),
+            Err(InheritanceError::Cycle(1))
+        );
+    }
+
+    fn names<'a>(name: &'a str, mixins: &'a [String], is_a: Option<&'a str>) -> DeclNames<'a> {
+        DeclNames { name, mixins, is_a }
+    }
+
+    #[test]
+    fn by_name_interns_names_and_reports_them() {
+        let m = vec!["M".to_string()];
+        let all = [
+            names("G", &[], None),
+            names("P", &[], Some("G")),
+            names("M", &[], Some("")),
+            names("C", &m, Some("P")),
+            names("G", &[], Some("Nope")),
+        ];
+        // Mixins before `is_a`; an empty `is_a` is no parent; the first `G` wins.
+        assert_eq!(resolve_ancestors_by_name(&all, &all[3]), Ok(vec![2, 1, 0]));
+        let bad = [names("X", &[], Some("Nope"))];
+        assert_eq!(
+            resolve_ancestors_by_name(&bad, &bad[0]),
+            Err(NamedInheritanceError::MissingParent("Nope"))
+        );
+        // An empty mixin name is looked up, and missing.
+        let empty = vec![String::new()];
+        let bad = [names("X", &empty, None)];
+        assert_eq!(
+            resolve_ancestors_by_name(&bad, &bad[0]),
+            Err(NamedInheritanceError::MissingParent(""))
+        );
+        let cyc = [names("A", &[], Some("B")), names("B", &[], Some("A"))];
+        assert_eq!(
+            resolve_ancestors_by_name(&cyc, &cyc[0]),
+            Err(NamedInheritanceError::Cycle(1))
+        );
+    }
+
+    #[test]
+    fn intern_decls_gives_derivation_names_the_first_ids() {
+        let m = vec!["Z".to_string(), "A".to_string()];
+        let all = [
+            names("A", &m, Some("Y")),
+            names("A", &[], None),
+            names("B", &[], Some("A")),
+        ];
+        let (decls, root, interner) = intern_decls(&all, &names("R", &[], Some("Z")));
+        assert_eq!(
+            decls,
+            [
+                decl(0, &[2, 0], Some(3)),
+                decl(0, &[], None),
+                decl(1, &[], Some(0))
+            ]
+        );
+        assert_eq!(root, decl(4, &[], Some(2)));
+        assert_eq!(interner.name(3), "Y");
     }
 
     fn decl(name: usize, mixins: &[usize], is_a: Option<usize>) -> ClassDecl {

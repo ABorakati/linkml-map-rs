@@ -34,6 +34,7 @@ pub mod decimal_exp;
 pub mod enum_coerce;
 pub mod expr_gate;
 pub mod inheritance;
+pub mod interner;
 pub mod inverter_rules;
 pub mod lexer_brackets;
 pub mod merged_row;

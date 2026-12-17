@@ -11,10 +11,10 @@
 //! `Transformer._get_class_derivation` (per object) and, since upstream
 //! `cd395ff`, once per block by `transform_spec` (streaming tabular input).
 
-use std::collections::HashMap;
-
 use indexmap::IndexMap;
-use linkml_map_verified::inheritance::{ClassDecl, InheritanceError, resolve_named_ancestors};
+use linkml_map_verified::inheritance::{
+    DeclNames, NamedInheritanceError, resolve_ancestors_by_name,
+};
 
 use crate::datamodel::ClassDerivation;
 use crate::error::{Error, Result};
@@ -38,34 +38,12 @@ pub fn find_class_derivation_by_name<'a>(
         })
 }
 
-/// Interns names to dense ids: equal names get equal ids, in first-seen order.
-#[derive(Default)]
-struct Interner<'a> {
-    ids: HashMap<&'a str, usize>,
-    names: Vec<&'a str>,
-}
-
-impl<'a> Interner<'a> {
-    fn id(&mut self, name: &'a str) -> usize {
-        *self.ids.entry(name).or_insert_with(|| {
-            self.names.push(name);
-            self.names.len() - 1
-        })
-    }
-
-    fn decl(&mut self, cd: &'a ClassDerivation) -> ClassDecl {
-        ClassDecl {
-            name: self.id(&cd.name),
-            mixins: cd.mixins.iter().flatten().map(|m| self.id(m)).collect(),
-            // PARITY: upstream builds `[cd.is_a] if cd.is_a else []`, so an
-            // empty `is_a` means no parent. Mixins get no such test: an empty
-            // mixin name is looked up, and missing.
-            is_a: cd
-                .is_a
-                .as_deref()
-                .filter(|p| !p.is_empty())
-                .map(|p| self.id(p)),
-        }
+/// `cd`'s names as upstream's inheritance walk reads them.
+fn decl_names(cd: &ClassDerivation) -> DeclNames<'_> {
+    DeclNames {
+        name: &cd.name,
+        mixins: cd.mixins.as_deref().unwrap_or_default(),
+        is_a: cd.is_a.as_deref(),
     }
 }
 
@@ -87,32 +65,28 @@ pub fn class_derivation_ancestors<'a>(
     cd: &ClassDerivation,
     all: &'a [ClassDerivation],
 ) -> Result<IndexMap<String, &'a ClassDerivation>> {
-    // Name lookup, first-match resolution and the walk are the verified
-    // `resolve_named_ancestors`. All that is left here is interning: the
-    // derivations' own names first, so each gets an id below `all.len()` as the
-    // kernel requires, then the parent names.
-    let mut interner = Interner::default();
-    for c in all {
-        interner.id(&c.name);
-    }
-    debug_assert!(interner.names.len() <= all.len());
-    let decls: Vec<ClassDecl> = all.iter().map(|c| interner.decl(c)).collect();
-    let root = interner.decl(cd);
+    // Interning, name lookup, first-match resolution and the walk are the
+    // verified `resolve_ancestors_by_name`; what is left here is building its
+    // input and the result.
+    let names: Vec<DeclNames> = all.iter().map(decl_names).collect();
 
     // PARITY: upstream raises `RecursionError` once the walk is about 1000
     // calls deep (Python's recursion limit, less however deep the caller
     // already is), even on an acyclic chain. That depth is not a property of
     // the specification, so it cannot be reproduced faithfully; Rust returns
     // `Ok` for any acyclic chain, and reports `CyclicInheritance` exactly where
-    // upstream would recurse at every limit.
-    let order = resolve_named_ancestors(&decls, &root).map_err(|err| match err {
-        InheritanceError::Cycle(c) => Error::CyclicInheritance(all[c].name.clone()),
-        InheritanceError::MissingParent(name) => Error::NoClassDerivation {
-            source_type: interner.names[name].to_string(),
+    // upstream would recurse at every limit. Upstream's `RecursionError` names
+    // no class; the derivation named here is one on the cycle.
+    let order = resolve_ancestors_by_name(&names, &decl_names(cd)).map_err(|err| match err {
+        NamedInheritanceError::Cycle(c) => Error::CyclicInheritance(all[c].name.clone()),
+        NamedInheritanceError::MissingParent(name) => Error::NoClassDerivation {
+            source_type: name.to_string(),
             count: 0,
         },
     })?;
 
+    // The kernel returns each key once, as the first derivation of its name,
+    // so every insert adds a new key.
     let mut out = IndexMap::with_capacity(order.len());
     for idx in order {
         let ancestor = &all[idx];
@@ -408,6 +382,25 @@ mod tests {
         assert_eq!(ancestor_names(&cd, &all).unwrap(), ["P", "X", "Q"]);
         cd.name = "Elsewhere".into();
         assert_eq!(ancestor_names(&cd, &all).unwrap(), ["P", "X", "Q"]);
+    }
+
+    /// Upstream recurses once per `is_a` link and raises `RecursionError` about
+    /// 1000 deep; Rust resolves any acyclic chain, and the walk does not use
+    /// the call stack, so a chain far deeper than a 2 MiB test thread could
+    /// recurse through still resolves.
+    #[test]
+    fn deep_is_a_chain_resolves_without_recursion() {
+        const DEPTH: usize = 100_000;
+        let all: Vec<ClassDerivation> = (0..DEPTH)
+            .map(|i| ClassDerivation {
+                name: format!("C{i}"),
+                is_a: (i + 1 < DEPTH).then(|| format!("C{}", i + 1)),
+                ..Default::default()
+            })
+            .collect();
+        let ancestors = class_derivation_ancestors(&all[0], &all).unwrap();
+        assert_eq!(ancestors.len(), DEPTH - 1);
+        assert_eq!(ancestors.keys().last().map(String::as_str), Some("C99999"));
     }
 
     #[test]
