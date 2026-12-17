@@ -344,14 +344,11 @@ impl JoinEngine {
             if !duckdb_readable(Format::from_path(&file).ok()?) || !lookup.is_registered(table) {
                 return None;
             }
-            let source_key = join.source_key.as_deref().or(join.join_on.as_deref())?;
-            if join
-                .lookup_key
-                .as_deref()
-                .or(join.join_on.as_deref())
-                .is_none()
-                || !primary_cols.iter().any(|c| c == source_key)
-            {
+            // PARITY: `source_key = join.source_key or join.join_on` (likewise the
+            // lookup key), with Python truthiness: `join_keys` without the raise.
+            let (source_key, _) =
+                linkml_map_core::normalize::join_conflicts::join_keys(join).ok()?;
+            if !primary_cols.iter().any(|c| c == source_key) {
                 return None;
             }
             joins.push(EngineJoin {

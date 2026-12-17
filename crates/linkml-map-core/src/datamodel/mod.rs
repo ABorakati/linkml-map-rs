@@ -1321,15 +1321,20 @@ pub fn normalise_spec_json(root: &mut serde_json::Value) {
         if let Some(pfx) = obj.get_mut("prefixes")
             && let Some(m) = pfx.as_object_mut()
         {
-            for (prefix, v) in m.iter_mut() {
+            // PARITY: `ReferenceValidator` expands `{prefix: uri}` to
+            // `KeyVal(key=prefix, value=uri)`; a null value is `KeyVal(key=prefix)`
+            // and any other scalar is kept as the value (`prefixes: {n: 5}`), for
+            // `Transformer.curie_converter` to refuse when it reads it.
+            for (name, v) in m.iter_mut() {
                 match v {
                     serde_json::Value::Object(o) => {
                         o.entry("key")
-                            .or_insert_with(|| serde_json::Value::String(prefix.clone()));
+                            .or_insert_with(|| serde_json::Value::String(name.clone()));
                     }
+                    serde_json::Value::Null => *v = serde_json::json!({ "key": name }),
                     _ => {
                         let value = std::mem::take(v);
-                        *v = serde_json::json!({ "key": prefix, "value": value });
+                        *v = serde_json::json!({ "key": name, "value": value });
                     }
                 }
             }
@@ -1622,6 +1627,73 @@ fn expand_slot_class_derivations(cd: &mut serde_json::Value) {
     }
 }
 
+/// The `TypeError` `linkml_runtime`'s `ReferenceValidator` raises at spec load when
+/// it normalises a `KeyVal` mapping (`value_mappings`, `expression_mappings`,
+/// `expression_to_value_mappings`, `expression_to_expression_mappings`, `prefixes`)
+/// whose non-dict values are all falsy, or `Ok` for a spec it accepts.
+///
+/// PARITY: `ensure_expanded_dict` takes a mapping for the `{key: value}` short form
+/// only when `any(v for v in values if v is not None and not isinstance(v, dict))`,
+/// a test of the values' *truthiness*. With no truthy scalar it reads the mapping
+/// as already expanded and calls `_add_pk(v, "key", k)` on each value, which raises
+/// for a falsy scalar (`0`, `false`, `''`, `[]`). Suggested upstream issue: the
+/// short form `{a: 0}` or `{a: ''}` fails to load while `{a: 1}` loads.
+///
+/// # Errors
+/// The `TypeError`, as `TypeError: <message>`.
+// gate:internal — the CLI pipeline's spec loader check, not binding-consumed.
+pub fn check_keyval_mappings(root: &serde_json::Value) -> Result<(), String> {
+    use serde_json::Value;
+    const KEYVAL_FIELDS: [&str; 5] = [
+        "value_mappings",
+        "expression_mappings",
+        "expression_to_value_mappings",
+        "expression_to_expression_mappings",
+        "prefixes",
+    ];
+    fn check_mapping(mapping: &serde_json::Map<String, Value>) -> Result<(), String> {
+        let short_form = mapping
+            .values()
+            .any(|v| !v.is_null() && !v.is_object() && crate::validate::py_truthy(v));
+        if short_form {
+            return Ok(());
+        }
+        // `_add_pk(obj, "key", k)`: `if obj is None` / `if "key" not in obj` /
+        // `obj["key"] = k` on a copy.
+        let problem = mapping.values().find_map(|v| match v {
+            Value::Null | Value::Object(_) => None,
+            Value::Bool(_) => Some("argument of type 'bool' is not iterable"),
+            Value::Number(n) if n.is_f64() => Some("argument of type 'float' is not iterable"),
+            Value::Number(_) => Some("argument of type 'int' is not iterable"),
+            Value::String(_) => Some("'str' object does not support item assignment"),
+            Value::Array(_) => {
+                Some("list indices must be integers or slices, not SlotDefinitionName")
+            }
+        });
+        problem.map_or(Ok(()), |m| Err(format!("TypeError: {m}")))
+    }
+    match root {
+        Value::Object(map) => {
+            for (key, value) in map {
+                match key.as_str() {
+                    // Free-form content is not part of the model.
+                    "overrides" | "target_definition" => continue,
+                    k if KEYVAL_FIELDS.contains(&k) => {
+                        if let Value::Object(mapping) = value {
+                            check_mapping(mapping)?;
+                        }
+                    }
+                    _ => {}
+                }
+                check_keyval_mappings(value)?;
+            }
+            Ok(())
+        }
+        Value::Array(items) => items.iter().try_for_each(check_keyval_mappings),
+        _ => Ok(()),
+    }
+}
+
 fn normalise_keyval_mapping(obj: &mut serde_json::Map<String, serde_json::Value>, field: &str) {
     let Some(mapping) = obj.get_mut(field) else {
         return;
@@ -1674,6 +1746,84 @@ mod tests {
         assert_eq!(kv("q"), ("q".into(), s("http://q.org/")));
         assert_eq!(kv("o"), ("other".into(), s("http://o.org/")));
         assert_eq!(kv("n"), ("n".into(), None));
+    }
+
+    /// PARITY: `ReferenceValidator.ensure_expanded_dict` reads a `KeyVal` mapping in
+    /// the `{key: value}` short form only when some non-dict value is truthy, so a
+    /// mapping of falsy scalars fails `_add_pk` at load (upstream v0.6.0).
+    #[test]
+    fn keyval_mapping_of_falsy_scalars_fails_to_load() {
+        let spec = |field: &str, value: serde_json::Value| {
+            serde_json::json!({
+                "class_derivations": {"P": {"slot_derivations": {"s": {field: {"a": value}}}}}
+            })
+        };
+        for (value, want) in [
+            (
+                serde_json::json!(0),
+                "TypeError: argument of type 'int' is not iterable",
+            ),
+            (
+                serde_json::json!(false),
+                "TypeError: argument of type 'bool' is not iterable",
+            ),
+            (
+                serde_json::json!(0.0),
+                "TypeError: argument of type 'float' is not iterable",
+            ),
+            (
+                serde_json::json!(""),
+                "TypeError: 'str' object does not support item assignment",
+            ),
+            (
+                serde_json::json!([]),
+                "TypeError: list indices must be integers or slices, not SlotDefinitionName",
+            ),
+        ] {
+            for field in ["value_mappings", "expression_mappings"] {
+                assert_eq!(
+                    check_keyval_mappings(&spec(field, value.clone())),
+                    Err(want.into())
+                );
+            }
+            let prefixes = serde_json::json!({ "prefixes": { "m": value } });
+            assert_eq!(check_keyval_mappings(&prefixes), Err(want.into()));
+        }
+        // A truthy scalar alongside makes it the short form; null and dicts are fine.
+        let mixed = serde_json::json!({ "prefixes": { "n": 5, "m": 0, "o": null } });
+        assert_eq!(check_keyval_mappings(&mixed), Ok(()));
+        assert_eq!(
+            check_keyval_mappings(&serde_json::json!({ "prefixes": { "o": null } })),
+            Ok(())
+        );
+    }
+
+    /// `prefixes: {ex: uri, n: , m: 5}` is `KeyVal(key=prefix, value=...)`.
+    #[test]
+    fn prefixes_short_form_keys_by_prefix() {
+        let mut j = serde_json::json!({
+            "prefixes": { "ex": "https://example.org/", "n": null, "m": 5 }
+        });
+        normalise_spec_json(&mut j);
+        let spec: TransformationSpecification = serde_json::from_value(j).unwrap();
+        let got: Vec<(String, String, Option<serde_json::Value>)> = spec
+            .prefixes
+            .unwrap()
+            .into_iter()
+            .map(|(name, kv)| (name, kv.key, kv.value))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                (
+                    "ex".into(),
+                    "ex".into(),
+                    Some(serde_json::json!("https://example.org/"))
+                ),
+                ("n".into(), "n".into(), None),
+                ("m".into(), "m".into(), Some(serde_json::json!(5))),
+            ]
+        );
     }
 
     #[test]

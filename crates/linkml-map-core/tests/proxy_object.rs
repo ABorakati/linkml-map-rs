@@ -261,3 +261,39 @@ fn src_of_a_statement_block_is_the_row_proxy() {
     let got = derive_x("target = src.boss is src.boss", true).unwrap();
     assert_eq!(got, bools([true; 3]));
 }
+
+/// Upstream's `ProxyObject.__setattr__` writes through to the shadowed object, and a reference
+/// is blessed from the index's own object (`_source_object_cache`), so a statement block that
+/// assigns to a referenced object's slot mutates the index: later slots and later rows read the
+/// new value. Upstream v0.6.0 over this container (corpus case `3338d7f2708a`'s data) gives
+/// `OrgOne!`, `OrgOne!!` and `None` (C has no `org`, so `src.org.label` is an `AttributeError`
+/// that asteval swallows). The Rust index is shared read-only by the parallel workers of the FK
+/// pipeline and an assignment only changes the block's own copy, so B sees `OrgOne!`. Mutating
+/// the shared index would make the output depend on row scheduling; the divergence needs
+/// `--unrestricted-eval` and a block that writes to `src`.
+#[test]
+#[ignore = "bug: an assignment to a referenced object's slot in a statement block does not \
+            persist into the object index (upstream ProxyObject.__setattr__ mutates it)"]
+fn assigning_through_a_reference_mutates_the_index() {
+    let got = derive_x(
+        "src.org.label = src.org.label + '!'\ntarget = src.org.label",
+        true,
+    )
+    .unwrap();
+    assert_eq!(
+        got,
+        vec![
+            Value::Str("OrgOne!".into()),
+            Value::Str("OrgOne!!".into()),
+            Value::Null
+        ]
+    );
+}
+
+/// The assignment is seen by the rest of the block, and nothing persists to the next slot or
+/// row for the row's own slots: `dynamic_object` builds a fresh object for every evaluation.
+#[test]
+fn assigning_to_the_row_is_local_to_the_block() {
+    let got = derive_x("src.name = 'zz'\ntarget = src.name", true).unwrap();
+    assert_eq!(got, strs(["zz", "zz", "zz"]));
+}

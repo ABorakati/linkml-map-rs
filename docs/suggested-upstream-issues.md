@@ -61,6 +61,10 @@ The pin-drift reviews [`upstream-sync-2026-10-27.md`](upstream-sync-2026-10-27.m
   element; `[[...]]` raises `NotImplementedError: List of Lists`.
 - `value_mappings` with an empty-string value crashes spec loading (`TypeError: 'str' object does not support item
   assignment`).
+  More generally, `ReferenceValidator.ensure_expanded_dict` treats a short-form key/value mapping whose values are all
+  falsy (`{a: 0}`, `{a: false}`, `{a: ''}`, `{a: []}`) as already expanded and fails in `_add_pk`, while `{a: 1}`
+  loads. This covers `value_mappings`, `expression_mappings`, `expression_to_value_mappings`,
+  `expression_to_expression_mappings` and `prefixes`.
 - `load_specification` normalises the caller's dict in place (the constructor deep-copies); `Transformer`'s third
   positional field is the private `_derived_specification`, so `ObjectTransformer(spec, sv, tv)` silently
   mis-binds.
@@ -123,6 +127,11 @@ The pin-drift reviews [`upstream-sync-2026-10-27.md`](upstream-sync-2026-10-27.m
   "no visible slots". Found while porting 09667a6; reproduced against `v0.6.0`
   (`crates/linkml-map-schemaview/tests/empty_nested_objects.rs::an_object_with_no_slots_or_only_hidden_ones_is_empty`).
 
+- `_reshape_collection` with `dictionary_key` runs `del v1[dictionary_key]` on the items it has just keyed. When
+  `map_object` hands the items back unchanged (a string-ranged slot, for example) these are the source row's own
+  dicts, so a later slot that reads the same source field sees the items without the key, and a second keyed slot
+  over the field raises `KeyError`. The port keys a copy (an ignored `bug:` test records the difference).
+
 ## Foreign keys (`ObjectIndex`, `ProxyObject`)
 
 - **A foreign key is dereferenced only for single-object input.** `cli.py::_map_data_single` (a YAML / JSON file)
@@ -152,6 +161,12 @@ The pin-drift reviews [`upstream-sync-2026-10-27.md`](upstream-sync-2026-10-27.m
 - `dynamic_object` raises on a key the schema does not know (`induced_slot`), so one stray key in a single-object
   input aborts the whole run at `index()`, before any row is mapped and even for a spec that reads no reference,
   while the same key in a table or directory row is ignored.
+
+- `ProxyObject.__setattr__` writes through to the shadowed object, and a reference is blessed from the index's
+  own `_source_object_cache` entry, so an unrestricted statement block that assigns to a referenced object
+  (`src.org.label = ...`) changes the index for every later slot and row. The port's index is read-only and shared
+  between parallel workers, so the assignment stays local to the block (an ignored `bug:` test records the
+  difference).
 
 ## Join engine and lookup index
 

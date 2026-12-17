@@ -364,6 +364,15 @@ pub trait SchemaProvider: Send + Sync {
         let _ = uri;
         None
     }
+
+    /// The `(prefix_prefix, prefix_reference)` pairs the root schema declares
+    /// under `prefixes:`, in order: upstream's `sv.schema.prefixes`, without
+    /// `default_curi_maps` or the prefixes of imports. The engine replays them
+    /// into a `curies.Converter` to raise its errors (`Transformer.curie_converter`).
+    /// The default is none.
+    fn declared_prefixes(&self) -> Vec<(String, String)> {
+        Vec::new()
+    }
 }
 
 // ── InMemorySchema ────────────────────────────────────────────────────────────
@@ -383,6 +392,8 @@ pub struct InMemorySchema {
     /// `typeof` parent of each custom type.
     type_parents: HashMap<String, String>,
     default_range: Option<String>,
+    /// `prefixes:` in declaration order.
+    prefixes: Vec<(String, String)>,
 }
 
 /// Internal record for a class + its induced-slot table.
@@ -488,6 +499,15 @@ impl InMemorySchemaBuilder {
         self
     }
 
+    /// Declare a prefix (`prefixes: {prefix: reference}`).
+    // gate:internal — test-schema builder, not binding-consumed.
+    pub fn add_prefix(mut self, prefix: &str, reference: &str) -> Self {
+        self.schema
+            .prefixes
+            .push((prefix.to_owned(), reference.to_owned()));
+        self
+    }
+
     pub fn build(self) -> InMemorySchema {
         self.schema
     }
@@ -585,6 +605,10 @@ impl SchemaProvider for InMemorySchema {
 
     fn default_range(&self) -> Option<String> {
         self.default_range.clone()
+    }
+
+    fn declared_prefixes(&self) -> Vec<(String, String)> {
+        self.prefixes.clone()
     }
 
     fn type_ancestors(&self, type_name: &str) -> Vec<String> {

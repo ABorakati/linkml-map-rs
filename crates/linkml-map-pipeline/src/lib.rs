@@ -1277,6 +1277,9 @@ pub fn load_transform_spec(path: &Path) -> Result<TransformationSpecification> {
             path.display()
         ),
     };
+    linkml_map_core::datamodel::check_keyval_mappings(&obj)
+        .map_err(anyhow::Error::msg)
+        .with_context(|| format!("parsing spec {}", path.display()))?;
     linkml_map_core::datamodel::normalise_spec_json(&mut obj);
     serde_json::from_value(obj).with_context(|| format!("parsing spec {}", path.display()))
 }

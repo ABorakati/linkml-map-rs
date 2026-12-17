@@ -291,3 +291,26 @@ fn an_explicit_key_names_the_spec_prefix() {
     assert_eq!(get(&out, "c1"), s("other:zz"));
     assert_eq!(get(&out, "u1"), s("http://spec.org/y"));
 }
+
+// PARITY: `Transformer.curie_converter` adds the source schema's own prefixes
+// and then the specification's to one `curies.Converter`, whose `add_prefix`
+// refuses a prefix (or URI prefix) the schema already declared.
+#[test]
+fn a_spec_prefix_overlapping_the_schema_raises_on_the_first_cast() {
+    let mut obj: serde_json::Value = serde_yaml::from_str(
+        "prefixes:\n  ex: http://other.org/\nclass_derivations:\n  Agent:\n    populated_from: Person\n    slot_derivations:\n      u1: {populated_from: name, range: uri}\n",
+    )
+    .unwrap();
+    normalise_spec_json(&mut obj);
+    let spec: TransformationSpecification = serde_json::from_value(obj).unwrap();
+    let schema = SchemaViewProvider::from_yaml_str(SCHEMA).unwrap();
+    let err = ObjectTransformer::new(spec, Some(&schema), None)
+        .map_object(&row(), Some("Person"))
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err.contains("ValueError: failed to add ex because of overlaps")
+            && err.contains("- primary prefix (ex) match to primary prefix for ex"),
+        "{err}"
+    );
+}

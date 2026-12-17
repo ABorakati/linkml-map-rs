@@ -1019,30 +1019,48 @@ async fn jsonl_segment(
         Arc::clone(seg),
         Arc::clone(&input.pool),
     );
+    let continue_on_error = input.continue_on_error;
     let mut out = std::mem::take(buf);
-    let (out, rows_in, rows_out) = tokio::task::spawn_blocking(move || {
+    let (out, rows_in, rows_out, fatal) = tokio::task::spawn_blocking(move || {
         use rayon::prelude::*;
         let lines: Vec<&str> = data.lines().filter(|l| !l.trim().is_empty()).collect();
         let n_in = lines.len();
-        let outs: Vec<Option<String>> = install(&pool, || {
+        let outs: Vec<Result<Option<String>>> = install(&pool, || {
             lines
                 .par_iter()
-                .enumerate()
-                .map(|(i, l)| parse_transform_serialize(&plan, &seg2, lookup.as_ref(), i, l))
+                .map(|l| parse_transform_serialize(&plan, &seg2, lookup.as_ref(), l))
                 .collect()
         });
         out.reserve(outs.len() * 64);
         let mut n_out = 0usize;
-        for o in outs.into_iter().flatten() {
-            out.push_str(&o);
-            out.push('\n');
-            n_out += 1;
+        for (i, o) in outs.into_iter().enumerate() {
+            match o {
+                Ok(Some(line)) => {
+                    out.push_str(&line);
+                    out.push('\n');
+                    n_out += 1;
+                }
+                Ok(None) => {}
+                Err(e) => {
+                    let ctx = seg2.error_context(&plan, i);
+                    // PARITY: cli.py::map_data — without `--continue-on-error` the first
+                    // failed row ends the run (as on every other strategy); with it the
+                    // row is reported and skipped. The rows before it are still written.
+                    if row_error_is_fatal(&e, continue_on_error) {
+                        return (out, n_in, n_out, Some(e.context(ctx)));
+                    }
+                    eprintln!("{ctx}: {e:#}");
+                }
+            }
         }
-        (out, n_in, n_out)
+        (out, n_in, n_out, None)
     })
     .await
     .context("transform task")?;
     *buf = out;
+    if let Some(e) = fatal {
+        return Err(e);
+    }
     if dbg {
         eprintln!(
             "[phase] read={:.3}s transform+serialise={:.3}s (workers={})",
@@ -1059,29 +1077,22 @@ async fn jsonl_segment(
 }
 
 /// Parse one JSONL line → transform → serialise back to a JSON string.
-/// Returns `None` (dropping the row, with a logged error) on any failure.
+///
+/// `Ok(None)` drops the row (a block that emits nothing, or a record the JSON
+/// writer cannot hold, which is logged). A line that is not JSON, or a row whose
+/// transform fails, is the row's error, for the caller to apply
+/// `--continue-on-error` to.
 fn parse_transform_serialize(
     plan: &CompiledPlan,
     seg: &RowSegment,
     lookup: Option<&Arc<LookupIndex>>,
-    row: usize,
     line: &str,
-) -> Option<String> {
-    let v: Value = match linkml_map_core::value::parse_json(line) {
-        Ok(v) => v,
-        Err(e) => {
-            eprintln!("JSONL parse error at row {row}: {e}");
-            return None;
-        }
-    };
+) -> Result<Option<String>> {
+    let v: Value = linkml_map_core::value::parse_json(line.trim())
+        .map_err(|e| anyhow::anyhow!("JSONL parse error: {e}: {}", line.trim()))?;
     // A JSONL table is never read by the set-based join engine.
-    match plan.transform_segment(seg, v, lookup, false) {
-        Ok(out) => jsonl_line(&out).map_err(|e| eprintln!("{e}")).ok(),
-        Err(e) => {
-            eprintln!("{}: {e:#}", seg.error_context(plan, row));
-            None
-        }
-    }
+    let out = plan.transform_segment(seg, v, lookup, false)?;
+    Ok(jsonl_line(&out).map_err(|e| eprintln!("{e}")).ok())
 }
 
 #[cfg(test)]

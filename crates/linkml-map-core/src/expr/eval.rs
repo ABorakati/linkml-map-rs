@@ -281,7 +281,12 @@ fn resolve_name(name: &str, vars: &Bindings) -> ExprResult<Value> {
         None if is_function_name(name) => Err(ExprError::unrepresentable("function")),
         None => {
             if strict_mode_enabled() {
-                let message = format!("name '{name}' is not defined");
+                // PARITY: utils/eval_utils.py::RestrictedEvaluator._eval_name re-raises
+                // simpleeval's `NameNotDefined` as this `NameError` in strict mode.
+                let message = format!(
+                    "Expression references '{name}' which is not a slot on the source \
+                     class. Typo or stale reference?"
+                );
                 Err(ExprError::Undefined {
                     name: name.to_string(),
                     message,
@@ -657,7 +662,10 @@ pub(super) fn eval_ast(node: &Ast, vars: &Bindings) -> ExprResult<Value> {
             // PARITY: upstream rejects an unknown function before it evaluates
             // any argument (`LinkMLEvaluator._eval_call`), so an error in an
             // argument of an unknown call never surfaces.
-            if func != "slot" {
+            // PARITY: `slot` is a function only inside `map_object` (`expr_functions`), which
+            // the engine marks by binding `__slot_values`; elsewhere (an enum `expr:`, a bare
+            // `eval_expr_with_mapping`) it is as unknown as any other name.
+            if func != "slot" || !vars.contains_key("__slot_values") {
                 builtins::ensure_known_function(func)?;
             }
             // case() arguments are (cond, val) pairs that must be evaluated;
@@ -680,38 +688,40 @@ pub(super) fn eval_ast(node: &Ast, vars: &Bindings) -> ExprResult<Value> {
     }
 }
 
+/// `slot(name)`: upstream's `"slot": lambda name: tgt_attrs.get(name)`
+/// (`ObjectTransformer.map_object`).
+///
+/// PARITY: a name no earlier slot derivation set is `None` in strict mode as
+/// well (`dict.get`); a hashable non-`str` argument is `None` too, since every
+/// key is a slot name, and an unhashable one is `dict.get`'s `TypeError`.
 fn call_slot_function(args: Vec<Value>, vars: &Bindings) -> ExprResult<Value> {
-    if args.len() != 1 {
-        return Err(ExprError::Eval(format!(
-            "slot() takes 1 argument ({} given)",
-            args.len()
-        )));
+    match args.len() {
+        1 => {}
+        0 => {
+            return Err(ExprError::Eval(
+                "<lambda>() missing 1 required positional argument: 'name'".into(),
+            ));
+        }
+        n => {
+            return Err(ExprError::Eval(format!(
+                "<lambda>() takes 1 positional argument but {n} were given"
+            )));
+        }
     }
     let slot_name = match &args[0] {
         Value::Str(s) => s,
         other => {
-            return Err(ExprError::Eval(format!(
-                "slot() argument must be str, got {}",
-                type_name(other)
-            )));
+            return match other.py_key() {
+                Ok(_) => Ok(Value::Null),
+                Err(e) => Err(ExprError::Eval(e)),
+            };
         }
     };
     let resolved = match vars.get("__slot_values") {
         Some(Value::Map(slots)) => slots.get(slot_name).cloned(),
         _ => None,
     };
-    match resolved {
-        Some(v) => Ok(v),
-        None => {
-            if strict_mode_enabled() {
-                Err(ExprError::Eval(format!(
-                    "slot '{slot_name}' is not defined"
-                )))
-            } else {
-                Ok(Value::Null)
-            }
-        }
-    }
+    Ok(resolved.unwrap_or(Value::Null))
 }
 
 // --- subscript (mirrors Python __getitem__ for list/str/dict) ---
@@ -1866,7 +1876,14 @@ mod tests {
     #[test]
     fn test_unbound_name_strict_is_err() {
         let vars = Bindings::new();
-        assert!(eval_expr_with_mapping_strict("missing", &vars).is_err());
+        // PARITY: utils/eval_utils.py::RestrictedEvaluator._eval_name.
+        assert_eq!(
+            eval_expr_with_mapping_strict("missing", &vars)
+                .unwrap_err()
+                .to_string(),
+            "eval error: Expression references 'missing' which is not a slot on the \
+             source class. Typo or stale reference?"
+        );
         assert!(eval_expr_with_mapping_strict("{missing}", &vars).is_err());
     }
 
@@ -1919,31 +1936,57 @@ mod tests {
         );
     }
 
+    /// PARITY: upstream's `slot` is `lambda name: tgt_attrs.get(name)`, so an
+    /// unset slot is `None` in strict mode as well, and so is a hashable
+    /// non-`str` name; an unhashable one is `dict.get`'s `TypeError`.
     #[test]
-    fn test_slot_strict_unresolved_is_err() {
-        // No __slot_values bound at all → lax Null, strict error.
-        let vars = Bindings::new();
-        assert_eq!(
-            eval_expr_with_mapping("slot('s')", &vars).unwrap(),
-            Value::Null
-        );
-        assert!(eval_expr_with_mapping_strict("slot('s')", &vars).is_err());
+    fn test_slot_unresolved_is_null_even_strict() {
+        let mut vars = Bindings::new();
+        vars.insert("__slot_values".into(), Value::Map(IndexMap::new()));
+        for strict in [false, true] {
+            let eval = |e: &str| {
+                if strict {
+                    eval_expr_with_mapping_strict(e, &vars)
+                } else {
+                    eval_expr_with_mapping(e, &vars)
+                }
+            };
+            assert_eq!(eval("slot('s')").unwrap(), Value::Null);
+            assert_eq!(eval("slot(1)").unwrap(), Value::Null);
+            assert_eq!(
+                eval("slot([1])").unwrap_err().to_string(),
+                "eval error: unhashable type: 'list'"
+            );
+            assert_eq!(
+                eval("slot('a', 'b')").unwrap_err().to_string(),
+                "eval error: <lambda>() takes 1 positional argument but 2 were given"
+            );
+        }
 
-        // __slot_values present but missing the key → same lax/strict split.
         let mut vars2 = Bindings::new();
         let mut slots = IndexMap::new();
         slots.insert("present".to_string(), Value::Int(1));
         vars2.insert("__slot_values".into(), Value::Map(slots));
         assert_eq!(
-            eval_expr_with_mapping("slot('absent')", &vars2).unwrap(),
+            eval_expr_with_mapping_strict("slot('absent')", &vars2).unwrap(),
             Value::Null
         );
-        assert!(eval_expr_with_mapping_strict("slot('absent')", &vars2).is_err());
         // A present slot resolves in strict mode.
         assert_eq!(
             eval_expr_with_mapping_strict("slot('present')", &vars2).unwrap(),
             Value::Int(1)
         );
+        // Outside `map_object` (no `__slot_values`) there is no `slot` function.
+        for e in [
+            eval_expr_with_mapping("slot('s')", &Bindings::new()),
+            eval_expr_with_mapping_strict("slot('s')", &Bindings::new()),
+        ] {
+            assert!(
+                e.unwrap_err()
+                    .to_string()
+                    .starts_with("eval error: Unknown function 'slot'."),
+            );
+        }
     }
 
     // --- Task 3: arithmetic coercion (#285) ---

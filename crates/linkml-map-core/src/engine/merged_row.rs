@@ -26,7 +26,7 @@ use std::sync::Arc;
 use indexmap::IndexMap;
 use linkml_map_verified::merged_row::{MergeKey, MergeValue, plan_merge};
 
-use super::{ObjectTransformer, join_keys, join_source_key};
+use super::{ObjectTransformer, join_keys, join_without_index};
 use crate::{
     datamodel::ClassDerivation,
     error::{Error, Result},
@@ -171,8 +171,11 @@ impl<'a> MergedRow<'a> {
         let mut joins: Vec<(&'a str, &'a crate::datamodel::AliasedClass)> = Vec::new();
         collect_joins(class_deriv, &mut joins);
         for (name, ac) in joins {
-            let joined = join_source_key(ac)
-                .and_then(|key| row.get(key))
+            // `source_key = join.source_key or join.join_on`: the join engine only
+            // runs blocks whose joins all have both keys.
+            let joined = join_keys(ac)
+                .ok()
+                .and_then(|(key, _)| row.get(key))
                 .and_then(|key| match key {
                     Value::Str(s) => Some(s.clone()),
                     Value::Int(i) => Some(i.to_string()),
@@ -253,11 +256,14 @@ impl ObjectTransformer<'_> {
             .as_ref()
             .and_then(|joins| joins.get(table_name))
         else {
-            return Err(Error::Python(format!("KeyError: {table_name:?}")));
+            return Err(Error::Python(format!(
+                "KeyError: {}",
+                crate::pyfmt::py_repr_str(table_name)
+            )));
         };
         // PARITY: `join_keys(spec)` needs both sides, though only the source key
         // is read here.
-        let (source_key, _) = join_keys(ac, table_name)?;
+        let (source_key, _) = join_keys(ac)?;
         let key_str = match source_map.get(source_key) {
             Some(Value::Str(s)) => s.clone(),
             Some(Value::Int(i)) => i.to_string(),
@@ -266,9 +272,7 @@ impl ObjectTransformer<'_> {
             _ => return Ok(None),
         };
         let Some(li) = self.lookup_index.as_deref() else {
-            return Err(Error::Python(format!(
-                "ValueError: Join configured for {table_name:?} but lookup_index has not been initialized"
-            )));
+            return Err(join_without_index(table_name));
         };
         // PARITY: `lookup_row(table_name=<join name>)`: `class_named` is not the table.
         let table = table_name;

@@ -190,14 +190,12 @@ impl<'s> ObjectTransformer<'s> {
         let table = alias;
         // PARITY: `join_keys(spec)` needs both sides, though only the source key
         // is read here.
-        let (source_key, _) = join_keys(ac, alias)?;
+        let (source_key, _) = join_keys(ac)?;
         let Some(key) = source_map.get(source_key).filter(|kv| !kv.is_null()) else {
             return Ok(Value::Null);
         };
         let Some(li) = self.lookup_index.as_deref() else {
-            return Err(Error::Python(format!(
-                "ValueError: Join configured for {alias:?} but lookup_index has not been initialized"
-            )));
+            return Err(super::join_without_index(alias));
         };
         lookup_joined_value(li, table, field, key)
     }

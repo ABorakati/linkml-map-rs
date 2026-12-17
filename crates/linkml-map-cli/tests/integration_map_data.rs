@@ -380,6 +380,58 @@ async fn test_default_map_data_api_stays_fail_fast() {
     );
 }
 
+/// JSONL in and JSONL out takes the raw-line fast path (`driver::jsonl_segment`), which
+/// must honour `--continue-on-error` like every other strategy: stop at the first failed
+/// row by default, otherwise report it and write the rest.
+#[tokio::test]
+async fn test_jsonl_fast_path_fails_fast_unless_continuing() {
+    let tmp = tempdir().expect("tempdir");
+    let (schema, _, _) = write_continue_on_error_fixture(tmp.path());
+    // No expression, so the rows are not read through an object index: the bad age
+    // fails its cast to the target's integer range.
+    let spec = tmp.path().join("cast.yaml");
+    std::fs::write(
+        &spec,
+        "class_derivations:\n  Result:\n    populated_from: Person\n    slot_derivations:\n      \
+         id: {}\n      age:\n        populated_from: age\n",
+    )
+    .expect("writing spec");
+    let input = tmp.path().join("input.jsonl");
+    std::fs::write(
+        &input,
+        "{\"id\": \"bad\", \"age\": \"not-a-number\"}\n{\"id\": \"good\", \"age\": \"7\"}\n",
+    )
+    .expect("writing input");
+    let config = |output: &std::path::Path| MapDataConfig {
+        input_format: "jsonl".to_owned(),
+        output_format: "jsonl".to_owned(),
+        ..continue_on_error_config(&schema, &spec, &input, output)
+    };
+
+    let fail_fast = tmp.path().join("fail-fast.jsonl");
+    let err = run_map_data_config(config(&fail_fast))
+        .await
+        .expect_err("the first failed row must end the run");
+    assert!(
+        format!("{err:#}").contains("transform error at row 0"),
+        "unexpected error: {err:#}"
+    );
+    assert!(!fail_fast.exists(), "a failed run writes no JSONL output");
+
+    let continued = tmp.path().join("continued.jsonl");
+    let err = run_map_data_config_with_options(config(&continued), true)
+        .await
+        .expect_err("a completed run with a failed row must be non-zero");
+    assert!(
+        format!("{err:#}").contains("1 of 2 rows failed to transform"),
+        "unexpected error: {err:#}"
+    );
+    let rows = load_all(&continued, Format::Jsonl)
+        .await
+        .expect("continued output should be readable");
+    assert_eq!(rows.len(), 1, "only the successful row should be written");
+}
+
 /// Verify that an unknown --input-format string is rejected before the pipeline runs.
 #[test]
 fn test_parse_format_str_rejects_unknown() {

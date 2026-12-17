@@ -107,6 +107,8 @@ enum JoinAction {
     Synthesize { table: String, required: bool },
     /// Fail loud if any of `roots` cannot be resolved against the known set.
     RejectRoots { roots: BTreeSet<String> },
+    /// Raise `error` (the walk reached an expression it cannot read).
+    Fail(Error),
 }
 
 /// Recursively synthesize joins for cross-table references under `class_deriv`.
@@ -129,11 +131,11 @@ fn walk_and_synthesize_joins(
     let mut actions: Vec<JoinAction> = Vec::new();
 
     // Expressions on the class derivation itself are hosted on this derivation.
-    collect_expression_actions(class_deriv, table_names, available, &mut actions)?;
+    collect_expression_actions(class_deriv, table_names, available, &mut actions);
 
     if let Some(sds) = class_deriv.slot_derivations.as_ref() {
         for sd in sds.values() {
-            collect_expression_actions(sd, table_names, available, &mut actions)?;
+            collect_expression_actions(sd, table_names, available, &mut actions);
 
             // A dotted `populated_from: Table.col` on a slot derivation names a
             // different table — synthesize its (structural, non-required) join.
@@ -173,6 +175,7 @@ fn walk_and_synthesize_joins(
             JoinAction::RejectRoots { roots } => {
                 reject_unknown_qualified_roots(class_deriv, parent_source, &roots, &known)?;
             }
+            JoinAction::Fail(e) => return Err(e),
         }
     }
 
@@ -212,9 +215,21 @@ fn collect_expression_actions<D: ExpressionBearing>(
     table_names: &BTreeSet<String>,
     available: &BTreeSet<String>,
     actions: &mut Vec<JoinAction>,
-) -> Result<()> {
+) {
+    // An expression the walk cannot read raises where the walk reaches it, after
+    // the earlier expressions' joins and checks: it ends the collection.
+    let fail = |actions: &mut Vec<JoinAction>, e: Error| actions.push(JoinAction::Fail(e));
     for expression in derivation.expressions() {
-        for table in extract_table_references(&expression, table_names).map_err(to_err)? {
+        // PARITY: `ast.parse` raises `TypeError` on a non-`str` mapping value.
+        let expression = match expression {
+            Ok(expression) => expression,
+            Err(e) => return fail(actions, e.into()),
+        };
+        let tables = match extract_table_references(&expression, table_names) {
+            Ok(tables) => tables,
+            Err(e) => return fail(actions, to_err(e)),
+        };
+        for table in tables {
             if !available.contains(&table) {
                 actions.push(JoinAction::Synthesize {
                     table,
@@ -222,10 +237,11 @@ fn collect_expression_actions<D: ExpressionBearing>(
                 });
             }
         }
-        let roots = extract_braced_reference_roots(&expression).map_err(to_err)?;
-        actions.push(JoinAction::RejectRoots { roots });
+        match extract_braced_reference_roots(&expression) {
+            Ok(roots) => actions.push(JoinAction::RejectRoots { roots }),
+            Err(e) => return fail(actions, to_err(e)),
+        }
     }
-    Ok(())
 }
 
 /// The set of resolvable qualified-reference roots for a class derivation: all
@@ -476,7 +492,7 @@ fn check_unhostable<D: ExpressionBearing>(
 ) -> Result<()> {
     let mut refs: BTreeSet<String> = BTreeSet::new();
     for expression in derivation.expressions() {
-        refs.extend(extract_table_references(&expression, table_names).map_err(to_err)?);
+        refs.extend(extract_table_references(&expression?, table_names).map_err(to_err)?);
     }
     for pf in pf_values {
         if let Some((table, _)) = pf.split_once('.')

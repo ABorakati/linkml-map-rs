@@ -294,7 +294,7 @@ struct RowBindings<'m>(
 
 /// Why [`ObjectTransformer::unresolved_join`] cannot resolve a join alias.
 enum JoinFailure {
-    /// No `LookupIndex`: upstream's `ValueError`.
+    /// Upstream's `ValueError`: a join without both keys, or no `LookupIndex`.
     NoIndex(Error),
     /// An index without the table: DuckDB's `CatalogException`.
     NoTable(Error),
@@ -1598,7 +1598,7 @@ impl<'s> ObjectTransformer<'s> {
     fn map_object_type_value(&self, v: &Value, target_range: Option<&str>) -> Result<Value> {
         match target_range {
             Some("uri") => self.expand_curie(v),
-            Some("curie") => Ok(self.compress_uri(v)),
+            Some("curie") => self.compress_uri(v),
             _ => coerce::map_object_type_value(v, target_range),
         }
     }
@@ -1610,6 +1610,7 @@ impl<'s> ObjectTransformer<'s> {
     /// `Converter.expand` partitions its argument on `:`, so a string without
     /// one (`NoCURIEDelimiterError`) and a non-string (`AttributeError`) raise.
     fn expand_curie(&self, v: &Value) -> Result<Value> {
+        self.check_curie_converter()?;
         let Value::Str(curie) = v else {
             return Err(Error::Python(format!(
                 "AttributeError: '{}' object has no attribute 'partition'",
@@ -1637,9 +1638,10 @@ impl<'s> ObjectTransformer<'s> {
     /// longest matching URI prefix of the source schema's and the specification's
     /// prefixes, else `None` (a non-string is compared as `str(v)`, which no
     /// prefix the engine reads here matches).
-    fn compress_uri(&self, v: &Value) -> Value {
+    fn compress_uri(&self, v: &Value) -> Result<Value> {
+        self.check_curie_converter()?;
         let Value::Str(uri) = v else {
-            return Value::Null;
+            return Ok(Value::Null);
         };
         let from_schema = self.source_schema.and_then(|ss| ss.compress_uri(uri));
         // The length of the URI prefix a compressed CURIE replaced.
@@ -1651,11 +1653,58 @@ impl<'s> ObjectTransformer<'s> {
             .filter(|(_, base)| !base.is_empty() && uri.starts_with(base))
             .max_by_key(|(_, base)| base.len())
             .map(|(p, base)| format!("{p}:{}", &uri[base.len()..]));
-        match (from_schema, from_spec) {
+        Ok(match (from_schema, from_spec) {
             (Some(a), Some(b)) => Value::Str(if matched(&b) > matched(&a) { b } else { a }),
             (Some(c), None) | (None, Some(c)) => Value::Str(c),
             (None, None) => Value::Null,
+        })
+    }
+
+    /// The error upstream's `Transformer.curie_converter` raises when it builds the
+    /// converter, on the first `uri` / `curie` cast:
+    ///
+    /// ```python
+    /// self._curie_converter = Converter([])
+    /// for prefix in self.source_schemaview.schema.prefixes.values():
+    ///     self._curie_converter.add_prefix(prefix.prefix_prefix, prefix.prefix_reference)
+    /// for prefix in self.specification.prefixes.values():
+    ///     self._curie_converter.add_prefix(prefix.key, prefix.value)
+    /// ```
+    ///
+    /// PARITY: `curies.Converter.add_prefix` refuses a prefix or URI prefix already
+    /// added (`ValueError`), and a URI prefix that is no non-empty `str` fails the
+    /// `Record` validation as `KeyError: 'uri_prefix'` (its `uri_prefix_synonyms`
+    /// validator reads the field that failed). Upstream keeps the half-built
+    /// converter, so with `--continue-on-error` a later row whose converter holds a
+    /// record casts without error; every row raises here (rows are independent).
+    fn check_curie_converter(&self) -> Result<()> {
+        let schema = self
+            .source_schema
+            .map(|ss| ss.declared_prefixes())
+            .unwrap_or_default();
+        // `add_prefix(prefix.key, prefix.value)`, in the order of `prefixes`.
+        let spec = self.spec.prefixes.iter().flatten().map(|(_, kv)| {
+            let uri = match &kv.value {
+                Some(serde_json::Value::String(s)) => Some(s.as_str()),
+                _ => None,
+            };
+            (kv.key.as_str(), uri)
+        });
+        let entries = schema
+            .iter()
+            .map(|(p, u)| (p.as_str(), Some(u.as_str())))
+            .chain(spec);
+        let mut records: Vec<(&str, &str)> = Vec::new();
+        for (prefix, uri) in entries {
+            let Some(uri) = uri.filter(|u| !u.is_empty()) else {
+                return Err(Error::Python("KeyError: 'uri_prefix'".to_owned()));
+            };
+            if let Some(message) = curies_overlap(&records, prefix, uri) {
+                return Err(Error::Python(format!("ValueError: {message}")));
+            }
+            records.push((prefix, uri));
         }
+        Ok(())
     }
 
     /// The specification's `prefixes`, as `(prefix, URI prefix)` pairs. The
@@ -1751,7 +1800,10 @@ impl<'s> ObjectTransformer<'s> {
                     continue;
                 }
                 let row = self.lookup_index.as_deref().and_then(|li| {
-                    let key_str = match source_map.get(join_source_key(ac)?)? {
+                    // `source_key, lookup_key = join_keys(spec)`; a join without
+                    // both is refused by `unresolved_join` before evaluation.
+                    let (source_key, _) = join_keys(ac).ok()?;
+                    let key_str = match source_map.get(source_key)? {
                         Value::Str(s) => s.clone(),
                         Value::Int(i) => i.to_string(),
                         Value::BigInt(n) => n.to_string(),
@@ -1792,23 +1844,26 @@ impl<'s> ObjectTransformer<'s> {
             if merged.is_some_and(|m| m.table(alias).is_some()) {
                 continue;
             }
-            let Some(key) = join_source_key(ac).and_then(|k| source_map.get(k)) else {
-                continue;
+            // PARITY: `_resolve_joined_row` calls `join_keys(spec)` before it reads
+            // the key value, so a join without both keys raises its `ValueError`
+            // even for a row whose key is empty.
+            let failure = match join_keys(ac) {
+                Err(e) => Some(JoinFailure::NoIndex(e)),
+                Ok((source_key, _)) => match source_map.get(source_key) {
+                    None | Some(Value::Null) => None,
+                    Some(_) => match self.lookup_index.as_deref() {
+                        None => Some(JoinFailure::NoIndex(join_without_index(alias))),
+                        Some(li) if !li.is_registered(alias) => {
+                            Some(JoinFailure::NoTable(Error::Python(format!(
+                                "duckdb.CatalogException: Catalog Error: Table with name {alias} does not exist!"
+                            ))))
+                        }
+                        Some(_) => None,
+                    },
+                },
             };
-            if key.is_null() {
+            let Some(failure) = failure else {
                 continue;
-            }
-            let table = alias.as_str();
-            let failure = match self.lookup_index.as_deref() {
-                None => JoinFailure::NoIndex(Error::Python(format!(
-                    "ValueError: Join configured for {alias:?} but lookup_index has not been initialized"
-                ))),
-                Some(li) if !li.is_registered(table) => {
-                    JoinFailure::NoTable(Error::Python(format!(
-                        "duckdb.CatalogException: Catalog Error: Table with name {table} does not exist!"
-                    )))
-                }
-                Some(_) => continue,
             };
             let names = names.get_or_insert_with(|| {
                 crate::validate::expr_refs::extract_expr_slot_references(expr)
@@ -1984,6 +2039,29 @@ impl<'s> ObjectTransformer<'s> {
                 .and_then(|idx| idx.proxy_row(source_type, source_map))
                 .map(Rc::new)
         });
+        // PARITY: object_transformer.py::_eval_expr: an unrestricted statement block reads
+        // `src`, which is `dynamic_object(source_obj, ..)`: the source row and nothing else.
+        // Over a typed index that is the row's `ProxyObject` (see `ProxyRow`); otherwise the
+        // engine's own `_source_class` binding, the join aliases and the merged row's tables
+        // are not part of it, so the block gets the row's own slots (through `bindings`,
+        // which hold an untyped index's dereferenced foreign keys) and `__slot_values`.
+        let row_only: Option<Bindings> = (whole_row && proxy_row.is_none()).then(|| {
+            let mut vars: Bindings = source_map
+                .iter()
+                .map(|(k, v)| {
+                    let bound = match index {
+                        Some(_) if k != "_source_class" => bindings.get(k).unwrap_or(v),
+                        _ => v,
+                    };
+                    (k.clone(), bound.clone())
+                })
+                .collect();
+            if let Some(slot_values) = bindings.get("__slot_values") {
+                vars.insert("__slot_values".to_string(), slot_values.clone());
+            }
+            vars
+        });
+        let bindings: &Bindings = row_only.as_ref().unwrap_or(&*bindings);
         let eval = || {
             with_declared_slots(declared.as_ref(), || match proxy_row {
                 Some(proxy_row) => {
@@ -2303,7 +2381,9 @@ impl<'s> ObjectTransformer<'s> {
         sd: &SlotDerivation,
         source_slot: &SlotDef,
     ) -> Result<Value> {
-        use linkml_map_verified::collection_cast::{ReshapePlan, plan_reshape};
+        use linkml_map_verified::collection_cast::{
+            KeyProbe, ReshapePlan, list_to_compact_dict_raises_at, plan_reshape,
+        };
 
         let cast = Self::cast_target_of(sd.cast_collection_as.as_ref());
         // PARITY: object_transformer.py::_reshape_collection keys a list only on a
@@ -2314,20 +2394,41 @@ impl<'s> ObjectTransformer<'s> {
         match plan_reshape(Self::value_shape(&v), cast, dict_key) {
             ReshapePlan::ListToDict => match (dict_key, v) {
                 (Some(key_slot), Value::List(items)) => {
+                    // PARITY: object_transformer.py::_reshape_collection L1219-1220
+                    // subscripts every item (`v1[slot_derivation.dictionary_key]`), so
+                    // an item without the key raises `KeyError` and one that is no
+                    // dict raises `TypeError`, at the first such item; neither is
+                    // skipped or keyed by "".
+                    let probes: Vec<KeyProbe> = items
+                        .iter()
+                        .map(|item| dictionary_key_probe(item, key_slot))
+                        .collect();
+                    if let Some(i) = list_to_compact_dict_raises_at(&probes) {
+                        return Err(dictionary_key_error(&items[i], key_slot));
+                    }
                     // The key keeps its type (`{v1[dictionary_key]: v1 for v1 in v}`): an
                     // integer identifier is an integer key, which YAML output shows
-                    // as such; a dict with only string keys is a record map.
+                    // as such; a dict with only string keys is a record map. Each
+                    // stored item loses the key (`del v1[slot_derivation.dictionary_key]`).
                     let mut result = crate::value::PyDict::new();
                     for item in items {
-                        if let Value::Map(mut m) = item {
-                            let key_val = m
-                                .shift_remove(key_slot)
-                                .unwrap_or_else(|| Value::Str(String::new()));
-                            result
-                                .insert(key_val, Value::Map(m))
-                                .map_err(Error::Python)?;
-                        }
-                        // Non-map items in a list being keyed: skip (no key to extract).
+                        let (key_val, rest) = match item {
+                            Value::Map(mut m) => {
+                                let key_val = m.shift_remove(key_slot).unwrap_or_default();
+                                (key_val, Value::Map(m))
+                            }
+                            Value::Dict(mut d) => {
+                                let key_val = d
+                                    .remove(&Value::Str(key_slot.to_owned()))
+                                    .map_err(Error::Python)?
+                                    .unwrap_or_default();
+                                (key_val, Value::Dict(d))
+                            }
+                            other => (Value::Null, other),
+                        };
+                        result
+                            .insert(key_val, rest)
+                            .map_err(|e| Error::Python(format!("TypeError: {e}")))?;
                     }
                     Ok(Value::Dict(Box::new(result)).into_record_form())
                 }
@@ -2467,7 +2568,7 @@ impl<'s> ObjectTransformer<'s> {
                     // merge keeps unmarked.
                     // PARITY: `join_keys` raises here too for a pre-joined row, whose
                     // keys `_resolve_joined_row` never read.
-                    let (join_key, _) = join_keys(spec, nested_source)?;
+                    let (join_key, _) = join_keys(spec)?;
                     let merged_row = MergedRow::merge(
                         source_map,
                         merged,
@@ -3023,24 +3124,73 @@ fn join_source_key(ac: &AliasedClass) -> Option<&str> {
     ac.source_key.as_deref().or(ac.join_on.as_deref())
 }
 
+/// The message of the `ValueError` `curies.Converter.add_record` raises adding the
+/// record `(prefix, uri)` (no synonyms, case-sensitive, no merge) to `records`, or
+/// `None` when it is added.
+fn curies_overlap(records: &[(&str, &str)], prefix: &str, uri: &str) -> Option<String> {
+    // `_match_record`: the existing record per matched prefix, with its reasons.
+    let mut matched: Vec<(&str, Vec<String>)> = Vec::new();
+    if let Some((p, _)) = records.iter().find(|(p, _)| *p == prefix) {
+        matched.push((
+            p,
+            vec![format!(
+                "primary prefix ({prefix}) match to primary prefix for {p}"
+            )],
+        ));
+    }
+    if let Some((p, _)) = records.iter().find(|(_, u)| *u == uri) {
+        let reason = format!("primary URI prefix ({uri}) matched primary URI prefix for {p}");
+        match matched.iter_mut().find(|(r, _)| r == p) {
+            Some((_, reasons)) => reasons.push(reason),
+            None => matched.push((p, vec![reason])),
+        }
+    }
+    match matched.as_slice() {
+        [] => None,
+        [(_, reasons)] => {
+            let json = |s: &str| serde_json::to_string(s).unwrap_or_default();
+            let explanation: Vec<String> = reasons.iter().map(|r| format!("- {r}")).collect();
+            Some(format!(
+                "failed to add {prefix} because of overlaps. Full record:\n\n{{\n  \"prefix\": {},\n  \"uri_prefix\": {},\n  \"prefix_synonyms\": [],\n  \"uri_prefix_synonyms\": [],\n  \"pattern\": null\n}}\n\nExplanation:\n{}\n",
+                json(prefix),
+                json(uri),
+                explanation.join("\n")
+            ))
+        }
+        several => {
+            let lines: String = several
+                .iter()
+                .map(|(record, reasons)| {
+                    let reprs: Vec<String> = reasons
+                        .iter()
+                        .map(|r| crate::pyfmt::py_repr_str(r))
+                        .collect();
+                    format!("\n  {record} -> [{}]", reprs.join(", "))
+                })
+                .collect();
+            Some(format!("new record has duplicates:{lines}"))
+        }
+    }
+}
+
 /// Upstream `utils/join_utils.py::join_keys`: a join's `(source_key,
 /// lookup_key)`, each side falling back to `join_on` (Python truthiness).
 ///
 /// # Errors
-/// A side left unresolved raises `ValueError`.
-fn join_keys<'a>(ac: &'a AliasedClass, alias: &str) -> Result<(&'a str, &'a str)> {
-    let side = |key: &'a Option<String>| {
-        key.as_deref()
-            .filter(|k| !k.is_empty())
-            .or(ac.join_on.as_deref())
-            .filter(|k| !k.is_empty())
-    };
-    match (side(&ac.source_key), side(&ac.lookup_key)) {
-        (Some(source), Some(lookup)) => Ok((source, lookup)),
-        _ => Err(Error::Python(format!(
-            "ValueError: Join {alias:?} must specify 'join_on' or both 'source_key' and 'lookup_key'"
-        ))),
-    }
+/// A side left unresolved raises `ValueError`, naming the spec's `alias`.
+fn join_keys(ac: &AliasedClass) -> Result<(&str, &str)> {
+    crate::normalize::join_conflicts::join_keys(ac)
+        .map_err(|e| Error::Python(format!("ValueError: {e}")))
+}
+
+/// Upstream's `ValueError` for a join read with no `LookupIndex` (single-object
+/// input): `f"Join configured for {table_name!r} but lookup_index has not been
+/// initialized"` (`ObjectTransformer._resolve_joined_row`).
+fn join_without_index(table_name: &str) -> Error {
+    Error::Python(format!(
+        "ValueError: Join configured for {} but lookup_index has not been initialized",
+        crate::pyfmt::py_repr_str(table_name)
+    ))
 }
 
 /// Python's `str(v)`, the key `_apply_mappings` / `_nullify_missing_values`
@@ -3116,6 +3266,61 @@ fn resolve_aggregation_source(
 
 /// Human-readable type name for the [`Error::InlinePath`] diagnostic, matching
 /// the shape of Python's `type(current_val).__name__` (dict/list/str/int/...).
+/// What `v1[dictionary_key]`, then hashing the result as a dict key, does to
+/// `item` in `_reshape_collection`'s "List to CompactDict" comprehension.
+fn dictionary_key_probe(
+    item: &Value,
+    key_slot: &str,
+) -> linkml_map_verified::collection_cast::KeyProbe {
+    use linkml_map_verified::collection_cast::KeyProbe;
+    let found = match item {
+        Value::Map(m) => m.get(key_slot),
+        Value::Dict(d) => d.get(&Value::Str(key_slot.to_owned())).ok().flatten(),
+        _ => return KeyProbe::NotADict,
+    };
+    match found {
+        None => KeyProbe::MissingKey,
+        Some(k) if k.py_key().is_err() => KeyProbe::UnhashableKey,
+        Some(_) => KeyProbe::Keyed,
+    }
+}
+
+/// The exception Python raises keying `item` by `key_slot` (`v1[key_slot]` as a
+/// dict key), for an item [`dictionary_key_probe`] does not find keyed.
+fn dictionary_key_error(item: &Value, key_slot: &str) -> Error {
+    let found = match item {
+        Value::Map(m) => Some(m.get(key_slot)),
+        Value::Dict(d) => Some(d.get(&Value::Str(key_slot.to_owned())).ok().flatten()),
+        _ => None,
+    };
+    Error::Python(match (found, item) {
+        (Some(None), _) => format!(
+            "KeyError: {}",
+            crate::expr::eval::py_repr(&Value::Str(key_slot.to_owned()))
+        ),
+        (Some(Some(k)), _) => format!("TypeError: {}", k.py_key().err().unwrap_or_default()),
+        (None, Value::Str(_)) => "TypeError: string indices must be integers, not 'str'".into(),
+        (None, Value::List(_)) => {
+            "TypeError: list indices must be integers or slices, not str".into()
+        }
+        (None, Value::Tuple(_)) => {
+            "TypeError: tuple indices must be integers or slices, not str".into()
+        }
+        (None, other) => {
+            let name = match other {
+                Value::Decimal(_) => "decimal.Decimal",
+                Value::Temporal(t) => match t.type_name() {
+                    "date" => "datetime.date",
+                    _ => "datetime.datetime",
+                },
+                Value::Proxy(_) => "ProxyObject",
+                v => v.python_type_name(),
+            };
+            format!("TypeError: '{name}' object is not subscriptable")
+        }
+    })
+}
+
 fn value_type_name(v: &Value) -> &'static str {
     v.python_type_name()
 }
@@ -6104,6 +6309,204 @@ mod tests {
         assert!(matches!(&out, Value::List(v) if v.len() == 2), "{out:?}");
     }
 
+    /// Key `items` (the raw list of a string-ranged multivalued slot, so its
+    /// items reach `_reshape_collection` unmapped) by `id`.
+    fn reshape_raw(items: Vec<Value>) -> Result<Value> {
+        reshape_raw_slots(
+            items,
+            vec![SlotDerivation {
+                name: "items".into(),
+                populated_from: Some("items".into()),
+                dictionary_key: Some("id".into()),
+                ..Default::default()
+            }],
+        )
+    }
+
+    /// As [`reshape_raw`], with the `Container` block's slot derivations given.
+    fn reshape_raw_slots(items: Vec<Value>, derivations: Vec<SlotDerivation>) -> Result<Value> {
+        use crate::schema::{ClassDef, InMemorySchemaBuilder, RangeKind, SlotDef};
+        let schema = InMemorySchemaBuilder::new()
+            .add_type("string")
+            .add_class(ClassDef {
+                name: "Container".into(),
+                tree_root: true,
+                is_a: None,
+                mixins: vec![],
+            })
+            .add_slot(
+                "Container",
+                SlotDef {
+                    name: "items".into(),
+                    range: RangeKind::Type("string".into()),
+                    multivalued: true,
+                    required: false,
+                    identifier: false,
+                    key: false,
+                    unit: None,
+                    any_of_enums: vec![],
+                    inlined: false,
+                    inlined_as_list: false,
+                },
+            )
+            .build();
+        let slots: IndexMap<String, SlotDerivation> = derivations
+            .into_iter()
+            .map(|sd| (sd.name.clone(), sd))
+            .collect();
+        let spec = TransformationSpecification {
+            class_derivations: Some(vec![ClassDerivation {
+                name: "Container".into(),
+                populated_from: Some("Container".into()),
+                slot_derivations: Some(slots),
+                ..Default::default()
+            }]),
+            ..Default::default()
+        };
+        let engine = ObjectTransformer::new(spec, Some(&schema), None);
+        let mut src = IndexMap::new();
+        src.insert("items".into(), Value::List(items));
+        engine.map_object(&Value::Map(src), Some("Container"))
+    }
+
+    fn reshape_raw_error(items: Vec<Value>) -> String {
+        match reshape_raw(items) {
+            Err(Error::SlotTransform { cause, .. }) => cause,
+            other => panic!("expected a slot error, got {other:?}"),
+        }
+    }
+
+    fn rec(pairs: &[(&str, Value)]) -> Value {
+        Value::Map(
+            pairs
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), v.clone()))
+                .collect(),
+        )
+    }
+
+    /// PARITY: `{v1[slot_derivation.dictionary_key]: v1 for v1 in v}` raises
+    /// `KeyError: 'id'` for an item without the key (upstream v0.6.0); it is
+    /// not keyed by "".
+    #[test]
+    fn reshape_item_without_dictionary_key_raises_key_error() {
+        let cause = reshape_raw_error(vec![
+            rec(&[("id", Value::Str("a".into()))]),
+            rec(&[("name", Value::Str("y".into()))]),
+        ]);
+        assert_eq!(cause, "KeyError: 'id'");
+    }
+
+    /// Upstream's `del v1[dictionary_key]` mutates the source items themselves: `map_object`
+    /// hands a string-ranged item back unchanged, so the keyed slot and the source row share
+    /// it. A later slot reading the same source field then sees the items without the key
+    /// (upstream v0.6.0: `items2` is `[{"name": "x"}]`), and a second keyed slot raises
+    /// `KeyError: 'id'`. Rust reads the source row through `&IndexMap` and keys a copy, so
+    /// `items2` keeps `id`. Matching it needs object identity through `map_object` (which
+    /// items come back as the same object depends on range, mappings and coercion); suggested
+    /// as an upstream issue instead.
+    #[test]
+    #[ignore = "bug: upstream's dictionary_key reshape deletes the key from the source items, \
+                which a later slot reading the same field observes"]
+    fn reshape_deletes_the_key_from_the_source_items() {
+        let items = vec![rec(&[
+            ("id", Value::Str("a".into())),
+            ("name", Value::Str("x".into())),
+        ])];
+        let keyed = SlotDerivation {
+            name: "items".into(),
+            populated_from: Some("items".into()),
+            dictionary_key: Some("id".into()),
+            ..Default::default()
+        };
+        let plain = SlotDerivation {
+            name: "items2".into(),
+            populated_from: Some("items".into()),
+            ..Default::default()
+        };
+        let out = reshape_raw_slots(items.clone(), vec![keyed.clone(), plain]).unwrap();
+        let Value::Map(out) = out else {
+            panic!("expected a record")
+        };
+        assert_eq!(
+            out["items2"],
+            Value::List(vec![rec(&[("name", Value::Str("x".into()))])])
+        );
+        let twice = SlotDerivation {
+            name: "items2".into(),
+            ..keyed.clone()
+        };
+        match reshape_raw_slots(items, vec![keyed, twice]) {
+            Err(Error::SlotTransform { cause, .. }) => assert_eq!(cause, "KeyError: 'id'"),
+            other => panic!("expected a KeyError, got {other:?}"),
+        }
+    }
+
+    /// PARITY: an item that is no dict raises the `TypeError` of its
+    /// `__getitem__`; it is not skipped.
+    #[test]
+    fn reshape_non_dict_item_raises_type_error() {
+        let a = rec(&[("id", Value::Str("a".into()))]);
+        for (item, want) in [
+            (
+                Value::Str("foo".into()),
+                "TypeError: string indices must be integers, not 'str'",
+            ),
+            (
+                Value::List(vec![]),
+                "TypeError: list indices must be integers or slices, not str",
+            ),
+            (
+                Value::Int(1),
+                "TypeError: 'int' object is not subscriptable",
+            ),
+            (
+                Value::Null,
+                "TypeError: 'NoneType' object is not subscriptable",
+            ),
+        ] {
+            assert_eq!(reshape_raw_error(vec![a.clone(), item]), want);
+        }
+    }
+
+    /// PARITY: the first failing item decides the exception: an unhashable key
+    /// ahead of a missing one is a `TypeError`.
+    #[test]
+    fn reshape_first_failing_item_wins() {
+        let cause = reshape_raw_error(vec![
+            rec(&[("id", Value::List(vec![]))]),
+            rec(&[("name", Value::Str("y".into()))]),
+        ]);
+        assert_eq!(cause, "TypeError: unhashable type: 'list'");
+    }
+
+    /// Keyed items lose the key; a repeated key keeps its first position and
+    /// the last item (`{k: v for ...}`); a `None` key is kept.
+    #[test]
+    fn reshape_keys_in_python_dict_order() {
+        let out = reshape_raw(vec![
+            rec(&[("id", Value::Str("a".into())), ("n", Value::Int(1))]),
+            rec(&[("id", Value::Null), ("n", Value::Int(2))]),
+            rec(&[("id", Value::Str("a".into())), ("n", Value::Int(3))]),
+        ])
+        .unwrap();
+        let Value::Map(mut out) = out else {
+            panic!("expected a record")
+        };
+        let Value::Dict(items) = out.shift_remove("items").unwrap() else {
+            panic!("expected a dict with a None key")
+        };
+        let pairs: Vec<(Value, Value)> =
+            items.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+        assert_eq!(
+            pairs,
+            vec![
+                (Value::Str("a".into()), rec(&[("n", Value::Int(3))])),
+                (Value::Null, rec(&[("n", Value::Int(2))])),
+            ]
+        );
+    }
+
     // ── object_derivations tests ──────────────────────────────────────────────
 
     /// Single nested object produced by `object_derivations`.
@@ -7804,6 +8207,38 @@ mod upstream_errors {
         spec
     }
 
+    /// `_eval_expr` hands an unrestricted statement block `src`, the source row as a
+    /// `DynObj`: the row's own slots, without the engine's `_source_class` binding or the
+    /// join aliases (upstream prints `{'id': 'p1', 'order_ref': 'o1'}` for a TSV row).
+    #[test]
+    fn statement_block_src_is_the_source_row_alone() {
+        let source = schema("Person", &["id", "order_ref"], false);
+        let target = schema("Agent", &["o"], false);
+        let spec = join_spec(SlotDerivation {
+            name: "o".into(),
+            expr: Some("target = str(src)".into()),
+            ..Default::default()
+        });
+        let mut index = LookupIndex::new();
+        index.register_table("Order", &[], "id");
+        let out = ObjectTransformer::new(spec, Some(&source), Some(&target))
+            .with_unrestricted_eval(true)
+            .with_lookup_index(Arc::new(index))
+            .map_object(&row(&[("id", "p1"), ("order_ref", "o1")]), Some("Person"))
+            .unwrap();
+        assert_eq!(
+            out,
+            Value::Map(
+                [(
+                    "o".to_owned(),
+                    Value::Str("{'id': 'p1', 'order_ref': 'o1'}".into())
+                )]
+                .into_iter()
+                .collect()
+            )
+        );
+    }
+
     /// `Bindings._resolve_join` for an `expr:` reading a join alias (corpus case
     /// 2a5a0d33540d, a single-object input): a row without the key sees `None`; with one and
     /// no `lookup_index` the `ValueError` is a restricted-eval rejection, which
@@ -7831,7 +8266,7 @@ mod upstream_errors {
         let keyed = row(&[("id", "p1"), ("order_ref", "o1")]);
         let msg = err_text(spec(), &source, Some(&target), &keyed);
         assert!(
-            msg.contains("Join configured for \"Order\" but lookup_index has not been initialized"),
+            msg.contains("Join configured for 'Order' but lookup_index has not been initialized"),
             "{msg}"
         );
         let out = ObjectTransformer::new(spec(), Some(&source), Some(&target))
@@ -7856,6 +8291,165 @@ mod upstream_errors {
         }
     }
 
+    /// Cast `id` to `range` over a schema declaring `schema_prefixes` and a spec
+    /// declaring `spec_prefixes` (`None` is a prefix with a null value).
+    fn curie_cast(
+        range: &str,
+        schema_prefixes: &[(&str, &str)],
+        spec_prefixes: &[(&str, Option<serde_json::Value>)],
+    ) -> Result<Value> {
+        let mut source = InMemorySchemaBuilder::new()
+            .add_type("string")
+            .add_class(ClassDef {
+                name: "Person".into(),
+                tree_root: true,
+                is_a: None,
+                mixins: vec![],
+            })
+            .add_slot(
+                "Person",
+                slot_def("id", RangeKind::Type("string".into()), false),
+            );
+        for (p, u) in schema_prefixes {
+            source = source.add_prefix(p, u);
+        }
+        let source = source.build();
+        let mut spec = spec_with(
+            "Person",
+            "Person",
+            vec![SlotDerivation {
+                range: Some(range.into()),
+                ..pf("id", "id")
+            }],
+        );
+        spec.prefixes = Some(
+            spec_prefixes
+                .iter()
+                .map(|(p, v)| {
+                    (
+                        (*p).to_owned(),
+                        crate::datamodel::KeyVal {
+                            key: (*p).to_owned(),
+                            value: v.clone(),
+                        },
+                    )
+                })
+                .collect(),
+        );
+        ObjectTransformer::new(spec, Some(&source), None)
+            .map_object(&row(&[("id", "ex:1")]), Some("Person"))
+    }
+
+    /// PARITY: `Transformer.curie_converter` adds the schema's then the spec's
+    /// prefixes to a `curies.Converter` on the first `uri` / `curie` cast, and
+    /// `add_prefix` raises on a prefix or URI prefix added twice (text from
+    /// curies as upstream v0.6.0 pins it).
+    #[test]
+    fn curie_converter_refuses_duplicate_prefixes() {
+        let ex = [("ex", "https://example.org/")];
+        let s = |v: &str| Some(serde_json::Value::String(v.into()));
+        let record = |p: &str, u: &str| {
+            format!(
+                "ValueError: failed to add {p} because of overlaps. Full record:\n\n{{\n  \"prefix\": \"{p}\",\n  \"uri_prefix\": \"{u}\",\n  \"prefix_synonyms\": [],\n  \"uri_prefix_synonyms\": [],\n  \"pattern\": null\n}}\n\nExplanation:\n"
+            )
+        };
+        for range in ["uri", "curie"] {
+            let cause = |schema: &[(&str, &str)], spec: &[(&str, Option<serde_json::Value>)]| {
+                match curie_cast(range, schema, spec) {
+                    Err(Error::SlotTransform { cause, .. }) => cause,
+                    other => panic!("expected an error, got {other:?}"),
+                }
+            };
+            // The same URI prefix under a second name, schema then spec.
+            assert_eq!(
+                cause(&ex, &[("ex2", s("https://example.org/"))]),
+                record("ex2", "https://example.org/")
+                    + "- primary URI prefix (https://example.org/) matched primary URI prefix for ex\n"
+            );
+            // The same prefix name for another URI prefix.
+            assert_eq!(
+                cause(&ex, &[("ex", s("https://other.org/"))]),
+                record("ex", "https://other.org/")
+                    + "- primary prefix (ex) match to primary prefix for ex\n"
+            );
+            // Both, within the schema's own prefixes.
+            assert_eq!(
+                cause(&[("a", "http://q/"), ("a", "http://q/")], &[]),
+                record("a", "http://q/")
+                    + "- primary prefix (a) match to primary prefix for a\n- primary URI prefix (http://q/) matched primary URI prefix for a\n"
+            );
+            // Two different records.
+            assert_eq!(
+                cause(
+                    &[("a", "http://x/"), ("b", "http://y/")],
+                    &[("a", s("http://y/"))]
+                ),
+                "ValueError: new record has duplicates:\n  a -> ['primary prefix (a) match to primary prefix for a']\n  b -> ['primary URI prefix (http://y/) matched primary URI prefix for b']"
+            );
+            // A null, empty or non-string URI prefix fails `Record` validation.
+            for bad in [None, s(""), Some(serde_json::json!(5))] {
+                assert_eq!(cause(&ex, &[("n", bad)]), "KeyError: 'uri_prefix'");
+            }
+            // Distinct prefixes cast as before.
+            assert!(curie_cast(range, &ex, &[("zz", s("https://zz/"))]).is_ok());
+        }
+    }
+
+    /// PARITY: `_resolve_joined_row` calls `join_keys(spec)` before it reads the
+    /// key value, so a join with a `source_key` but no `lookup_key` or `join_on`
+    /// raises its `ValueError` for an `expr:` or `populated_from:` reading the
+    /// alias on a single-object input, whether or not the row has the key;
+    /// `unrestricted_eval` retries a single expression, which yields `None`.
+    #[test]
+    fn join_with_only_a_source_key_raises_join_keys_error() {
+        let source = schema("Person", &["id", "order_ref"], false);
+        let target = schema("Agent", &["o"], false);
+        let source_only = |slot: SlotDerivation| {
+            let mut spec = join_spec(slot);
+            let joins = spec.class_derivations.as_mut().unwrap()[0]
+                .joins
+                .as_mut()
+                .unwrap();
+            joins.get_mut("Order").unwrap().lookup_key = None;
+            spec
+        };
+        let expr = || SlotDerivation {
+            name: "o".into(),
+            expr: Some("{Order.id}".into()),
+            ..Default::default()
+        };
+        let want = "ValueError: Join 'Order' must specify 'join_on' or both 'source_key' and \
+                    'lookup_key'";
+        for input in [
+            row(&[("id", "p1")]),
+            row(&[("id", "p1"), ("order_ref", "o1")]),
+        ] {
+            for slot in [expr(), pf("o", "Order.id")] {
+                let msg = err_text(source_only(slot), &source, Some(&target), &input);
+                assert!(msg.contains(want), "{msg}");
+            }
+            let out = ObjectTransformer::new(source_only(expr()), Some(&source), Some(&target))
+                .with_unrestricted_eval(true)
+                .map_object(&input, Some("Person"))
+                .unwrap();
+            assert_eq!(
+                out,
+                Value::Map([("o".to_owned(), Value::Null)].into_iter().collect())
+            );
+        }
+        // An expression that does not read the alias never resolves it.
+        let other = SlotDerivation {
+            name: "o".into(),
+            expr: Some("id".into()),
+            ..Default::default()
+        };
+        assert!(
+            ObjectTransformer::new(source_only(other), Some(&source), Some(&target))
+                .map_object(&row(&[("id", "p1")]), Some("Person"))
+                .is_ok()
+        );
+    }
+
     /// `_resolve_joined_row`: no value for the join key is a miss; a value with no
     /// `lookup_index` raises `ValueError` (corpus case e5c5ef4b88ee); with an index that does
     /// not hold the table DuckDB raises.
@@ -7877,7 +8471,9 @@ mod upstream_errors {
         let keyed = row(&[("id", "p1"), ("order_ref", "o1")]);
         let msg = err_text(spec(), &source, Some(&target), &keyed);
         assert!(
-            msg.contains("ValueError: Join configured for \"Order\" but lookup_index has not been initialized"),
+            msg.contains(
+                "ValueError: Join configured for 'Order' but lookup_index has not been initialized"
+            ),
             "{msg}"
         );
 

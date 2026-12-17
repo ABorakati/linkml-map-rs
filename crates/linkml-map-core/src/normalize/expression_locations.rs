@@ -21,97 +21,141 @@ use crate::expr::{Ast, ExprResult, expression_asts};
 
 // ── expression enumeration ──────────────────────────────────────────────────
 
+/// One entry `iter_expressions` yields: an expression string, or a truthy
+/// mapping value that is no `str` (a number, a boolean, a list), on which
+/// `ast.parse` raises `TypeError` when the normalizer reads it.
+pub type Expression = std::result::Result<String, NonStrExpression>;
+
+/// A truthy `expression*` mapping value that is no string.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NonStrExpression;
+
+impl NonStrExpression {
+    /// The `TypeError` `ast.parse` (`compile`) raises for it.
+    pub const MESSAGE: &'static str =
+        "TypeError: compile() arg 1 must be a string, bytes or AST object";
+}
+
+impl From<NonStrExpression> for crate::error::Error {
+    fn from(_: NonStrExpression) -> Self {
+        crate::error::Error::Python(NonStrExpression::MESSAGE.to_owned())
+    }
+}
+
 /// A `*Derivation` that carries expression strings the join normalizer must
 /// scan. Mirrors the field set of Python `expression_locations.iter_expressions`
 /// (`SELF_EXPR_FIELDS` = `expr`; `MAPPING_EXPR_FIELDS` = `expression_mappings`
 /// values, `expression_to_value_mappings` keys, `expression_to_expression_mappings`
-/// both sides). Each Rust derivation type carries the subset of these fields it
-/// actually has.
+/// both sides), which every `ElementDerivation` carries.
 pub trait ExpressionBearing {
-    /// Every non-empty expression string carried directly by this derivation.
-    /// Does not recurse into nested derivations — callers walk the tree.
-    fn expressions(&self) -> Vec<String>;
+    /// Every truthy expression carried directly by this derivation, in
+    /// `iter_expressions` order. Does not recurse into nested derivations —
+    /// callers walk the tree.
+    fn expressions(&self) -> Vec<Expression>;
 }
 
 /// Push `expr` if present and non-empty (a `SELF_EXPR_FIELDS` field).
-fn push_self_expr(out: &mut Vec<String>, expr: &Option<String>) {
+fn push_self_expr(out: &mut Vec<Expression>, expr: &Option<String>) {
     if let Some(e) = expr
         && !e.is_empty()
     {
-        out.push(e.clone());
+        out.push(Ok(e.clone()));
     }
 }
 
-/// Push each non-empty mapping *key* (the `"keys"`/`"both"` case): the map key
-/// is itself the expression.
-fn push_mapping_keys(out: &mut Vec<String>, mapping: &Option<IndexMap<String, KeyVal>>) {
-    if let Some(m) = mapping {
-        for key in m.keys() {
-            if !key.is_empty() {
-                out.push(key.clone());
+/// Push the expressions of one `MAPPING_EXPR_FIELDS` table, entry by entry:
+/// the truthy key when `keys`, then the truthy `entry.value` when `values`.
+///
+/// PARITY: `iter_expressions` yields `entry.value` on its truthiness alone, so a
+/// truthy non-`str` value (`5`, `true`, `[1]`) is yielded too, and the
+/// normalizer's `ast.parse` raises `TypeError` on it before any row is read.
+fn push_mapping(
+    out: &mut Vec<Expression>,
+    mapping: &Option<IndexMap<String, KeyVal>>,
+    keys: bool,
+    values: bool,
+) {
+    for (key, entry) in mapping.iter().flatten() {
+        if keys && !key.is_empty() {
+            out.push(Ok(key.clone()));
+        }
+        if values && let Some(value) = &entry.value {
+            match value {
+                serde_json::Value::String(s) if !s.is_empty() => out.push(Ok(s.clone())),
+                v if crate::validate::py_truthy(v) && !v.is_string() => {
+                    out.push(Err(NonStrExpression));
+                }
+                _ => {}
             }
         }
     }
 }
 
-/// Push each non-empty mapping *value* (the `"values"`/`"both"` case): the
-/// entry value is the expression. Non-string values (e.g. literal
-/// `value_mappings` targets) never reach here — only the `expression*` tables
-/// are passed.
-fn push_mapping_values(out: &mut Vec<String>, mapping: &Option<IndexMap<String, KeyVal>>) {
-    if let Some(m) = mapping {
-        for entry in m.values() {
-            if let Some(serde_json::Value::String(s)) = &entry.value
-                && !s.is_empty()
-            {
-                out.push(s.clone());
-            }
-        }
-    }
+/// The `MAPPING_EXPR_FIELDS` of an `ElementDerivation`, in their declared order.
+fn push_mappings(
+    out: &mut Vec<Expression>,
+    expression_mappings: &Option<IndexMap<String, KeyVal>>,
+    expression_to_value_mappings: &Option<IndexMap<String, KeyVal>>,
+    expression_to_expression_mappings: &Option<IndexMap<String, KeyVal>>,
+) {
+    push_mapping(out, expression_mappings, false, true);
+    push_mapping(out, expression_to_value_mappings, true, false);
+    push_mapping(out, expression_to_expression_mappings, true, true);
 }
 
 impl ExpressionBearing for SlotDerivation {
-    fn expressions(&self) -> Vec<String> {
+    fn expressions(&self) -> Vec<Expression> {
         let mut out = Vec::new();
         push_self_expr(&mut out, &self.expr);
-        push_mapping_values(&mut out, &self.expression_mappings);
-        push_mapping_keys(&mut out, &self.expression_to_value_mappings);
-        push_mapping_keys(&mut out, &self.expression_to_expression_mappings);
-        push_mapping_values(&mut out, &self.expression_to_expression_mappings);
+        push_mappings(
+            &mut out,
+            &self.expression_mappings,
+            &self.expression_to_value_mappings,
+            &self.expression_to_expression_mappings,
+        );
         out
     }
 }
 
 impl ExpressionBearing for EnumDerivation {
-    fn expressions(&self) -> Vec<String> {
+    fn expressions(&self) -> Vec<Expression> {
         let mut out = Vec::new();
         push_self_expr(&mut out, &self.expr);
-        push_mapping_keys(&mut out, &self.expression_to_value_mappings);
-        push_mapping_keys(&mut out, &self.expression_to_expression_mappings);
-        push_mapping_values(&mut out, &self.expression_to_expression_mappings);
+        push_mappings(
+            &mut out,
+            &self.expression_mappings,
+            &self.expression_to_value_mappings,
+            &self.expression_to_expression_mappings,
+        );
         out
     }
 }
 
 impl ExpressionBearing for PermissibleValueDerivation {
-    fn expressions(&self) -> Vec<String> {
+    fn expressions(&self) -> Vec<Expression> {
         let mut out = Vec::new();
         push_self_expr(&mut out, &self.expr);
-        push_mapping_keys(&mut out, &self.expression_to_value_mappings);
-        push_mapping_keys(&mut out, &self.expression_to_expression_mappings);
-        push_mapping_values(&mut out, &self.expression_to_expression_mappings);
+        push_mappings(
+            &mut out,
+            &self.expression_mappings,
+            &self.expression_to_value_mappings,
+            &self.expression_to_expression_mappings,
+        );
         out
     }
 }
 
 impl ExpressionBearing for ClassDerivation {
-    fn expressions(&self) -> Vec<String> {
-        // A ClassDerivation has no `expr` / `expression_mappings` of its own,
-        // only the `expression_to_*` tables inherited from ElementDerivation.
+    fn expressions(&self) -> Vec<Expression> {
+        // A ClassDerivation has no `expr` of its own (`getattr(..., None)`), only
+        // the mapping tables inherited from ElementDerivation.
         let mut out = Vec::new();
-        push_mapping_keys(&mut out, &self.expression_to_value_mappings);
-        push_mapping_keys(&mut out, &self.expression_to_expression_mappings);
-        push_mapping_values(&mut out, &self.expression_to_expression_mappings);
+        push_mappings(
+            &mut out,
+            &self.expression_mappings,
+            &self.expression_to_value_mappings,
+            &self.expression_to_expression_mappings,
+        );
         out
     }
 }
@@ -211,7 +255,44 @@ mod tests {
         m
     }
 
+    fn texts<D: ExpressionBearing>(d: &D) -> Vec<String> {
+        d.expressions().into_iter().map(Result::unwrap).collect()
+    }
+
     // ── iter_expressions equivalent (ExpressionBearing::expressions) ─────────
+
+    /// PARITY: `iter_expressions` yields every truthy `entry.value`; one that is
+    /// no `str` is yielded too (and `ast.parse` then raises `TypeError`), a falsy
+    /// one is skipped. Every derivation kind carries `expression_mappings`.
+    #[test]
+    fn truthy_non_str_mapping_values_are_yielded() {
+        let value = |v: serde_json::Value| KeyVal {
+            key: "k".into(),
+            value: Some(v),
+        };
+        for (v, want) in [
+            (serde_json::json!(5), vec![Err(NonStrExpression)]),
+            (serde_json::json!(true), vec![Err(NonStrExpression)]),
+            (serde_json::json!([1]), vec![Err(NonStrExpression)]),
+            (serde_json::json!(0), vec![]),
+            (serde_json::json!(false), vec![]),
+            (serde_json::json!(""), vec![]),
+            (serde_json::Value::Null, vec![]),
+        ] {
+            let sd = SlotDerivation {
+                name: "x".into(),
+                expression_mappings: Some(map1("k", value(v.clone()))),
+                ..Default::default()
+            };
+            assert_eq!(sd.expressions(), want, "{v}");
+        }
+        let cd = ClassDerivation {
+            name: "c".into(),
+            expression_mappings: Some(map1("k", kv("k", "{A.col}"))),
+            ..Default::default()
+        };
+        assert_eq!(texts(&cd), vec!["{A.col}".to_string()]);
+    }
 
     #[test]
     fn self_expr_on_slot() {
@@ -220,7 +301,7 @@ mod tests {
             expr: Some("{A.col}".into()),
             ..Default::default()
         };
-        assert_eq!(sd.expressions(), vec!["{A.col}".to_string()]);
+        assert_eq!(texts(&sd), vec!["{A.col}".to_string()]);
     }
 
     #[test]
@@ -230,13 +311,13 @@ mod tests {
             expr: Some("{B.col}".into()),
             ..Default::default()
         };
-        assert_eq!(ed.expressions(), vec!["{B.col}".to_string()]);
+        assert_eq!(texts(&ed), vec!["{B.col}".to_string()]);
         let pv = PermissibleValueDerivation {
             name: "pv".into(),
             expr: Some("{C.col}".into()),
             ..Default::default()
         };
-        assert_eq!(pv.expressions(), vec!["{C.col}".to_string()]);
+        assert_eq!(texts(&pv), vec!["{C.col}".to_string()]);
     }
 
     #[test]
@@ -246,7 +327,7 @@ mod tests {
             expression_mappings: Some(map1("k", kv("k", "{A.col}"))),
             ..Default::default()
         };
-        assert_eq!(sd.expressions(), vec!["{A.col}".to_string()]);
+        assert_eq!(texts(&sd), vec!["{A.col}".to_string()]);
     }
 
     #[test]
@@ -256,7 +337,7 @@ mod tests {
             expression_to_value_mappings: Some(map1("{A.col} == 1", kv("{A.col} == 1", "literal"))),
             ..Default::default()
         };
-        assert_eq!(sd.expressions(), vec!["{A.col} == 1".to_string()]);
+        assert_eq!(texts(&sd), vec!["{A.col} == 1".to_string()]);
     }
 
     #[test]
@@ -266,11 +347,7 @@ mod tests {
             expression_to_expression_mappings: Some(map1("{A.k}", kv("{A.k}", "{B.v}"))),
             ..Default::default()
         };
-        let got: BTreeSet<String> = sd.expressions().into_iter().collect();
-        assert_eq!(
-            got,
-            ["{A.k}", "{B.v}"].into_iter().map(String::from).collect()
-        );
+        assert_eq!(texts(&sd), vec!["{A.k}".to_string(), "{B.v}".to_string()]);
     }
 
     #[test]

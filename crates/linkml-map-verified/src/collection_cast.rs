@@ -11,6 +11,8 @@
 //! - [`plan_multivalued_to_singlevalued`] ports the tail of
 //!   `ObjectTransformer._multivalued_to_singlevalued` (no `stringification`).
 //! - [`plan_reshape`] ports `ObjectTransformer._reshape_collection`.
+//! - [`list_to_compact_dict_raises_at`] ports the comprehension of its
+//!   "List to CompactDict" branch: which item, if any, it raises on.
 //!
 //! The Python values these decisions read are reduced to small enums by core:
 //! `isinstance(v, list)` / `isinstance(v, dict)` / `v is None` to a
@@ -65,6 +67,23 @@ pub enum ReshapePlan {
     ListToDict,
     /// "CompactDict to List": unkey a dict of records (`cast_collection_as: MultiValuedList`).
     DictToList,
+}
+
+/// What `v1[slot_derivation.dictionary_key]`, and hashing the result as a
+/// dict key, do to one item of the list `_reshape_collection` keys.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum KeyProbe {
+    /// A dict holding the key under a hashable value: the item is keyed.
+    Keyed,
+    /// A dict holding the key under an unhashable value (a `list`, `dict` or
+    /// `set`): `TypeError: unhashable type`.
+    UnhashableKey,
+    /// A dict without the key: `KeyError`.
+    MissingKey,
+    /// Not a dict: `TypeError` from `__getitem__` (`string indices must be
+    /// integers`, `'int' object is not subscriptable`, ...).
+    NotADict,
 }
 
 /// Outcome of `_multivalued_to_singlevalued` for a slot with no `stringification`.
@@ -296,6 +315,57 @@ crate::verus_only! {
         }
     }
 
+    /// Transcription of the comprehension in the "List to CompactDict" branch
+    /// of `ObjectTransformer._reshape_collection`
+    /// (`transformer/object_transformer.py` L1219-1220):
+    ///
+    /// ```python
+    /// v = {v1[slot_derivation.dictionary_key]: v1 for v1 in v}
+    /// ```
+    ///
+    /// Python evaluates the items in order and stops at the first one whose
+    /// subscript or key hashing raises: the result is that item's index, or
+    /// `None` when the comprehension completes (and the `del` loop that
+    /// follows, over items that all hold the key, cannot raise).
+    pub open spec fn _list_to_compact_dict_raises_at(items: Seq<KeyProbe>) -> Option<int>
+        decreases items.len(),
+    {
+        if items.len() == 0 {
+            None
+        } else if items[0] != KeyProbe::Keyed {
+            Some(0)
+        } else {
+            match _list_to_compact_dict_raises_at(items.subrange(1, items.len() as int)) {
+                Some(i) => Some(i + 1),
+                None => None,
+            }
+        }
+    }
+
+    /// The comprehension raises at the first item that is not
+    /// [`KeyProbe::Keyed`], and completes when every item is.
+    pub proof fn lemma_first_unkeyed(items: Seq<KeyProbe>, i: int)
+        requires
+            0 <= i <= items.len(),
+            forall|j: int| 0 <= j < i ==> items[j] == KeyProbe::Keyed,
+            i == items.len() || items[i] != KeyProbe::Keyed,
+        ensures
+            _list_to_compact_dict_raises_at(items)
+                == (if i == items.len() { None::<int> } else { Some(i) }),
+        decreases i,
+    {
+        if i > 0 {
+            let rest = items.subrange(1, items.len() as int);
+            assert forall|j: int| 0 <= j < i - 1 implies rest[j] == KeyProbe::Keyed by {
+                assert(rest[j] == items[j + 1]);
+            }
+            if i < items.len() {
+                assert(rest[i - 1] == items[i]);
+            }
+            lemma_first_unkeyed(rest, i - 1);
+        }
+    }
+
     /// The `Option<&str>` an exec caller passes, as code points.
     pub open spec fn view_key(k: Option<&str>) -> Option<Seq<char>> {
         match k {
@@ -386,6 +456,29 @@ crate::verus_only! {
     {
     }
 
+    /// Keying examples: the first failing item wins whatever follows it, so an
+    /// unhashable key ahead of a missing one raises `TypeError`, not `KeyError`;
+    /// an empty list keys to `{}`.
+    pub proof fn lemma_list_to_compact_dict_examples()
+        ensures
+            _list_to_compact_dict_raises_at(Seq::<KeyProbe>::empty()) is None,
+            _list_to_compact_dict_raises_at(seq![KeyProbe::Keyed, KeyProbe::Keyed]) is None,
+            _list_to_compact_dict_raises_at(seq![KeyProbe::Keyed, KeyProbe::MissingKey])
+                == Some(1int),
+            _list_to_compact_dict_raises_at(
+                seq![KeyProbe::UnhashableKey, KeyProbe::MissingKey],
+            ) == Some(0int),
+            _list_to_compact_dict_raises_at(
+                seq![KeyProbe::Keyed, KeyProbe::NotADict, KeyProbe::MissingKey],
+            ) == Some(1int),
+    {
+        lemma_first_unkeyed(Seq::<KeyProbe>::empty(), 0);
+        lemma_first_unkeyed(seq![KeyProbe::Keyed, KeyProbe::Keyed], 2);
+        lemma_first_unkeyed(seq![KeyProbe::Keyed, KeyProbe::MissingKey], 1);
+        lemma_first_unkeyed(seq![KeyProbe::UnhashableKey, KeyProbe::MissingKey], 0);
+        lemma_first_unkeyed(seq![KeyProbe::Keyed, KeyProbe::NotADict, KeyProbe::MissingKey], 1);
+    }
+
     /// Cardinality examples: `None` is never wrapped; a dict is wrapped.
     pub proof fn lemma_coerce_cardinality_examples()
         ensures
@@ -460,6 +553,42 @@ pub fn plan_reshape(
         },
         ValueShape::Null | ValueShape::Scalar => ReshapePlan::Keep,
     }
+}
+
+/// Where the "List to CompactDict" comprehension of `_reshape_collection`
+/// raises over items probed as `items`: the index of the first item that is
+/// not [`KeyProbe::Keyed`], or `None` when every item is keyed.
+#[cfg_attr(verus_keep_ghost, verus_spec(res =>
+    ensures
+        match res {
+            Some(i) => _list_to_compact_dict_raises_at(items@) == Some(i as int),
+            None => _list_to_compact_dict_raises_at(items@) is None,
+        },
+))]
+// UPSTREAM: transformer/object_transformer.py::ObjectTransformer._reshape_collection
+pub fn list_to_compact_dict_raises_at(items: &[KeyProbe]) -> Option<usize> {
+    let mut i: usize = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= items@.len(),
+            forall|j: int| 0 <= j < i ==> #[trigger] items@[j] == KeyProbe::Keyed,
+        decreases items@.len() - i,
+    ))]
+    while i < items.len() {
+        if !matches!(items[i], KeyProbe::Keyed) {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                lemma_first_unkeyed(items@, i as int);
+            }
+            return Some(i);
+        }
+        i += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        lemma_first_unkeyed(items@, i as int);
+    }
+    None
 }
 
 /// `Transformer._is_coerce_to_multivalued`.
@@ -636,6 +765,23 @@ mod tests {
         assert_eq!(
             plan_reshape(ValueShape::Map, CastTarget::MultiValuedList, None),
             ReshapePlan::DictToList
+        );
+        assert_eq!(list_to_compact_dict_raises_at(&[]), None);
+        assert_eq!(
+            list_to_compact_dict_raises_at(&[KeyProbe::Keyed, KeyProbe::Keyed]),
+            None
+        );
+        assert_eq!(
+            list_to_compact_dict_raises_at(&[
+                KeyProbe::Keyed,
+                KeyProbe::NotADict,
+                KeyProbe::MissingKey
+            ]),
+            Some(1)
+        );
+        assert_eq!(
+            list_to_compact_dict_raises_at(&[KeyProbe::UnhashableKey, KeyProbe::MissingKey]),
+            Some(0)
         );
         assert_eq!(list_shape(0), ValueShape::ListEmpty);
         assert_eq!(list_shape(1), ValueShape::ListSingle);

@@ -1096,6 +1096,13 @@ impl SchemaProvider for SchemaViewProvider {
         }
         best.map(|(p, base)| format!("{p}:{}", &uri[base.len()..]))
     }
+
+    // `source_schemaview.schema.prefixes`, which upstream replays into its
+    // `curies.Converter` (and whose overlaps with the specification's prefixes
+    // it refuses).
+    fn declared_prefixes(&self) -> Vec<(String, String)> {
+        self.cache.own_prefixes.clone()
+    }
 }
 
 // ── Built-in type recognition ─────────────────────────────────────────────────

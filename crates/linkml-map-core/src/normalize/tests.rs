@@ -498,6 +498,50 @@ fn expression_mapping_reference_synthesizes_join() {
     );
 }
 
+/// PARITY: `iter_expressions` yields a truthy non-`str` `expression_mappings` value
+/// and `extract_table_references` (`ast.parse`) raises `TypeError` on it, so the spec
+/// fails before any row (upstream v0.6.0 pre-flight); a reference ahead of it in the
+/// walk is still checked first.
+#[test]
+fn non_str_expression_mapping_value_raises_type_error() {
+    let mapping = |value: serde_json::Value| {
+        let mut sd = sd("computed");
+        sd.expression_mappings = Some(
+            std::iter::once((
+                "M1".to_string(),
+                KeyVal {
+                    key: "M1".into(),
+                    value: Some(value),
+                },
+            ))
+            .collect(),
+        );
+        sd
+    };
+    for value in [
+        serde_json::json!(5),
+        serde_json::json!(true),
+        serde_json::json!([1, 2]),
+    ] {
+        let mut spec = spec_with(vec![cd("Result", "Measurement", vec![mapping(value)])]);
+        let err = synthesize_implicit_joins(&mut spec, &mr_schema()).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "TypeError: compile() arg 1 must be a string, bytes or AST object"
+        );
+    }
+    // An unknown root in an earlier slot's expression raises first.
+    let mut first = sd("first");
+    first.expr = Some("{Nope.x}".into());
+    let mut spec = spec_with(vec![cd(
+        "Result",
+        "Measurement",
+        vec![first, mapping(serde_json::json!(5))],
+    )]);
+    let err = synthesize_implicit_joins(&mut spec, &mr_schema()).unwrap_err();
+    assert!(err.to_string().contains("['Nope']"), "{err}");
+}
+
 // ── conflicting join specs (`engine._collect_all_joins`, `join_engine._collect_joins`) ──
 
 mod join_conflicts {
