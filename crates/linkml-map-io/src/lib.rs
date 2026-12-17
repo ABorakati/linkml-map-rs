@@ -492,10 +492,12 @@ mod tests {
         assert_eq!(items.len(), 2, "expected 2 YAML sequence items");
     }
 
-    /// Streaming YAML (upstream `YAMLStreamWriter`): one document per record, and
-    /// the loader reads that multi-document stream back.
+    /// Streaming YAML (upstream `YAMLStreamWriter`): one document per record.
+    /// PARITY: upstream's `YamlFileLoader` reads with `yaml.safe_load`, so it
+    /// cannot read that multi-document stream back (`ComposerError`), and
+    /// neither does the loader here.
     #[tokio::test]
-    async fn test_yaml_stream_multi_document_round_trip() {
+    async fn test_yaml_stream_multi_document_is_not_read_back() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("records.yaml");
 
@@ -510,8 +512,8 @@ mod tests {
         let text = std::fs::read_to_string(&path).unwrap();
         // `---` separates documents, with none after the last (upstream e201702).
         assert_eq!(text, "id: P:1\n---\nid: P:2\n");
-        let loaded = load_all(&path, Format::Yaml).await.unwrap();
-        assert_eq!(loaded, original, "YAML stream round-trip mismatch");
+        let err = load_all(&path, Format::Yaml).await.unwrap_err().to_string();
+        assert!(err.contains("expected a single document"), "{err}");
     }
 
     // ── Format auto-detection ───────────────────────────────────────────────

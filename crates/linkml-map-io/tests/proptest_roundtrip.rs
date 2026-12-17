@@ -84,7 +84,8 @@ proptest! {
         prop_assert!(no_null_map_values(&parsed), "null in {text}");
     }
 
-    /// YAML writer (one document per record, keys sorted) -> loader. The loader has PyYAML
+    /// YAML writer (one document per record, keys sorted) -> loader (one record) or
+    /// `safe_load_all` (several). The loader has PyYAML
     /// `safe_load` semantics, so no string is ambiguous: `yes`, `1e3` and `017` all come back
     /// as the strings that were written.
     #[test]
@@ -94,7 +95,15 @@ proptest! {
         let dir = tempfile::tempdir().unwrap();
         let (text, loaded) = write_and_load(dir.path(), "yaml", Format::Yaml, records.clone());
         let expected: Vec<Value> = records.iter().map(|r| sort_keys(&strip_nulls(r))).collect();
-        let loaded = loaded.unwrap_or_else(|e| panic!("does not load ({e:#}):\n{text}"));
+        // PARITY: the table loader is upstream's `YamlFileLoader` (`yaml.safe_load`),
+        // which refuses the multi-document stream the writer emits for two or
+        // more records; read those documents with `safe_load_all` instead.
+        let loaded = if records.len() == 1 {
+            loaded.unwrap_or_else(|e| panic!("does not load ({e:#}):\n{text}"))
+        } else {
+            prop_assert!(loaded.is_err(), "a multi-document stream loaded:\n{}", text);
+            safe_load_all(&text).unwrap_or_else(|e| panic!("does not load ({e}):\n{text}"))
+        };
         prop_assert_eq!(&loaded, &expected, "text:\n{}", text);
         prop_assert!(no_null_map_values(&Value::List(loaded)), "null in {}", text);
     }

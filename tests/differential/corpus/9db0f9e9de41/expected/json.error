@@ -1,0 +1,5 @@
+{
+  "exit_code": 1,
+  "class": "ComposerError",
+  "message": "expected a single document in the stream\n  in \"/tmp/dfz-case/data/Person.yaml\", line 1, column 1\nbut found another document\n  in \"/tmp/dfz-case/data/Person.yaml\", line 3, column 1"
+}

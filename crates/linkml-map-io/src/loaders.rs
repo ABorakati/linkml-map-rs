@@ -27,7 +27,7 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 
 use crate::delimited::{CsvReader, DictReader, NewlineTranslator};
 use crate::format::Format;
-use crate::yaml_load::{safe_load, safe_load_all};
+use crate::yaml_load::safe_load;
 
 // ─── Public API ─────────────────────────────────────────────────────────────
 
@@ -339,30 +339,16 @@ async fn read_text(path: &Path) -> Result<String> {
     String::from_utf8(bytes).with_context(|| format!("{path:?}: UnicodeDecodeError"))
 }
 
-/// The documents of a YAML text as `yaml.safe_load` builds them (see
-/// [`crate::yaml_load`]). One document is the data itself; a multi-document
-/// stream (what `YamlStreamWriter` emits: one document per record, separated
-/// by `---`) yields every document in turn, and the empty document after a
-/// trailing `---` (what the stream writer emitted before upstream e201702) is
-/// not a record.
+/// The records of a YAML table file, as upstream's `YamlFileLoader.iter_instances`
+/// reads them: `yaml.safe_load` of the whole file, then each item of a list, or
+/// the value itself.
 ///
-/// PARITY (extension): `yaml.safe_load` rejects a multi-document stream
-/// (`ComposerError: expected a single document`); reading one back is useful
-/// for round trips, and no valid upstream input is affected. This is the
-/// `DataLoader` path (a `.yaml` table in a directory) only: single-object input
-/// follows `safe_load` ([`load_stream_single_object`]).
+/// PARITY: loaders/data_loaders.py::YamlFileLoader.iter_instances calls
+/// `yaml.safe_load`, so a multi-document stream (including what upstream's own
+/// `YAMLStreamWriter` emits) is PyYAML's `ComposerError: expected a single
+/// document in the stream`, as it is for single-object input.
 fn yaml_documents(text: &str) -> std::result::Result<Vec<Value>, LoadError> {
-    let mut docs = safe_load_all(text)?;
-    if docs.len() > 1 {
-        while docs.len() > 1 && docs.last().is_some_and(Value::is_null) {
-            docs.pop();
-        }
-    }
-    Ok(match docs.len() {
-        0 => vec![Value::Null],
-        1 => values_of(docs.remove(0)),
-        _ => docs,
-    })
+    Ok(values_of(safe_load(text)?))
 }
 
 async fn yaml_stream(path: impl AsRef<Path>) -> Result<BoxStream<'static, Result<Value>>> {

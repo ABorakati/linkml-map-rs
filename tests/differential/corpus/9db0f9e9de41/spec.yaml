@@ -1,0 +1,6 @@
+class_derivations:
+- name: Agent
+  populated_from: Person
+  slot_derivations:
+    id: {}
+    label: {populated_from: name}
