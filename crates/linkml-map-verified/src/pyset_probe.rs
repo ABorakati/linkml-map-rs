@@ -85,6 +85,32 @@ crate::verus_only! {
     }
 
     /// Bitwise AND with `mask` always produces a value `<= mask`.
+    /// CPython's probe step `i * 5 + 1 + perturb` in 64-bit wrapping arithmetic,
+    /// before masking (`setobject.c`: `i = (i * 5 + 1 + perturb) & mask`).
+    pub open spec fn spec_probe_mix(idx: usize, perturb: u64) -> int {
+        (idx as int * 5 + 1 + perturb as int) % 0x1_0000_0000_0000_0000
+    }
+
+    /// The wrapping steps of [`next_probe`] compute [`spec_probe_mix`].
+    pub proof fn lemma_probe_mix(idx: usize, perturb: u64, a: u64, b: u64, m: u64)
+        requires
+            a as int == (idx as int * 5) % 0x1_0000_0000_0000_0000,
+            b as int == (a as int + 1) % 0x1_0000_0000_0000_0000,
+            m as int == (b as int + perturb as int) % 0x1_0000_0000_0000_0000,
+        ensures
+            m as int == spec_probe_mix(idx, perturb),
+    {
+        let n: int = 0x1_0000_0000_0000_0000;
+        let x = idx as int * 5;
+        // ((x % n + 1) % n + p) % n == (x + 1 + p) % n, folding one `% n` at a time.
+        vstd::arithmetic::div_mod::lemma_add_mod_noop(x % n + 1, perturb as int, n);
+        vstd::arithmetic::div_mod::lemma_mod_twice(x % n + 1, n);
+        vstd::arithmetic::div_mod::lemma_add_mod_noop(x % n + 1, perturb as int, n);
+        vstd::arithmetic::div_mod::lemma_add_mod_noop(x, 1 + perturb as int, n);
+        vstd::arithmetic::div_mod::lemma_add_mod_noop(x % n, 1 + perturb as int, n);
+        vstd::arithmetic::div_mod::lemma_mod_twice(x, n);
+    }
+
     pub proof fn lemma_bitand_le_mask(x: usize, mask: usize)
         ensures
             (x & mask) <= mask,
@@ -154,21 +180,23 @@ pub fn next_perturb(perturb: u64) -> u64 {
 /// CPython's perturbed probe step: `(i * 5 + 1 + perturb) & mask` in wrapping
 /// `u64` arithmetic.
 ///
-/// Overflow-free for all inputs and guaranteed `res <= mask` (hence `res < cap`
-/// whenever `mask == cap - 1` and `cap > 0`).
+/// Proved equal to that formula (`spec_probe_mix`, then `& mask`), overflow-free
+/// for all inputs, and `res <= mask` (hence `res < cap` whenever
+/// `mask == cap - 1` and `cap > 0`).
 #[cfg_attr(verus_keep_ghost, verus_spec(res =>
     ensures
+        res == (spec_probe_mix(idx, perturb) as usize) & mask,
         res <= mask,
         forall|cap: usize| is_valid_mask(mask, cap) ==> res < cap,
 ))]
 pub fn next_probe(idx: usize, perturb: u64, mask: usize) -> usize {
-    let mixed = (idx as u64)
-        .wrapping_mul(5)
-        .wrapping_add(1)
-        .wrapping_add(perturb);
+    let a = (idx as u64).wrapping_mul(5);
+    let b = a.wrapping_add(1);
+    let mixed = b.wrapping_add(perturb);
     let m = mixed as usize;
     #[cfg(verus_keep_ghost)]
     proof! {
+        lemma_probe_mix(idx, perturb, a, b, mixed);
         lemma_bitand_le_mask(m, mask);
     }
     m & mask
@@ -250,6 +278,10 @@ pub fn minused_for_add(used: usize) -> usize {
         res >= MIN_SIZE,
         cap <= usize::MAX / 2 ==> res > cap,
         res <= usize::MAX / 2 ==> res > cap,
+        // Smallest: CPython's `while (newsize <= minused) newsize <<= 1;`
+        // stops at the first power of two above `cap`, and capacity decides
+        // set iteration order.
+        res > MIN_SIZE ==> res / 2 <= cap,
 ))]
 pub fn next_capacity(cap: usize) -> usize {
     let mut newsize: usize = MIN_SIZE;
@@ -259,7 +291,7 @@ pub fn next_capacity(cap: usize) -> usize {
     }
     while newsize <= cap && newsize <= usize::MAX / 2 {
         #[cfg(verus_keep_ghost)]
-        invariant([is_valid_cap(newsize)]);
+        invariant([is_valid_cap(newsize), newsize <= MIN_SIZE || newsize / 2 <= cap]);
         #[cfg(verus_keep_ghost)]
         decreases(usize::MAX - newsize);
 
