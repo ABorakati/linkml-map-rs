@@ -454,4 +454,22 @@ mod tests {
             Err(LoadError::Value(_))
         ));
     }
+
+    // `yaml.safe_load('a: !!timestamp "2024-01-01\\n"')` is
+    // `{'a': datetime.date(2024, 1, 1)}`: `timestamp_regexp` ends in `$`, which
+    // also matches before a final newline. Two newlines do not match.
+    #[test]
+    fn tagged_timestamp_may_end_in_one_newline() {
+        let Value::Map(map) = load("a: !!timestamp \"2024-01-01\\n\"\n") else {
+            panic!("expected a mapping");
+        };
+        match &map["a"] {
+            Value::Temporal(t) => assert_eq!(t.repr(), "datetime.date(2024, 1, 1)"),
+            other => panic!("expected a date, got {other:?}"),
+        }
+        assert!(matches!(
+            safe_load_all("a: !!timestamp \"2024-01-01\\n\\n\"\n"),
+            Err(LoadError::Value(_))
+        ));
+    }
 }

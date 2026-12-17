@@ -18,3 +18,33 @@ reason: at coeff_len == CONTEXT_PRECISION the subtraction yields 0, the same as 
 
 mutant: decimal_exp::normalize_drop_count: let drop: i128 = if to_precision > to_etiny {
 reason: this takes the maximum; when to_precision == to_etiny either arm gives the same value.
+
+mutant: yaml_timestamp::scan_tz_tail: if he <= s.len() && s[he] == b':' {
+reason: at_dollar(s, he) was false just before, so he != s.len() and the two guards agree.
+
+mutant: yaml_timestamp::scan_tz_tail: let me = digit_run(s, he + 1, 3);
+reason: a third minute digit is rejected either way: with limit 3 the run is 3 long and fails `me - he == 3`; with limit 2 it stops before a digit, so at_dollar fails.
+
+mutant: yaml_timestamp::scan_fraction_tail: let kept = if fe - fs <= 6 { fe - fs } else { 6 };
+reason: at fe - fs == 6 both arms yield 6.
+
+mutant: yaml_timestamp::scan_fraction_tail: let kept = if fe - fs < 7 { fe - fs } else { 6 };
+reason: at fe - fs == 6 both arms yield 6.
+
+mutant: yaml_timestamp::scan_time_tail: let hs = if p <= s.len() && (s[p] == b'T' || s[p] == b't') {
+reason: at_dollar(s, p) was false just before, so p != s.len() and the two guards agree.
+
+mutant: yaml_timestamp::scan_time_tail: let mie = digit_run(s, he + 1, 3);
+reason: a third minute digit is rejected either way: with limit 3 the run fails `mie - he != 3`; with limit 2 the next byte is a digit, not `:`.
+
+mutant: yaml_timestamp::scan_time_tail: let se = digit_run(s, mie + 1, 3);
+reason: a third second digit is rejected either way: with limit 3 the run fails `se - mie != 3`; with limit 2 the fraction tail starts at a digit and cannot match.
+
+mutant: yaml_timestamp::scan_timestamp: if s.len() <= 5 {
+reason: a 5-byte text has no byte for the month digit at index 5, so the full scan also returns None.
+
+mutant: yaml_timestamp::scan_timestamp: if s.len() < 6 {
+reason: a 5-byte text has no byte for the month digit at index 5, so the full scan also returns None.
+
+mutant: yaml_timestamp::scan_timestamp: let ye = digit_run(s, 0, 5);
+reason: a fifth leading digit is rejected either way: with limit 5 the run fails `ye != 4`; with limit 4, s[4] is a digit, not `-`.

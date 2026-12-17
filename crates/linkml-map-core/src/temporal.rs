@@ -18,6 +18,7 @@
 use std::fmt;
 
 use linkml_map_verified::temporal_calendar;
+use linkml_map_verified::yaml_timestamp::{self, TzText};
 
 /// A calendar date (`datetime.date`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,23 +72,10 @@ impl Temporal {
                 match dt.utc_offset_minutes {
                     None => {}
                     Some(0) => out.push_str(", tzinfo=datetime.timezone.utc"),
-                    Some(minutes) => {
-                        // `repr(timedelta)`: `days` floors, `seconds` is the
-                        // non-negative remainder.
-                        let total = i64::from(minutes) * 60;
-                        let (days, seconds) = (total.div_euclid(86_400), total.rem_euclid(86_400));
-                        let mut parts = Vec::new();
-                        if days != 0 {
-                            parts.push(format!("days={days}"));
-                        }
-                        if seconds != 0 {
-                            parts.push(format!("seconds={seconds}"));
-                        }
-                        out.push_str(&format!(
-                            ", tzinfo=datetime.timezone(datetime.timedelta({}))",
-                            parts.join(", ")
-                        ));
-                    }
+                    Some(minutes) => out.push_str(&format!(
+                        ", tzinfo=datetime.timezone({})",
+                        timedelta_repr(minutes)
+                    )),
                 }
                 out.push(')');
                 out
@@ -148,121 +136,70 @@ impl DateTime {
     }
 }
 
-/// Parse a run of ASCII digits (the regular expression already guarantees the
-/// shape; this only converts).
-fn digits(s: &str) -> u32 {
-    s.bytes()
-        .fold(0u32, |acc, b| acc * 10 + u32::from(b - b'0'))
+/// `repr(timedelta(minutes=minutes))`: `days` floors, `seconds` is the
+/// non-negative remainder, and zero parts are left out.
+fn timedelta_repr(minutes: i32) -> String {
+    let total = i64::from(minutes) * 60;
+    let (days, seconds) = (total.div_euclid(86_400), total.rem_euclid(86_400));
+    let mut parts = Vec::new();
+    if days != 0 {
+        parts.push(format!("days={days}"));
+    }
+    if seconds != 0 {
+        parts.push(format!("seconds={seconds}"));
+    }
+    if parts.is_empty() {
+        parts.push("0".to_owned());
+    }
+    format!("datetime.timedelta({})", parts.join(", "))
 }
 
 impl Temporal {
     /// `SafeConstructor.construct_yaml_timestamp`: build the value from the
     /// scalar text, which must match the constructor's `timestamp_regexp`
-    /// (the implicit resolver's pattern is a subset of it).
+    /// (the implicit resolver's pattern is a subset of it). Matching the text
+    /// and converting its groups to integers is the verified kernel
+    /// [`yaml_timestamp::scan_timestamp`]; the range checks are Python's
+    /// `datetime.date`, `datetime.timezone` and `datetime.datetime`.
     ///
     /// Out-of-range fields (`2024-13-45`, hour 25, a UTC offset of a day or
     /// more) raise `ValueError` upstream, which `yaml.safe_load` lets through;
     /// they are an `Err` with Python's message here.
     pub fn from_yaml_timestamp(text: &str) -> Result<Self, String> {
-        let no_match = || format!("timestamp does not match PyYAML's pattern: {text:?}");
-        let (year, rest) = text.split_at_checked(4).ok_or_else(no_match)?;
-        if year.len() != 4 || !year.bytes().all(|b| b.is_ascii_digit()) {
-            return Err(no_match());
-        }
-        let rest = rest.strip_prefix('-').ok_or_else(no_match)?;
-        let (month, rest) = take_digits(rest, 1, 2).ok_or_else(no_match)?;
-        let rest = rest.strip_prefix('-').ok_or_else(no_match)?;
-        let (day, rest) = take_digits(rest, 1, 2).ok_or_else(no_match)?;
-
-        let (year, month, day) = (digits(year), digits(month) as u8, digits(day) as u8);
-        if !temporal_calendar::is_valid_date(year as i32, month, day) {
-            if year < 1 {
-                return Err(format!("year {year} is out of range"));
-            }
-            if !(1..=12).contains(&month) {
-                return Err("month must be in 1..12".to_owned());
-            }
-            return Err("day is out of range for month".to_owned());
-        }
-        let date = Date {
-            year: year as u16,
-            month,
-            day,
+        // PARITY: PyYAML 6.0.3 `construct_yaml_timestamp` matches the whole
+        // pattern first, so text that does not match fails (`AttributeError` on
+        // `None.groupdict()`) before any field is range-checked.
+        let fields = yaml_timestamp::scan_timestamp(text.as_bytes())
+            .ok_or_else(|| format!("timestamp does not match PyYAML's pattern: {text:?}"))?;
+        let Some(time) = fields.time else {
+            return Ok(Temporal::Date(checked_date(
+                fields.year,
+                fields.month,
+                fields.day,
+            )?));
         };
-        if rest.is_empty() {
-            return Ok(Temporal::Date(date));
-        }
-
-        // (?:[Tt]|[ \t]+)
-        let rest = match rest.strip_prefix(['T', 't']) {
-            Some(r) => r,
-            None => {
-                let r = rest.trim_start_matches([' ', '\t']);
-                if r.len() == rest.len() {
-                    return Err(no_match());
-                }
-                r
-            }
-        };
-        let (hour, rest) = take_digits(rest, 1, 2).ok_or_else(no_match)?;
-        let rest = rest.strip_prefix(':').ok_or_else(no_match)?;
-        let (minute, rest) = take_digits(rest, 2, 2).ok_or_else(no_match)?;
-        let rest = rest.strip_prefix(':').ok_or_else(no_match)?;
-        let (second, mut rest) = take_digits(rest, 2, 2).ok_or_else(no_match)?;
-
-        // (?:\.(?P<fraction>[0-9]*))?
-        let mut microsecond = 0;
-        if let Some(after_dot) = rest.strip_prefix('.') {
-            let n = after_dot.bytes().take_while(u8::is_ascii_digit).count();
-            let fraction = &after_dot[..n];
-            rest = &after_dot[n..];
-            if !fraction.is_empty() {
-                // `fraction[:6]` right-padded with zeros to six digits.
-                let kept = &fraction[..fraction.len().min(6)];
-                microsecond = digits(kept) * 10u32.pow(6 - kept.len() as u32);
-            }
-        }
-
-        // (?:[ \t]*(?P<tz>Z|(?P<tz_sign>[-+])(?P<tz_hour>[0-9][0-9]?)(?::(?P<tz_minute>[0-9][0-9]))?))?
-        let mut utc_offset_minutes = None;
-        if !rest.is_empty() {
-            let tz = rest.trim_start_matches([' ', '\t']);
-            if tz == "Z" {
-                utc_offset_minutes = Some(0);
-            } else {
-                let sign: i32 = match tz.as_bytes().first() {
-                    Some(b'-') => -1,
-                    Some(b'+') => 1,
-                    _ => return Err(no_match()),
-                };
-                let (tz_hour, tz_rest) = take_digits(&tz[1..], 1, 2).ok_or_else(no_match)?;
-                let tz_minute = if tz_rest.is_empty() {
-                    ""
-                } else {
-                    let m = tz_rest.strip_prefix(':').ok_or_else(no_match)?;
-                    if m.len() != 2 || !m.bytes().all(|b| b.is_ascii_digit()) {
-                        return Err(no_match());
-                    }
-                    m
-                };
-                let minutes = digits(tz_hour) as i32 * 60 + digits(tz_minute) as i32;
-                let signed_minutes = sign * minutes;
-                if !temporal_calendar::is_valid_tz_offset_minutes(signed_minutes) {
-                    return Err(
+        // PARITY: the `timezone(delta)` argument is built before
+        // `datetime.datetime(...)` is called, so an out-of-range offset is
+        // reported ahead of an out-of-range date or time.
+        let utc_offset_minutes = match time.tz {
+            TzText::Naive => None,
+            TzText::Utc => Some(0),
+            TzText::OffsetMinutes(minutes) => {
+                if !temporal_calendar::is_valid_tz_offset_minutes(minutes) {
+                    // CPython's `new_timezone`: "... not %R." of the timedelta.
+                    return Err(format!(
                         "offset must be a timedelta strictly between -timedelta(hours=24) \
-                         and timedelta(hours=24)"
-                            .to_owned(),
-                    );
+                         and timedelta(hours=24), not {}.",
+                        timedelta_repr(minutes)
+                    ));
                 }
-                utc_offset_minutes = Some(signed_minutes);
+                Some(minutes)
             }
-        }
-
-        let (hour, minute, second) = (
-            digits(hour) as u8,
-            digits(minute) as u8,
-            digits(second) as u8,
-        );
+        };
+        // `datetime.datetime` checks the date, then the time.
+        let date = checked_date(fields.year, fields.month, fields.day)?;
+        let (hour, minute, second, microsecond) =
+            (time.hour, time.minute, time.second, time.microsecond);
         if !temporal_calendar::is_valid_time(hour, minute, second, microsecond) {
             if hour > 23 {
                 return Err("hour must be in 0..23".to_owned());
@@ -283,10 +220,19 @@ impl Temporal {
     }
 }
 
-/// Split off between `min` and `max` leading ASCII digits (greedy).
-fn take_digits(s: &str, min: usize, max: usize) -> Option<(&str, &str)> {
-    let n = s.bytes().take_while(u8::is_ascii_digit).count().min(max);
-    (n >= min).then(|| s.split_at(n))
+/// `datetime.date(year, month, day)`'s range checks (`check_date_args`), in
+/// its order and with its messages.
+fn checked_date(year: u16, month: u8, day: u8) -> Result<Date, String> {
+    if !temporal_calendar::is_valid_date(i32::from(year), month, day) {
+        if year < 1 {
+            return Err(format!("year {year} is out of range"));
+        }
+        if !(1..=12).contains(&month) {
+            return Err("month must be in 1..12".to_owned());
+        }
+        return Err("day is out of range for month".to_owned());
+    }
+    Ok(Date { year, month, day })
 }
 
 impl fmt::Display for Date {
@@ -383,5 +329,97 @@ mod tests {
             assert!(Temporal::from_yaml_timestamp(bad).is_err(), "{bad}");
         }
         assert_eq!(show("2024-02-29"), "2024-02-29");
+    }
+
+    fn err(text: &str) -> String {
+        Temporal::from_yaml_timestamp(text).unwrap_err()
+    }
+
+    const OFFSET_RANGE: &str =
+        "offset must be a timedelta strictly between -timedelta(hours=24) and timedelta(hours=24)";
+
+    // `timestamp_regexp` ends in `$`, which also matches before a final `\n`
+    // (`yaml.safe_load('!!timestamp "2024-01-01\\n"')` is `date(2024, 1, 1)`).
+    #[test]
+    fn trailing_newline_matches_like_python_dollar() {
+        assert_eq!(show("2024-01-01\n"), "2024-01-01");
+        assert_eq!(show("2024-01-01 10:00:00\n"), "2024-01-01 10:00:00");
+        assert_eq!(show("2024-01-01T10:00:00Z\n"), "2024-01-01 10:00:00+00:00");
+        assert_eq!(show("2024-01-01 10:00:00.\n"), "2024-01-01 10:00:00");
+        assert_eq!(
+            show("2024-01-01 10:00:00 +05:00\n"),
+            "2024-01-01 10:00:00+05:00"
+        );
+        let no_match = |t: &str| err(t).starts_with("timestamp does not match");
+        assert!(no_match("2024-01-01\n\n"));
+        assert!(no_match("2024-01-01\r"));
+        assert!(no_match("2024-01-01 10:00:00 \n"));
+        assert!(no_match("2024-01-01 10:00:00+05:\n"));
+    }
+
+    // Upstream matches the whole pattern before converting anything, builds the
+    // `timezone` before calling `datetime(...)`, and `datetime(...)` checks the
+    // date before the time. Expected messages from `str(exc)` under CPython 3.13.
+    #[test]
+    fn errors_come_in_upstream_order() {
+        // No match wins over out-of-range fields (`AttributeError` upstream).
+        for text in [
+            "2024-13-01x",
+            "0000-01-01 x",
+            "2024-02-30T",
+            "2024-13-45 25:00",
+        ] {
+            assert!(
+                err(text).starts_with("timestamp does not match"),
+                "{text}: {}",
+                err(text)
+            );
+        }
+        // The offset is checked before the date and the time.
+        assert_eq!(
+            err("2024-13-01 10:00:00+24:00"),
+            format!("{OFFSET_RANGE}, not datetime.timedelta(days=1).")
+        );
+        assert_eq!(
+            err("0000-01-01 25:00:00+24"),
+            format!("{OFFSET_RANGE}, not datetime.timedelta(days=1).")
+        );
+        assert_eq!(
+            err("2024-01-01 25:00:00-24:00"),
+            format!("{OFFSET_RANGE}, not datetime.timedelta(days=-1).")
+        );
+        assert_eq!(
+            err("2024-01-01 10:00:00-23:60"),
+            format!("{OFFSET_RANGE}, not datetime.timedelta(days=-1).")
+        );
+        assert_eq!(
+            err("2024-01-01 10:00:00+99:99"),
+            format!("{OFFSET_RANGE}, not datetime.timedelta(days=4, seconds=16740).")
+        );
+        assert_eq!(
+            err("9999-12-31 23:59:59.9999999-99:99"),
+            format!("{OFFSET_RANGE}, not datetime.timedelta(days=-5, seconds=69660).")
+        );
+        // Then the date, then the time.
+        assert_eq!(err("0000-13-40 10:00:00"), "year 0 is out of range");
+        assert_eq!(err("2024-00-01"), "month must be in 1..12");
+        assert_eq!(err("2024-01-00"), "day is out of range for month");
+        assert_eq!(err("2024-02-30 25:00:00"), "day is out of range for month");
+        assert_eq!(err("2024-01-01 25:61:00"), "hour must be in 0..23");
+        assert_eq!(err("2024-01-01 10:60:60"), "minute must be in 0..59");
+        assert_eq!(err("2024-01-01 10:00:60"), "second must be in 0..59");
+        // In range: `+5:99` is `timedelta(hours=5, minutes=99)`.
+        assert_eq!(
+            show("2024-01-01 10:00:00+5:99"),
+            "2024-01-01 10:00:00+06:39"
+        );
+        assert_eq!(
+            show("2024-01-01 10:00:00+23:59"),
+            "2024-01-01 10:00:00+23:59"
+        );
+        assert_eq!(
+            show("2024-01-01 10:00:00-00:00"),
+            "2024-01-01 10:00:00+00:00"
+        );
     }
 }
