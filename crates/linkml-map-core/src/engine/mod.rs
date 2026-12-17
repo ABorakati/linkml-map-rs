@@ -781,7 +781,7 @@ impl<'s> ObjectTransformer<'s> {
             }
         }
 
-        self.with_synthesized_id(tgt_attrs, &class_deriv)
+        self.with_synthesized_id(tgt_attrs, class_deriv)
     }
 
     /// Like [`map_object_with_type`] but takes an explicit [`ClassDerivation`]
@@ -1028,6 +1028,7 @@ impl<'s> ObjectTransformer<'s> {
     ///
     /// Returns `raw` unchanged when neither mapping table is present.  When both
     /// are absent the mapping block is a no-op, matching Python behaviour.
+    #[allow(clippy::too_many_arguments)]
     fn apply_value_mappings(
         &self,
         raw: Value,
@@ -1043,8 +1044,14 @@ impl<'s> ObjectTransformer<'s> {
         // PARITY: `if (slot_derivation.value_mappings or slot_derivation.expression_mappings)`
         // (object_transformer.py::_derive_slot): an empty mapping table is falsy,
         // so `value_mappings: {}` leaves the value alone rather than nulling it.
-        if slot_deriv.value_mappings.as_ref().is_none_or(|m| m.is_empty())
-            && slot_deriv.expression_mappings.as_ref().is_none_or(|m| m.is_empty())
+        if slot_deriv
+            .value_mappings
+            .as_ref()
+            .is_none_or(|m| m.is_empty())
+            && slot_deriv
+                .expression_mappings
+                .as_ref()
+                .is_none_or(|m| m.is_empty())
         {
             return Ok(raw);
         }
@@ -6648,9 +6655,10 @@ mod lookup_index_tests {
             sd.insert(s.name.clone(), s);
         }
         cd.slot_derivations = Some(sd);
-        let mut spec = TransformationSpecification::default();
-        spec.class_derivations = Some(vec![cd]);
-        spec
+        TransformationSpecification {
+            class_derivations: Some(vec![cd]),
+            ..Default::default()
+        }
     }
 
     fn join_alias(alias: &str, table: &str, src_key: &str) -> AliasedClass {

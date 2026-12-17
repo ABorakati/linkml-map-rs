@@ -53,13 +53,16 @@ fn value_to_key(v: &Value) -> String {
 /// `LookupIndex` is `Send + Sync` — it contains only `String` and
 /// [`Value`], so a built index wrapped in [`Arc`] can be shared across
 /// rayon / tokio worker threads with zero per-row cloning.
+/// Rows of one table grouped under a key string.
+type RowsByKey = HashMap<String, Vec<IndexMap<String, Value>>>;
+
 #[derive(Debug, Default, Clone)]
 pub struct LookupIndex {
     /// table_name → (key_column, key_value_string → rows)
-    tables: HashMap<String, (String, HashMap<String, Vec<IndexMap<String, Value>>>)>,
+    tables: HashMap<String, (String, RowsByKey)>,
     /// table_name → rows again, under the key as `_parse_numeric` reads it (`"007"` → `7`),
     /// for a probe whose key has been parsed already. Consulted only after an exact miss.
-    parsed_keys: HashMap<String, HashMap<String, Vec<IndexMap<String, Value>>>>,
+    parsed_keys: HashMap<String, RowsByKey>,
 }
 
 impl LookupIndex {
@@ -116,8 +119,8 @@ impl LookupIndex {
         coerce: impl Fn(&Value) -> Value,
         parsed_keys: bool,
     ) {
-        let mut index: HashMap<String, Vec<IndexMap<String, Value>>> = HashMap::new();
-        let mut parsed: HashMap<String, Vec<IndexMap<String, Value>>> = HashMap::new();
+        let mut index: RowsByKey = HashMap::new();
+        let mut parsed: RowsByKey = HashMap::new();
         for row in rows {
             if let Value::Map(m) = row
                 && let Some(key_val) = m.get(key_column)

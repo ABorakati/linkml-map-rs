@@ -385,7 +385,7 @@ fn fk_parallel_bench(n_rows: usize) -> Result<()> {
         CompiledExprs::build(&spec).map_err(|e| anyhow::anyhow!("compile exprs: {e}"))?;
 
     // ── Synthesize N_ENTITIES entities + n_rows mapping rows
-    let n_entities: usize = (n_rows / 100).max(20).min(1000);
+    let n_entities: usize = (n_rows / 100).clamp(20, 1000);
 
     let entities_json: serde_json::Value = {
         let mut obj = serde_json::Map::new();
