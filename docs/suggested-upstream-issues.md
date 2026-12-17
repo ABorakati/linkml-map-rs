@@ -78,6 +78,16 @@ The pin-drift reviews [`upstream-sync-2026-10-27.md`](upstream-sync-2026-10-27.m
 - `perform_unit_conversion` ignores `unit_conversion` on a slot with no `populated_from` (`source_obj.get(None)`)
   and writes a `None` key when `target_magnitude_slot` is set without `target_unit_slot`; `convert_units` with an
   offset unit (for example `Cel` to `K`) raises "Ambiguous operation with offset unit".
+- `perform_unit_conversion` converts a unit given only by `source_unit` or by a structured value in UCUM (`system`
+  starts as `UnitSystem.UCUM`), so `source_unit: inch` fails ("'inch' is not a valid UCUM unit") while a schema
+  `unit: {symbol: inch}` on the same slot converts in pint.
+- An `expression_mappings` entry with no value (`{K: {key: K}}`) passes spec loading, then fails at map time with
+  `'NoneType' object has no attribute 'strip'` from `_eval_expr`; a non-string value fails pre-flight with a bare
+  `TypeError: compile() arg 1 must be a string`.
+- A `uri` / `curie` range rewrites a value only in `map_object`'s type branch, so only a type-ranged source slot is
+  rewritten (never a `value`, an `expr` or `uriorcurie`), and a value the converter cannot rewrite (an unknown
+  prefix, a URI given for `uri`, a CURIE given for `curie`) silently becomes `None`. The converter holds only the
+  schema's own `prefixes` and the specification's, not those of imports or `default_curi_maps`.
 - `Decimal.normalize()` in content-id canonicalisation rounds to 28 digits, so ids for values differing beyond
   digit 28 merge; it also raises `decimal.Overflow` above exponent 999999 and silently rounds below -1000026.
 - `--source-type X` with directory input forces `X` on every class derivation, so a second block over another table

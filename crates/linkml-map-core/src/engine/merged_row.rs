@@ -26,7 +26,7 @@ use std::sync::Arc;
 use indexmap::IndexMap;
 use linkml_map_verified::merged_row::{MergeKey, MergeValue, plan_merge};
 
-use super::{ObjectTransformer, join_source_key};
+use super::{ObjectTransformer, join_keys, join_source_key};
 use crate::{
     datamodel::ClassDerivation,
     error::{Error, Result},
@@ -255,11 +255,9 @@ impl ObjectTransformer<'_> {
         else {
             return Err(Error::Python(format!("KeyError: {table_name:?}")));
         };
-        let Some(source_key) = join_source_key(ac) else {
-            return Err(Error::Python(format!(
-                "ValueError: Join {table_name:?} must specify 'join_on' or both 'source_key' and 'lookup_key'"
-            )));
-        };
+        // PARITY: `join_keys(spec)` needs both sides, though only the source key
+        // is read here.
+        let (source_key, _) = join_keys(ac, table_name)?;
         let key_str = match source_map.get(source_key) {
             Some(Value::Str(s)) => s.clone(),
             Some(Value::Int(i)) => i.to_string(),

@@ -344,11 +344,9 @@ fn classify_input_val(v: &Value) -> InputValKind {
         Value::Decimal(_) => InputValKind::Decimal,
         Value::Str(_) => InputValKind::Str,
         Value::Temporal(_) => InputValKind::Temporal,
-        Value::List(_)
-        | Value::Map(_)
-        | Value::Dict(_)
-        | Value::Tuple(_)
-        | Value::Set(_) => InputValKind::Collection,
+        Value::List(_) | Value::Map(_) | Value::Dict(_) | Value::Tuple(_) | Value::Set(_) => {
+            InputValKind::Collection
+        }
         Value::Complex(_) => InputValKind::Complex,
     }
 }
@@ -359,8 +357,8 @@ fn classify_input_val(v: &Value) -> InputValKind {
 /// A value whose source range is a type is cast to the requested target type:
 /// `string` -> `str(v)`, `integer` -> `int(v)`, `float`/`double` -> `float(v)`;
 /// any other target (or none) hands the value back unchanged. The `uri` and
-/// `curie` branches (`expand_curie`/`compress_uri`) are applied afterwards by
-/// `coerce_uri_curie`.
+/// `curie` branches (`expand_curie`/`compress_uri`) are the engine's
+/// `ObjectTransformer::map_object_type_value`.
 ///
 /// # Errors
 /// A value Python's constructor would reject (`int("abc")`, `float([])`).

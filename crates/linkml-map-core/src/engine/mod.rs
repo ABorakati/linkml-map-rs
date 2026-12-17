@@ -1014,18 +1014,6 @@ impl<'s> ObjectTransformer<'s> {
             index,
         )?;
 
-        // ── URI / CURIE coercion (applied after other coercions) ──────────────
-        //
-        // When the slot derivation declares `range: uri` or `range: uriorcurie`,
-        // expand any CURIE value to a full URI using the source schema's prefix
-        // map.  When `range: curie`, compress an absolute URI to a CURIE.
-        // This mirrors Python `ObjectTransformer._coerce_uri` behaviour.
-        if !v.is_null()
-            && let Some(target_range) = slot_deriv.range.as_deref()
-        {
-            v = self.coerce_uri_curie(v, target_range);
-        }
-
         Ok(v)
     }
 
@@ -1077,7 +1065,14 @@ impl<'s> ObjectTransformer<'s> {
             .as_ref()
             .and_then(|em| em.get(&key))
         {
-            let expr = kv.value.as_ref().and_then(|v| v.as_str()).unwrap_or("None");
+            // PARITY: `self._eval_expr(em_hit.value, ...)` with a `None` value raises
+            // in `_eval_expr` (`expr.strip()`), before any evaluation.
+            let Some(value) = kv.value.as_ref().filter(|v| !v.is_null()) else {
+                return Err(Error::Python(
+                    "AttributeError: 'NoneType' object has no attribute 'strip'".to_owned(),
+                ));
+            };
+            let expr = value.as_str().unwrap_or("None");
             self.eval_expr_for_slot(
                 expr,
                 source_map,
@@ -1394,13 +1389,13 @@ impl<'s> ObjectTransformer<'s> {
             None => None,
         };
         // The unit system used for conversion follows the source slot's
-        // metaslot (Python derives it the same way); units supplied only via the
-        // spec or a structured value carry no metaslot, so default to `Other`
-        // (a plain pint registry).
+        // metaslot (Python derives it the same way).
+        // PARITY: functions/unit_conversion.py::perform_unit_conversion starts from
+        // `system = UnitSystem.UCUM` and changes it only for a schema unit, so a
+        // unit given only by the spec or by a structured value converts in UCUM.
         let unit_system = schema_unit_ref
             .as_ref()
-            .map(|u| u.system)
-            .unwrap_or(crate::schema::UnitSystem::Other);
+            .map_or(crate::schema::UnitSystem::Ucum, |u| u.system);
         let schema_unit: Option<String> = schema_unit_ref.as_ref().map(|u| u.code.clone());
         let spec_unit = uc.source_unit.clone();
 
@@ -1410,8 +1405,9 @@ impl<'s> ObjectTransformer<'s> {
             return Err(Error::SlotTransform {
                 class: source_type.to_string(),
                 slot: slot_deriv.name.clone(),
+                // PARITY: upstream's `ValueError` text.
                 cause: format!(
-                    "mismatch in source units for slot '{src_key}': schema unit \
+                    "ValueError: Mismatch in source units for slot '{src_key}': schema unit \
                          '{su}' vs. transformation spec '{pu}'"
                 ),
             });
@@ -1441,8 +1437,10 @@ impl<'s> ObjectTransformer<'s> {
                     return Err(Error::SlotTransform {
                         class: source_type.to_string(),
                         slot: slot_deriv.name.clone(),
+                        // PARITY: `curr_v.get(uc.source_unit_slot)` on a non-dict.
                         cause: format!(
-                            "source_unit_slot set but value for '{src_key}' is not a map"
+                            "AttributeError: '{}' object has no attribute 'get'",
+                            value_type_name(curr_v)
                         ),
                     });
                 }
@@ -1456,7 +1454,7 @@ impl<'s> ObjectTransformer<'s> {
                             class: source_type.to_string(),
                             slot: slot_deriv.name.clone(),
                             cause: format!(
-                                "value unit '{u}' does not match expected '{fu}' \
+                                "ValueError: Value unit '{u}' does not match expected '{fu}' \
                                      for slot '{src_key}'"
                             ),
                         });
@@ -1467,7 +1465,10 @@ impl<'s> ObjectTransformer<'s> {
                     return Err(Error::SlotTransform {
                         class: source_type.to_string(),
                         slot: slot_deriv.name.clone(),
-                        cause: format!("missing unit in structured value for slot '{src_key}'"),
+                        cause: format!(
+                            "ValueError: Missing unit in structured value for slot '{src_key}': {}",
+                            value_to_string_key(curr_v)
+                        ),
                     });
                 }
             }
@@ -1485,7 +1486,8 @@ impl<'s> ObjectTransformer<'s> {
                         class: source_type.to_string(),
                         slot: slot_deriv.name.clone(),
                         cause: format!(
-                            "missing magnitude in structured value for slot '{src_key}'"
+                            "ValueError: Missing magnitude in structured value for slot '{src_key}': {}",
+                            value_to_string_key(curr_v)
                         ),
                     });
                 }
@@ -1564,54 +1566,91 @@ impl<'s> ObjectTransformer<'s> {
         }
     }
 
-    /// Apply URI expansion or CURIE compression to a value based on the
-    /// target range name.
+    /// The type branch of upstream `ObjectTransformer.map_object` for one value:
+    /// `str` / `int` / `float` casts, and `expand_curie` / `compress_uri` for a
+    /// `uri` / `curie` target.
     ///
-    /// - `"uri"` / `"uriorcurie"` → expand CURIEs to full URIs (already-
-    ///   absolute URIs pass through unchanged).
-    /// - `"curie"` → compress full URIs to CURIEs (already-CURIE strings
-    ///   pass through unchanged).
-    ///
-    /// Lists are mapped element-wise.  Non-string scalars and maps are
-    /// returned unchanged.  When the schema provider cannot perform the
-    /// conversion (unknown prefix / no prefix map), the value is returned
-    /// unchanged (safe no-op).
-    fn coerce_uri_curie(&self, v: Value, target_range: &str) -> Value {
+    /// PARITY: upstream rewrites identifiers only here (`if target_type == "uri":
+    /// return self.expand_curie(source_obj)`, `if target_type == "curie": return
+    /// self.compress_uri(source_obj)`), which `_map_value_by_range` reaches only on
+    /// the full post-processing of a source class slot. So `uriorcurie`, a `value`,
+    /// an `expr` and a hidden slot are never rewritten, and the converter's `None`
+    /// for a value it cannot rewrite is the result.
+    fn map_object_type_value(&self, v: &Value, target_range: Option<&str>) -> Result<Value> {
         match target_range {
-            "uri" | "uriorcurie" => self.apply_to_strings(v, |s| {
-                if let Some(ss) = self.source_schema {
-                    ss.expand_curie(s).unwrap_or_else(|| s.to_owned())
-                } else {
-                    s.to_owned()
-                }
-            }),
-            "curie" => self.apply_to_strings(v, |s| {
-                if let Some(ss) = self.source_schema {
-                    ss.compress_uri(s).unwrap_or_else(|| s.to_owned())
-                } else {
-                    s.to_owned()
-                }
-            }),
-            _ => v,
+            Some("uri") => self.expand_curie(v),
+            Some("curie") => Ok(self.compress_uri(v)),
+            _ => coerce::map_object_type_value(v, target_range),
         }
     }
 
-    /// Map a string-transform function over a [`Value`], applying it to every
-    /// string leaf while leaving non-string scalars and maps unchanged.
-    fn apply_to_strings<F>(&self, v: Value, f: F) -> Value
-    where
-        F: Fn(&str) -> String + Copy,
-    {
-        match v {
-            Value::Str(s) => Value::Str(f(&s)),
-            Value::List(items) => Value::List(
-                items
-                    .into_iter()
-                    .map(|i| self.apply_to_strings(i, f))
-                    .collect(),
-            ),
-            other => other,
+    /// Upstream `Transformer.expand_curie`: `curies.Converter.expand` over the
+    /// source schema's prefixes and the specification's `prefixes`.
+    ///
+    /// # Errors
+    /// `Converter.expand` partitions its argument on `:`, so a string without
+    /// one (`NoCURIEDelimiterError`) and a non-string (`AttributeError`) raise.
+    fn expand_curie(&self, v: &Value) -> Result<Value> {
+        let Value::Str(curie) = v else {
+            return Err(Error::Python(format!(
+                "AttributeError: '{}' object has no attribute 'partition'",
+                value_type_name(v)
+            )));
+        };
+        let Some((prefix, local)) = curie.split_once(':') else {
+            return Err(Error::Python(format!(
+                "NoCURIEDelimiterError: {curie} does not appear to be a CURIE - missing a delimiter"
+            )));
+        };
+        if let Some(base) = self
+            .spec_prefixes()
+            .find_map(|(p, base)| (p == prefix).then_some(base))
+        {
+            return Ok(Value::Str(format!("{base}{local}")));
         }
+        Ok(self
+            .source_schema
+            .and_then(|ss| ss.expand_curie(curie))
+            .map_or(Value::Null, Value::Str))
+    }
+
+    /// Upstream `Transformer.compress_uri`: `curies.Converter.compress`, the
+    /// longest matching URI prefix of the source schema's and the specification's
+    /// prefixes, else `None` (a non-string is compared as `str(v)`, which no
+    /// prefix the engine reads here matches).
+    fn compress_uri(&self, v: &Value) -> Value {
+        let Value::Str(uri) = v else {
+            return Value::Null;
+        };
+        let from_schema = self.source_schema.and_then(|ss| ss.compress_uri(uri));
+        // The length of the URI prefix a compressed CURIE replaced.
+        let matched = |curie: &str| uri.len() - curie.split_once(':').map_or(0, |(_, l)| l.len());
+        let from_spec = self
+            .spec_prefixes()
+            .filter(|(_, base)| !base.is_empty() && uri.starts_with(base) && uri.len() > base.len())
+            .max_by_key(|(_, base)| base.len())
+            .map(|(p, base)| format!("{p}:{}", &uri[base.len()..]));
+        match (from_schema, from_spec) {
+            (Some(a), Some(b)) => Value::Str(if matched(&b) > matched(&a) { b } else { a }),
+            (Some(c), None) | (None, Some(c)) => Value::Str(c),
+            (None, None) => Value::Null,
+        }
+    }
+
+    /// The specification's `prefixes`, as `(prefix, URI prefix)` pairs. The
+    /// prefix is the mapping's key: upstream's `KeyVal.key`, which the engine's
+    /// normalisation of the `{prefix: uri}` short form does not keep.
+    fn spec_prefixes(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.spec
+            .prefixes
+            .iter()
+            .flatten()
+            .filter_map(|(prefix, kv)| {
+                kv.value
+                    .as_ref()
+                    .and_then(serde_json::Value::as_str)
+                    .map(|base| (prefix.as_str(), base))
+            })
     }
 
     // ── Expression evaluation ─────────────────────────────────────────────────
@@ -2166,20 +2205,22 @@ impl<'s> ObjectTransformer<'s> {
             RangeKind::Type(_) if source_slot.multivalued => match v {
                 Value::List(items) => items
                     .iter()
-                    .map(|item| coerce::map_object_type_value(item, target_range))
+                    .map(|item| self.map_object_type_value(item, target_range))
                     .collect::<Result<Vec<_>>>()
                     .map(Value::List),
                 Value::Map(m) => m
                     .iter()
                     .map(|(k, item)| {
-                        coerce::map_object_type_value(item, target_range).map(|c| (k.clone(), c))
+                        self.map_object_type_value(item, target_range)
+                            .map(|c| (k.clone(), c))
                     })
                     .collect::<Result<_>>()
                     .map(Value::Map),
-                scalar => coerce::map_object_type_value(scalar, target_range)
+                scalar => self
+                    .map_object_type_value(scalar, target_range)
                     .map(|c| Value::List(vec![c])),
             },
-            RangeKind::Type(_) => coerce::map_object_type_value(v, target_range),
+            RangeKind::Type(_) => self.map_object_type_value(v, target_range),
             RangeKind::None => Ok(v.clone()),
         }
     }
@@ -2413,7 +2454,9 @@ impl<'s> ObjectTransformer<'s> {
                     };
                     // `join_key, _ = join_keys(join_spec)`: the parent-side key, which the
                     // merge keeps unmarked.
-                    let join_key = join_source_key(spec).unwrap_or_default();
+                    // PARITY: `join_keys` raises here too for a pre-joined row, whose
+                    // keys `_resolve_joined_row` never read.
+                    let (join_key, _) = join_keys(spec, nested_source)?;
                     let merged_row = MergedRow::merge(
                         source_map,
                         merged,
@@ -2656,12 +2699,20 @@ impl<'s> ObjectTransformer<'s> {
             Some(SerializationSyntaxType::Yaml) => {
                 // PARITY (approximate): `yaml.safe_load(v)`. serde_yaml_ng reads
                 // YAML 1.2 scalars where PyYAML reads 1.1 (`yes`, `017`, ...).
+                // PARITY: PyYAML reads anything but a string as a stream, so a
+                // non-string raises (`'dict' object has no attribute 'read'`).
                 let Value::Str(sv) = &v else {
-                    return Ok(v);
+                    return Err(slot_err(format!(
+                        "'{}' object has no attribute 'read'",
+                        value_type_name(&v)
+                    )));
                 };
                 serde_yaml_ng::from_str::<Value>(sv).map_err(|e| slot_err(e.to_string()))
             }
-            Some(other) => Err(slot_err(format!("Unknown syntax: {other:?}"))),
+            // PARITY: `f"Unknown syntax: {syntax}"` prints the enum's text, `TURTLE`.
+            Some(SerializationSyntaxType::Turtle) => {
+                Err(slot_err("Unknown syntax: TURTLE".to_owned()))
+            }
             None => Err(slot_err(format!(
                 "Cannot convert single valued to multivalued: {}; no delimiter",
                 value_to_string_key(&v)
@@ -2955,6 +3006,26 @@ fn float_to_value(f: f64) -> Value {
 /// "must specify 'join_on' or both 'source_key' and 'lookup_key'".
 fn join_source_key(ac: &AliasedClass) -> Option<&str> {
     ac.source_key.as_deref().or(ac.join_on.as_deref())
+}
+
+/// Upstream `utils/join_utils.py::join_keys`: a join's `(source_key,
+/// lookup_key)`, each side falling back to `join_on` (Python truthiness).
+///
+/// # Errors
+/// A side left unresolved raises `ValueError`.
+fn join_keys<'a>(ac: &'a AliasedClass, alias: &str) -> Result<(&'a str, &'a str)> {
+    let side = |key: &'a Option<String>| {
+        key.as_deref()
+            .filter(|k| !k.is_empty())
+            .or(ac.join_on.as_deref())
+            .filter(|k| !k.is_empty())
+    };
+    match (side(&ac.source_key), side(&ac.lookup_key)) {
+        (Some(source), Some(lookup)) => Ok((source, lookup)),
+        _ => Err(Error::Python(format!(
+            "ValueError: Join {alias:?} must specify 'join_on' or both 'source_key' and 'lookup_key'"
+        ))),
+    }
 }
 
 /// Python's `str(v)`, the key `_apply_mappings` / `_nullify_missing_values`
@@ -6716,12 +6787,14 @@ mod lookup_index_tests {
         }
     }
 
-    fn join_alias(alias: &str, table: &str, src_key: &str) -> AliasedClass {
+    /// A join on `src_key` of the row and `lookup_key` of the table: upstream's
+    /// `join_keys` needs both sides.
+    fn join_alias(alias: &str, table: &str, src_key: &str, lookup_key: &str) -> AliasedClass {
         AliasedClass {
             alias: alias.to_string(),
             class_named: Some(table.to_string()),
             source_key: Some(src_key.to_string()),
-            lookup_key: None,
+            lookup_key: Some(lookup_key.to_string()),
             join_on: None,
         }
     }
@@ -6743,7 +6816,7 @@ mod lookup_index_tests {
         let mut joins: IndexMap<String, AliasedClass> = IndexMap::new();
         joins.insert(
             "demo".to_string(),
-            join_alias("demo", "demographics", "pid"),
+            join_alias("demo", "demographics", "pid", "patient_id"),
         );
 
         let spec = make_spec(
@@ -6783,7 +6856,7 @@ mod lookup_index_tests {
             let mut joins: IndexMap<String, AliasedClass> = IndexMap::new();
             joins.insert(
                 "demo".to_string(),
-                join_alias("demo", "demographics", "pid"),
+                join_alias("demo", "demographics", "pid", "patient_id"),
             );
             Some(joins)
         };
@@ -6822,7 +6895,10 @@ mod lookup_index_tests {
         li.register_table("sc", &demo_rows, "patient_id");
 
         let mut joins: IndexMap<String, AliasedClass> = IndexMap::new();
-        joins.insert("sc".to_string(), join_alias("sc", "scores", "pid"));
+        joins.insert(
+            "sc".to_string(),
+            join_alias("sc", "scores", "pid", "patient_id"),
+        );
 
         let spec = make_spec(
             "Result",
@@ -6862,7 +6938,10 @@ mod lookup_index_tests {
         li.register_table("v", &visits, "patient_id");
 
         let mut joins: IndexMap<String, AliasedClass> = IndexMap::new();
-        joins.insert("v".to_string(), join_alias("v", "visits", "pid"));
+        joins.insert(
+            "v".to_string(),
+            join_alias("v", "visits", "pid", "patient_id"),
+        );
 
         let spec = make_spec(
             "Summary",
@@ -6935,7 +7014,7 @@ mod lookup_index_tests {
         // `joins[nested_source]`. Source key column is `subject_id`.
         joins.insert(
             "readings".to_string(),
-            join_alias("readings", "readings", "subject_id"),
+            join_alias("readings", "readings", "subject_id", "subject_id"),
         );
 
         let spec = make_spec(
@@ -6984,7 +7063,7 @@ mod lookup_index_tests {
         let mut joins: IndexMap<String, AliasedClass> = IndexMap::new();
         joins.insert(
             "readings".to_string(),
-            join_alias("readings", "readings", "subject_id"),
+            join_alias("readings", "readings", "subject_id", "subject_id"),
         );
 
         let spec = make_spec(
@@ -7061,7 +7140,7 @@ mod lookup_index_tests {
         let mut joins: IndexMap<String, AliasedClass> = IndexMap::new();
         joins.insert(
             "readings".to_string(),
-            join_alias("readings", "readings", "subject_id"),
+            join_alias("readings", "readings", "subject_id", "subject_id"),
         );
 
         // Parent class must be "Result" so the target-schema slot lookup matches.

@@ -21,7 +21,7 @@ use std::borrow::Cow;
 use indexmap::IndexMap;
 
 use super::{
-    LookupIndex, MergedRow, ObjectIndex, ObjectTransformer, induced_slot_cow, join_source_key,
+    LookupIndex, MergedRow, ObjectIndex, ObjectTransformer, induced_slot_cow, join_keys,
     merged_row::ambiguous_column_error, value_to_string_key, value_type_name,
 };
 use crate::{
@@ -188,11 +188,9 @@ impl<'s> ObjectTransformer<'s> {
         source_map: &IndexMap<String, Value>,
     ) -> Result<Value> {
         let table = alias;
-        let Some(source_key) = join_source_key(ac) else {
-            return Err(Error::Python(format!(
-                "ValueError: Join {alias:?} must specify 'join_on' or both 'source_key' and 'lookup_key'"
-            )));
-        };
+        // PARITY: `join_keys(spec)` needs both sides, though only the source key
+        // is read here.
+        let (source_key, _) = join_keys(ac, alias)?;
         let Some(key) = source_map.get(source_key).filter(|kv| !kv.is_null()) else {
             return Ok(Value::Null);
         };

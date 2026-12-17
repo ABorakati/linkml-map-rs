@@ -71,34 +71,83 @@ into the table above) or delete them.
 
 | Module | Items |
 | --- | --- |
-| `model.rs` | `select_branch`: the executable twin of the model's `spec_select_branch`, proved equal to it. Only [`tests/slot_precedence_link.rs`](../crates/linkml-map-core/tests/slot_precedence_link.rs) calls it, to compare the engine with the model. |
+| `model.rs`, `model_twins.rs` | `select_branch` (`model.rs`) and `mapping_step`, `offset_step`, `dotted_route`, `join_step`, `post_pipeline`, `cast_step`, `cardinality_step`, `datatype_source`, `enum_source`, `reshape_step`, `nested_plan`, `melt_slots`, `melt_keeps`, `melt_copies_id`, `unit_system`, `unit_step`: the executable twins of the model's decisions, each proved equal to the spec function the model is built from. Only the link tests ([`tests/slot_precedence_link.rs`](../crates/linkml-map-core/tests/slot_precedence_link.rs), [`tests/slot_model_link.rs`](../crates/linkml-map-core/tests/slot_model_link.rs)) call them, to compare the engine with the model; `enum_source`, `reshape_step` (beyond `Keep`) and `unit_system` are not driven through the engine there. |
 | `slot_precedence.rs` | `classify_slot_strategy`: the shared model's branch, restricted to value / expr / populated_from / sources (`Omit` is the implicit copy of an absent column). The engine dispatches through its own `if` chain; [`tests/slot_precedence_link.rs`](../crates/linkml-map-core/tests/slot_precedence_link.rs) runs the engine on all 32 combinations against it, and on all 256 field/row combinations against the model's executable twin. |
 
 ### Shared semantic model (`crates/linkml-map-verified/src/model.rs`)
 
 One spec-level statement of upstream `ObjectTransformer._derive_slot` for a
 single slot, written from `reference/upstream-python/` with an `// UPSTREAM:`
-citation on every rule: the branch order, and the values of the `value`,
-`expr` (evaluation left abstract), `populated_from` (with `missing_values` and
-`value_mappings`), `sources` and implicit-copy branches. Both the Tier 1 kernel
-specs in `slot_precedence.rs` and the Tier 2 file `verification/verus/slot_precedence.rs`
-are stated over it, so the two tiers cannot disagree on this slice.
+citation on every rule. Both the Tier 1 kernel specs in `slot_precedence.rs`
+and the Tier 2 file `verification/verus/slot_precedence.rs` are stated over it,
+so the two tiers cannot disagree on what it covers.
 
+- **What it states.** The branch order, and the value of every branch:
+  - `value`; `expr` (evaluation abstract);
+  - `populated_from`: a plain name, or a dotted path in upstream's order (a join
+    of the class derivation, a table of a merged row, `SourceClass.field`, an
+    inlined path, a foreign key, else the `ValueError`), each join path of
+    `_perform_join_resolution` (pre-joined row, `join_keys` failure, no key, no
+    lookup index, unknown table, miss, match); then `missing_values`,
+    `value_mappings` before `expression_mappings` (hit, miss, and an expression
+    mapping whose value is `None`, which raises), then `offset` (skipped for
+    `None`, kept for an absent field, a `TypeError` for an ambiguous one, add or
+    subtract);
+  - `sources`, and the implicit copy;
+  - `unit_conversion`: which unit and unit system are used (UCUM unless the
+    schema unit says otherwise), when it is null, skipped or fails, and the
+    structured-value checks; the numbers are not modelled (`convert_units` is
+    uninterpreted);
+  - slot-level `pivot_operation`: which slots `perform_melt` melts, which cells
+    give a record and which id slots are copied;
+  - nested `class_derivations`: which recursive `map_object` calls are made, in
+    order, with which row, source type and target type, which results are kept,
+    and how the target slot shapes the result (`theorem_nested_calls_in_order`).
+- **Post-processing.** Which pipeline runs (keyed on the source slot and the
+  `value` / `expr` fields, not the branch: `theorem_pipeline_follows_the_fields`),
+  its steps in upstream's order, `_coerce_cardinality` in full (`cast_collection_as`,
+  `stringification` by delimiter, JSON, YAML, another syntax or neither, and the
+  target slot probes), the cast of `map_object`'s type branch (`str`, `int`,
+  `float`, and CURIE expansion and compression only for exactly `uri` and
+  `curie`), which range the datatype and enum steps read, and the reshaping.
+- **What stays abstract.** Library calls are uninterpreted and named where they
+  are declared: expression evaluation, Python arithmetic, `str` / `int` /
+  `float`, the CURIE converter, `str.split` / `str.join`, JSON and YAML,
+  `_coerce_datatype`, enum resolution, unit conversion, the recursive
+  `map_object`, the DuckDB lookup, the inlined-path and foreign-key walks. Python
+  truthiness and the shape of a value are facts of the context.
 - **Known divergences are parameters.** Upstream's `_AMBIGUOUS` leak and the
   engine's refusal are the two values of `AmbiguousSourcePolicy`;
   `theorem_policies_differ_only_on_a_lone_ambiguous_source` proves that is the
-  only difference.
-- **Validated against upstream.** The executable twin `model::select_branch` is
-  proved equal to the spec. `tests/slot_precedence_link.rs` checks the engine
-  against it on all 256 field/row combinations and replays the model's example
-  lemmas; the same combinations and examples were checked against the released
-  `linkml-map` 0.6.0 wheel. That comparison found the empty-mapping-table bug
-  (`value_mappings: {}` nulled the value; upstream keeps it), now fixed.
-- **Not modelled yet:** the values of `unit_conversion`, slot-level pivot and
-  nested `class_derivations` (their place in the order is modelled), dotted
-  `populated_from`, `expression_mappings` contents, `offset` and
-  post-processing. The engine also has an `aggregation_operation` branch that
-  upstream 0.6.0 `_derive_slot` does not.
+  only difference. The engine's `aggregation_operation` branch (absent from
+  upstream 0.6.0), its `_source_class` virtual column and its
+  `molecular_weight` / `valence` unit bridging are outside the model.
+- **Validated against the engine.** Every decision has an executable twin
+  proved equal to its spec function (table above): `select_branch` in
+  `model.rs`, the rest in `model_twins.rs`, which `model.rs` does not include, so
+  the Tier 2 file does not compile them. `tests/slot_precedence_link.rs`
+  checks branch selection on all 256 field/row combinations;
+  `tests/slot_model_link.rs` drives the engine down every path of the mappings
+  (32 combinations), the offset (16), the post-processing pipelines, the type
+  cast, the cardinality coercion (all 1,440 combinations of cast, stringification,
+  `reversed`, target slot and value shape, less those the reshaping changes),
+  the datatype range, the join steps short of a pre-joined row, three dotted
+  routes, the nested plans, the melt and the unit-conversion decisions. Where
+  the engine and the model disagreed, the released `linkml-map` 0.6.0 wheel
+  decided which was right; each time it was the model. This found and fixed: `value_mappings: {}` nulling the value; CURIE expansion applied after
+  post-processing (to `uriorcurie`, `value` / `expr` and hidden slots, keeping
+  what it could not rewrite, ignoring the specification's prefixes); spec and
+  structured units converted outside UCUM; an expression mapping whose value is
+  `None` giving null instead of raising; a join with only one of `source_key` /
+  `lookup_key` resolving instead of raising; YAML stringification passing a
+  non-string through; and the texts of the unit-conversion errors and of
+  `Unknown syntax`.
+- **Not linked to the engine:** the pre-joined join paths, the inlined-path and
+  foreign-key routes, the ambiguous-cell paths of the offset (the engine raises
+  as upstream does) and of the melt (the engine drops an ambiguous column from a
+  merged row and so leaves it out of the melt, where upstream emits a record
+  holding the sentinel: a known divergence), the enum range, and the reshaping
+  beyond `Keep`.
 
 ### Tier 2 — Standalone Idealised LinkML-Map Spec Proofs (`verification/verus/*.rs`)
 
@@ -118,7 +167,7 @@ grows.
 | --- | --- |
 | [`schema_soundness.rs`](verus/schema_soundness.rs) | **Idealised LinkML schema & `derive_schema` ↔ `map_object` type soundness**: well-typed source instances transform into target instances conforming to the derived schema; proves `copy_directive` preservation, cardinality casts (single ↔ multivalued), and enum / `value_mappings` preservation. |
 | [`spec_inheritance.rs`](verus/spec_inheritance.rs) | **`is_a` + `mixins` specification normalisation**: cycle-safe termination over arbitrary class-derivation inheritance graphs, preservation of explicit slot derivations over inherited ones, absence of duplicate slot derivations, and idempotence of normalisation. |
-| [`slot_precedence.rs`](verus/slot_precedence.rs) | **Stated over the shared [`model.rs`](../crates/linkml-map-verified/src/model.rs)** (included with `#[path]`): precedence `value > unit_conversion > pivot > expr > populated_from > sources > class_derivations > implicit copy` and the truthiness of empty fields; `populated_from` refuses `_AMBIGUOUS`; no sentinel leakage under the engine's policy, while a lone ambiguous source leaks under upstream's; two or more candidates, sentinel included, give `Multiple sources`; single-source success and all-missing to null. Also merge-cell algebra and injective ID minting. |
+| [`slot_precedence.rs`](verus/slot_precedence.rs) | **Stated over the shared [`model.rs`](../crates/linkml-map-verified/src/model.rs)** (included with `#[path]`): precedence `value > unit_conversion > pivot > expr > populated_from > sources > class_derivations > implicit copy` and the truthiness of empty fields; `populated_from` refuses `_AMBIGUOUS`; no sentinel leakage under the engine's policy, while a lone ambiguous source leaks under upstream's; two or more candidates, sentinel included, give `Multiple sources`; single-source success and all-missing to null. Includes the model itself, so its theorems on the mappings, offset, dotted routes, joins, pipelines, casts, cardinality, units and nested plans are re-checked here. Also merge-cell algebra and injective ID minting. |
 | [`expr_decimal_kernels.rs`](verus/expr_decimal_kernels.rs) | **Core pure kernels** (mirroring `expr/parser.rs`, `decimal.rs`, and `value.rs`): bounded-depth recursive-descent expression parser termination and depth restoration, checked `i64` decimal exponent arithmetic with canonical zero preservation, and Python-compatible `Value::py_eq` algebraic laws (symmetry, non-NaN reflexivity, NaN irreflexivity, `Bool`/`Int`/`Float` coherence). |
 | [`lexer_brackets.rs`](verus/lexer_brackets.rs) | **F-string & bracket nesting state machine** (standalone model of `crates/linkml-map-core/src/expr/lexer.rs`): panic-freedom (no integer overflow/underflow), bracket floor invariant (`bracket_floor <= level <= MAX_BRACKET_LEVEL`), exact state restoration on both `Ok` and `Err`, and guaranteed termination. |
 

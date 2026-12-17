@@ -61,6 +61,7 @@ pub mod inverter_rules;
 pub mod lexer_brackets;
 pub mod merged_row;
 pub mod model;
+pub mod model_twins;
 pub mod ordered_run;
 pub mod parser_depth;
 pub mod pydict;
