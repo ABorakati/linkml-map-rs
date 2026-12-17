@@ -10,6 +10,10 @@
 //! Dual compilation uses `#[cfg_attr(verus_keep_ghost, verus_verify)]` and
 //! `#[cfg_attr(verus_keep_ghost, verus_spec(...))]` on production types and functions,
 //! plus the [`verus_only!`] macro for ghost specs and proof lemmas.
+//! Loops whose invariants mention ghost state carry the same `verus_spec`
+//! attribute, which needs `proc_macro_hygiene` under Verus only.
+
+#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 
 #[cfg(not(verus_keep_ghost))]
 #[macro_export]

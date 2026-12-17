@@ -19,7 +19,8 @@ Mutation operators (body only; ghost code is never touched):
   mutating method.
 
 Skipped, never mutated: `verus_only!` blocks, `#[cfg(test)]` modules, attributes
-(including `verus_spec` loop invariants), `proof! { .. }` blocks and
+(including `verus_spec` loop invariants), `proof! { .. }` and
+`proof_decl! { .. }` (ghost variable) blocks and
 `assert(..)` / `assume(..)` statements. `#[cfg(not(verus_keep_ghost))]` branches
 are code Verus never sees, so they are listed as "unverified cargo-only
 branches" instead of being mutated.
@@ -245,7 +246,7 @@ def analyse(path: Path) -> Module:
     for a, b in excluded_items:
         exclude(a, b)
     # Ghost statements inside bodies.
-    for m in re.finditer(r"\bproof!\s*\{", masked):
+    for m in re.finditer(r"\bproof(?:_decl)?!\s*\{", masked):
         exclude(m.start(), match_close(masked, m.end() - 1))
     for m in re.finditer(r"\b(?:assert|assume)\s*[!(]", masked):
         e = stmt_end(masked, m.start(), n)

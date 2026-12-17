@@ -5,7 +5,8 @@
 //! follows from the elements' hashes, the table size and the insertion and
 //! deletion history. This module reproduces `Objects/setobject.c` for
 //! elements whose hash is deterministic: open addressing with
-//! [`linkml_map_verified::pyset_probe::LINEAR_PROBES`] linear probes then perturbation, the resize rules, dummy
+//! [`linkml_map_verified::pyset_probe::LINEAR_PROBES`] linear probes then
+//! perturbation (the verified [`probe`] loop), the resize rules, dummy
 //! entries, `set_merge`'s table copy, and the iteration choices of the set
 //! operators.
 //!
@@ -25,8 +26,8 @@ use std::hash::Hash;
 
 use indexmap::IndexMap;
 use linkml_map_verified::pyset_probe::{
-    MIN_SIZE, minused_for_add, needs_grow, next_capacity, next_finger, next_perturb, next_probe,
-    probe_end, probe_index,
+    MIN_SIZE, ProbeHit, SlotState, minused_for_add, needs_grow, next_capacity, next_finger, probe,
+    probe_index,
 };
 
 /// What a set needs to know about an element.
@@ -87,50 +88,38 @@ impl<T: SetItem> Table<T> {
         self.slots.len() - 1
     }
 
+    /// What slot `idx` holds, as seen by a probe for `key`.
+    fn slot_state(&self, idx: usize, hash: i64, key: &T) -> SlotState {
+        match &self.slots[idx] {
+            Slot::Empty => SlotState::Unused,
+            Slot::Dummy => SlotState::Dummy,
+            Slot::Full { hash: h, key: k } if *h == hash && k.set_eq(key) => SlotState::Match,
+            Slot::Full { .. } => SlotState::Other,
+        }
+    }
+
     /// `set_lookkey`: the slot holding `key`, if any.
     fn lookup(&self, hash: i64, key: &T) -> Option<usize> {
-        let mask = self.mask();
-        let mut i = probe_index(hash as u64, mask);
-        let mut perturb = hash as u64;
-        loop {
-            let end = probe_end(i, mask);
-            for idx in i..=end {
-                match &self.slots[idx] {
-                    Slot::Empty => return None,
-                    Slot::Full { hash: h, key: k } if *h == hash && k.set_eq(key) => {
-                        return Some(idx);
-                    }
-                    _ => {}
-                }
-            }
-            perturb = next_perturb(perturb);
-            i = next_probe(i, perturb, mask);
+        let hit = probe(hash as u64, self.mask(), |idx| {
+            self.slot_state(idx, hash, key)
+        });
+        match hit {
+            ProbeHit::Found(idx) => Some(idx),
+            ProbeHit::Vacant { .. } => None,
         }
     }
 
     /// `set_add_entry`; `true` when the element was not already present.
     fn add(&mut self, key: T, hash: i64) -> bool {
-        let mask = self.mask();
-        let mut i = probe_index(hash as u64, mask);
-        let mut perturb = hash as u64;
-        let mut freeslot: Option<usize> = None;
-        let target = 'search: loop {
-            let end = probe_end(i, mask);
-            for idx in i..=end {
-                match &self.slots[idx] {
-                    Slot::Empty => break 'search idx,
-                    Slot::Full { hash: h, key: k } if *h == hash && k.set_eq(&key) => {
-                        return false;
-                    }
-                    // Observed on CPython 3.13: the *last* dummy met before the unused
-                    // slot is the one reused.
-                    Slot::Dummy => freeslot = Some(idx),
-                    _ => {}
-                }
-            }
-            perturb = next_perturb(perturb);
-            i = next_probe(i, perturb, mask);
+        let hit = probe(hash as u64, self.mask(), |idx| {
+            self.slot_state(idx, hash, &key)
+        });
+        let (target, freeslot) = match hit {
+            ProbeHit::Found(_) => return false,
+            ProbeHit::Vacant { unused, dummy } => (unused, dummy),
         };
+        // PARITY: observed on CPython 3.13, the *last* dummy met before the
+        // unused slot is the one reused.
         if let Some(slot) = freeslot {
             self.slots[slot] = Slot::Full { hash, key };
             self.used += 1;
@@ -149,25 +138,14 @@ impl<T: SetItem> Table<T> {
     /// no dummies.
     fn insert_clean(slots: &mut [Slot<T>], hash: i64, key: T) {
         let mask = slots.len() - 1;
-        let mut i = probe_index(hash as u64, mask);
-        let mut perturb = hash as u64;
-        loop {
-            if matches!(slots[i], Slot::Empty) {
-                slots[i] = Slot::Full { hash, key };
-                return;
-            }
-            let end = probe_end(i, mask);
-            if end > i
-                && let Some(slot) = slots[i + 1..=end]
-                    .iter_mut()
-                    .find(|s| matches!(s, Slot::Empty))
-            {
-                *slot = Slot::Full { hash, key };
-                return;
-            }
-            perturb = next_perturb(perturb);
-            i = next_probe(i, perturb, mask);
-        }
+        let hit = probe(hash as u64, mask, |idx| match slots[idx] {
+            Slot::Empty => SlotState::Unused,
+            Slot::Dummy | Slot::Full { .. } => SlotState::Other,
+        });
+        let ProbeHit::Vacant { unused, .. } = hit else {
+            unreachable!("no slot is reported as holding the key")
+        };
+        slots[unused] = Slot::Full { hash, key };
     }
 
     /// `set_table_resize`: rebuild with room for `minused` entries, dropping
