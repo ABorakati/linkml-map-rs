@@ -69,3 +69,6 @@ reason: a joined column is kept only when its origin becomes Unique(JOINED_TABLE
 
 mutant: merged_row::plan_merge: true,
 reason: the inherited loop always passes existing = Ambiguous, which merge_optional_column keeps whatever the join-key flag.
+
+mutant: pyset_table::SlotTable::drop_dummies: let mask = self.slots.len() - 2;
+reason: wf makes slots.len() a power of two 2^k with k >= 3, and (2^k - 1) / 4 and (2^k - 2) / 4 both floor to 2^(k-2) - 1, so the threshold is unchanged.
