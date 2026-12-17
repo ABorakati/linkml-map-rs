@@ -322,18 +322,25 @@ impl<'a> TransformationSpecificationInverter<'a> {
         }
         if let Some(source_slot) = &source_slot {
             let multivalued = source_slot.get("multivalued").is_truthy();
-            let inlined_as_list = multivalued && source_slot.get("inlined_as_list").is_truthy();
-            let inlined =
-                multivalued && !inlined_as_list && source_slot.get("inlined").is_truthy();
-            let id_slot = if inlined {
-                match self.range_class(&source_slot.get("range"))? {
-                    Some(range) => sv.get_identifier_slot(&range, true).map_err(value_error)?,
-                    None => None,
-                }
+            let inlined_as_list = source_slot.get("inlined_as_list").is_truthy();
+            let inlined = source_slot.get("inlined").is_truthy();
+            // The schema is consulted only where upstream's `elif` reaches it.
+            let range = if multivalued && !inlined_as_list && inlined {
+                self.range_class(&source_slot.get("range"))?
             } else {
                 None
             };
-            match derive_inverted_cast(multivalued, inlined_as_list, inlined, id_slot.is_some()) {
+            let id_slot = match &range {
+                Some(range) => sv.get_identifier_slot(range, true).map_err(value_error)?,
+                None => None,
+            };
+            match derive_inverted_cast(
+                multivalued,
+                inlined_as_list,
+                inlined,
+                range.is_some(),
+                id_slot.is_some(),
+            ) {
                 InvertCastKind::MultiValuedList => {
                     inverted_sd.cast_collection_as = Some(CollectionType::MultiValuedList);
                 }

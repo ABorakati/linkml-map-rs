@@ -1,9 +1,20 @@
-//! Verified collection reshape and cardinality-cast decision logic for `linkml-map-core::engine`.
+//! Verified collection reshape and cardinality-cast decisions for `linkml-map-core::engine`.
 //!
-//! Covers the runtime decision tables for:
-//! - `reshape_collection` (`dictionary_key` / `cast_collection_as: MultiValuedDict | MultiValuedList`)
-//! - `coerce_cardinality` (`is_coerce_to_multivalued`, `is_coerce_to_singlevalued`,
-//!   and `multivalued_to_single` without stringification).
+//! Each kernel is proved equal to a transcription of the upstream Python it
+//! ports, written in the `verus_only!` block below with the Python function's
+//! name and a citation:
+//!
+//! - [`should_coerce_to_multivalued`] and [`should_coerce_to_singlevalued`]
+//!   port `Transformer._is_coerce_to_multivalued` and `_is_coerce_to_singlevalued`,
+//!   including the duplicated `MultiValuedDict` in the former's list.
+//! - [`plan_cardinality_coercion`] ports `ObjectTransformer._coerce_cardinality`.
+//! - [`plan_multivalued_to_singlevalued`] ports the tail of
+//!   `ObjectTransformer._multivalued_to_singlevalued` (no `stringification`).
+//! - [`plan_reshape`] ports `ObjectTransformer._reshape_collection`.
+//!
+//! The Python values these decisions read are reduced to small enums by core:
+//! `isinstance(v, list)` / `isinstance(v, dict)` / `v is None` to a
+//! [`ValueShape`], `slot_derivation.cast_collection_as` to a [`CastTarget`].
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -12,9 +23,10 @@ use vstd::prelude::*;
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum ValueShape {
-    /// `Value::Null`.
+    /// `Value::Null`: Python `None`.
     Null,
-    /// Any non-null, non-list, non-map/dict scalar (`Bool`, `Int`, `Float`, `Str`, etc.).
+    /// Any other value that is neither a Python `list` nor a `dict`
+    /// (`Bool`, `Int`, `Float`, `Str`, `Tuple`, `Set`, ...).
     Scalar,
     /// `Value::List` with 0 elements.
     ListEmpty,
@@ -22,80 +34,278 @@ pub enum ValueShape {
     ListSingle,
     /// `Value::List` with 2 or more elements.
     ListMulti,
-    /// `Value::Map` or `Value::Dict`.
+    /// `Value::Map` or `Value::Dict`: a Python `dict`.
     Map,
 }
 
-/// Target collection cast declared on a `SlotDerivation::cast_collection_as`.
+/// `SlotDerivation.cast_collection_as`: Python `None` or a member of the
+/// `CollectionType` string enum (`datamodel/transformer_model.py` L119-123).
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum CastTarget {
-    /// No `cast_collection_as` specified.
+    /// No `cast_collection_as` (`None`).
     None,
-    /// `CollectionType::SingleValued`.
+    /// `CollectionType.SingleValued`.
     SingleValued,
-    /// `CollectionType::MultiValued`.
+    /// `CollectionType.MultiValued`.
     MultiValued,
-    /// `CollectionType::MultiValuedList`.
+    /// `CollectionType.MultiValuedList`.
     MultiValuedList,
-    /// `CollectionType::MultiValuedDict`.
+    /// `CollectionType.MultiValuedDict`.
     MultiValuedDict,
 }
 
-/// Planned reshape/cast operation for a `(ValueShape, CastTarget, has_dict_key)` triple.
+/// Planned reshape for `_reshape_collection`.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum ReshapePlan {
-    /// Leave the value unchanged.
+    /// `return v`: leave the value unchanged.
     Keep,
-    /// Convert a list of records into a keyed dict (`dictionary_key` or identifier slot).
+    /// "List to CompactDict": key a list of records by `dictionary_key`.
     ListToDict,
-    /// Convert a keyed dict/map into a list of records (`cast_collection_as: MultiValuedList`).
+    /// "CompactDict to List": unkey a dict of records (`cast_collection_as: MultiValuedList`).
     DictToList,
 }
 
-/// Planned action when coercing a value to `SingleValued` without stringification.
+/// Outcome of `_multivalued_to_singlevalued` for a slot with no `stringification`.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum SingleCastAction {
-    /// Leave non-list values unchanged.
-    Keep,
-    /// Coerce an empty list to `Null`.
+    /// `return None` for an empty list.
     NullFromEmptyList,
-    /// Unwrap a 1-element list to its sole item.
+    /// `return vs[0]` for a 1-element list.
     UnwrapSingle,
-    /// Reject a list with 2 or more items (`Error::Cardinality`).
+    /// `raise ValueError("Cannot coerce multiple values ...")` for 2 or more items.
     ErrorMultiToSingle,
 }
 
-/// Planned top-level action in `ObjectTransformer::coerce_cardinality`.
+/// Outcome of `_coerce_cardinality`.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum CardinalityAction {
-    /// Leave the value unchanged.
+    /// `return v`.
     Keep,
-    /// Convert a non-null, non-list value into a multivalued collection.
+    /// `return self._singlevalued_to_multivalued(v, slot_derivation)`.
     SingleToMultivalued,
-    /// Convert a list into a single value.
+    /// `return self._multivalued_to_singlevalued(v, slot_derivation)`.
     MultivaluedToSingle,
 }
 
 crate::verus_only! {
-    pub open spec fn is_list(shape: ValueShape) -> bool {
-        match shape {
-            ValueShape::ListEmpty | ValueShape::ListSingle | ValueShape::ListMulti => true,
-            ValueShape::Null | ValueShape::Scalar | ValueShape::Map => false,
+    // ── Python predicates over the reduced values ────────────────────────────
+
+    /// `isinstance(v, list)`.
+    pub open spec fn py_isinstance_list(v: ValueShape) -> bool {
+        v == ValueShape::ListEmpty || v == ValueShape::ListSingle || v == ValueShape::ListMulti
+    }
+
+    /// `isinstance(v, dict)`.
+    pub open spec fn py_isinstance_dict(v: ValueShape) -> bool {
+        v == ValueShape::Map
+    }
+
+    /// `v is not None`.
+    pub open spec fn py_is_not_none(v: ValueShape) -> bool {
+        v != ValueShape::Null
+    }
+
+    /// Truthiness of `slot_derivation.cast_collection_as`: `None` is falsy and
+    /// every `CollectionType` member is a non-empty string, so truthy.
+    pub open spec fn py_truthy_cast(cast_as: CastTarget) -> bool {
+        cast_as != CastTarget::None
+    }
+
+    /// Truthiness of an `Optional[bool]` field such as `stringification.reversed`.
+    pub open spec fn py_truthy_opt_bool(b: Option<bool>) -> bool {
+        b == Some(true)
+    }
+
+    /// The list literal `_is_coerce_to_multivalued` tests `cast_as in`,
+    /// verbatim: `[CollectionType.MultiValued, CollectionType.MultiValuedDict,
+    /// CollectionType.MultiValuedDict]`. The second `MultiValuedDict` is
+    /// presumably a typo for `MultiValuedList`; it is kept.
+    // UPSTREAM: transformer/transformer.py::Transformer._is_coerce_to_multivalued L653-657
+    pub open spec fn is_coerce_to_multivalued_members() -> Seq<CastTarget> {
+        seq![CastTarget::MultiValued, CastTarget::MultiValuedDict, CastTarget::MultiValuedDict]
+    }
+
+    // ── Transcriptions of upstream ───────────────────────────────────────────
+
+    /// Transcription of `Transformer._is_coerce_to_multivalued`
+    /// (`transformer/transformer.py` L651-666):
+    ///
+    /// ```python
+    /// cast_as = slot_derivation.cast_collection_as
+    /// if cast_as and cast_as in [MultiValued, MultiValuedDict, MultiValuedDict]:
+    ///     return True
+    /// if slot_derivation.stringification and slot_derivation.stringification.reversed:
+    ///     return True
+    /// sv = self.target_schemaview
+    /// if sv:
+    ///     slot = sv.induced_slot(slot_derivation.name, class_derivation.name)
+    ///     if slot.multivalued:
+    ///         return True
+    /// return False
+    /// ```
+    ///
+    /// `stringification` is `None` for no `stringification`, else
+    /// `Some(reversed)`; a `StringificationConfiguration` is always truthy.
+    /// `target_slot_multivalued` is `None` without a target schema (`if sv:`
+    /// fails), else `Some(bool(slot.multivalued))`.
+    pub open spec fn _is_coerce_to_multivalued(
+        cast_as: CastTarget,
+        stringification: Option<Option<bool>>,
+        target_slot_multivalued: Option<bool>,
+    ) -> bool {
+        if py_truthy_cast(cast_as) && is_coerce_to_multivalued_members().contains(cast_as) {
+            true
+        } else if stringification is Some && py_truthy_opt_bool(stringification->0) {
+            true
+        } else if target_slot_multivalued is Some {
+            if target_slot_multivalued->0 {
+                true
+            } else {
+                false
+            }
+        } else {
+            false
         }
     }
 
-    pub open spec fn is_wrappable_single(shape: ValueShape) -> bool {
-        match shape {
-            ValueShape::Scalar | ValueShape::Map => true,
-            ValueShape::Null | ValueShape::ListEmpty | ValueShape::ListSingle | ValueShape::ListMulti => false,
+    /// Transcription of `Transformer._is_coerce_to_singlevalued`
+    /// (`transformer/transformer.py` L668-679):
+    ///
+    /// ```python
+    /// cast_as = slot_derivation.cast_collection_as
+    /// if cast_as and cast_as == CollectionType(CollectionType.SingleValued):
+    ///     return True
+    /// if slot_derivation.stringification and not slot_derivation.stringification.reversed:
+    ///     return True
+    /// sv = self.target_schemaview
+    /// if sv:
+    ///     slot = sv.induced_slot(slot_derivation.name, class_derivation.name)
+    ///     if not slot.multivalued:
+    ///         return True
+    /// return False
+    /// ```
+    ///
+    /// Arguments as for [`_is_coerce_to_multivalued`].
+    pub open spec fn _is_coerce_to_singlevalued(
+        cast_as: CastTarget,
+        stringification: Option<Option<bool>>,
+        target_slot_multivalued: Option<bool>,
+    ) -> bool {
+        if py_truthy_cast(cast_as) && cast_as == CastTarget::SingleValued {
+            true
+        } else if stringification is Some && !py_truthy_opt_bool(stringification->0) {
+            true
+        } else if target_slot_multivalued is Some {
+            if !target_slot_multivalued->0 {
+                true
+            } else {
+                false
+            }
+        } else {
+            false
         }
     }
 
-    pub open spec fn spec_list_shape(len: usize) -> ValueShape {
+    /// Transcription of `ObjectTransformer._coerce_cardinality`
+    /// (`transformer/object_transformer.py` L1205-1215), with the two
+    /// predicate calls passed in as `is_multi` and `is_single`:
+    ///
+    /// ```python
+    /// if (
+    ///     self._is_coerce_to_multivalued(slot_derivation, class_derivation)
+    ///     and v is not None
+    ///     and not isinstance(v, list)
+    /// ):
+    ///     return self._singlevalued_to_multivalued(v, slot_derivation)
+    /// elif self._is_coerce_to_singlevalued(slot_derivation, class_derivation) and isinstance(v, list):
+    ///     return self._multivalued_to_singlevalued(v, slot_derivation)
+    /// return v
+    /// ```
+    pub open spec fn _coerce_cardinality(
+        v: ValueShape,
+        is_multi: bool,
+        is_single: bool,
+    ) -> CardinalityAction {
+        if is_multi && py_is_not_none(v) && !py_isinstance_list(v) {
+            CardinalityAction::SingleToMultivalued
+        } else if is_single && py_isinstance_list(v) {
+            CardinalityAction::MultivaluedToSingle
+        } else {
+            CardinalityAction::Keep
+        }
+    }
+
+    /// Transcription of the tail of `ObjectTransformer._multivalued_to_singlevalued`
+    /// (`transformer/object_transformer.py` L1267-1272), reached when the slot
+    /// has no `stringification`; `len_vs` is `len(vs)`:
+    ///
+    /// ```python
+    /// if len(vs) > 1:
+    ///     raise ValueError(f"Cannot coerce multiple values {vs}")
+    /// if len(vs) == 0:
+    ///     return None
+    /// return vs[0]
+    /// ```
+    pub open spec fn _multivalued_to_singlevalued(len_vs: nat) -> SingleCastAction {
+        if len_vs > 1 {
+            SingleCastAction::ErrorMultiToSingle
+        } else if len_vs == 0 {
+            SingleCastAction::NullFromEmptyList
+        } else {
+            SingleCastAction::UnwrapSingle
+        }
+    }
+
+    /// Transcription of the branch structure of `ObjectTransformer._reshape_collection`
+    /// (`transformer/object_transformer.py` L1217-1236):
+    ///
+    /// ```python
+    /// if slot_derivation.dictionary_key and isinstance(v, list):
+    ///     # List to CompactDict
+    ///     ...
+    /// elif (
+    ///     slot_derivation.cast_collection_as
+    ///     and slot_derivation.cast_collection_as == CollectionType.MultiValuedList
+    ///     and isinstance(v, dict)
+    /// ):
+    ///     # CompactDict to List
+    ///     ...
+    /// return v
+    /// ```
+    ///
+    /// `dictionary_key` is the key's code points, or `None`; Python's
+    /// truthiness of a `str` is a non-zero length.
+    pub open spec fn _reshape_collection(
+        v: ValueShape,
+        dictionary_key: Option<Seq<char>>,
+        cast_collection_as: CastTarget,
+    ) -> ReshapePlan {
+        if dictionary_key is Some && dictionary_key->0.len() > 0 && py_isinstance_list(v) {
+            ReshapePlan::ListToDict
+        } else if py_truthy_cast(cast_collection_as)
+            && cast_collection_as == CastTarget::MultiValuedList
+            && py_isinstance_dict(v)
+        {
+            ReshapePlan::DictToList
+        } else {
+            ReshapePlan::Keep
+        }
+    }
+
+    /// The `Option<&str>` an exec caller passes, as code points.
+    pub open spec fn view_key(k: Option<&str>) -> Option<Seq<char>> {
+        match k {
+            Some(s) => Some(s@),
+            None => None,
+        }
+    }
+
+    /// The [`ValueShape`] of a list of `len` items.
+    pub open spec fn spec_list_shape(len: nat) -> ValueShape {
         if len == 0 {
             ValueShape::ListEmpty
         } else if len == 1 {
@@ -105,132 +315,95 @@ crate::verus_only! {
         }
     }
 
-    pub open spec fn spec_needs_identifier_dict_key(
-        has_explicit_dict_key: bool,
-        cast: CastTarget,
-    ) -> bool {
-        !has_explicit_dict_key && cast == CastTarget::MultiValuedDict
-    }
-
-    pub open spec fn spec_plan_single_valued_cast(shape: ValueShape) -> SingleCastAction {
-        match shape {
-            ValueShape::ListEmpty => SingleCastAction::NullFromEmptyList,
-            ValueShape::ListSingle => SingleCastAction::UnwrapSingle,
-            ValueShape::ListMulti => SingleCastAction::ErrorMultiToSingle,
-            ValueShape::Null | ValueShape::Scalar | ValueShape::Map => SingleCastAction::Keep,
-        }
-    }
-
-    pub open spec fn spec_plan_reshape(
-        shape: ValueShape,
-        cast: CastTarget,
-        has_dict_key: bool,
-    ) -> ReshapePlan {
-        if is_list(shape) && has_dict_key {
-            ReshapePlan::ListToDict
-        } else if shape == ValueShape::Map && cast == CastTarget::MultiValuedList {
-            ReshapePlan::DictToList
+    /// `cast_as in [MultiValued, MultiValuedDict, MultiValuedDict]` holds for
+    /// exactly `MultiValued` and `MultiValuedDict`.
+    pub proof fn lemma_multivalued_members(cast_as: CastTarget)
+        ensures
+            is_coerce_to_multivalued_members().contains(cast_as)
+                <==> (cast_as == CastTarget::MultiValued || cast_as == CastTarget::MultiValuedDict),
+    {
+        let s = is_coerce_to_multivalued_members();
+        if cast_as == CastTarget::MultiValued {
+            assert(s[0] == cast_as);
+        } else if cast_as == CastTarget::MultiValuedDict {
+            assert(s[1] == cast_as);
         } else {
-            ReshapePlan::Keep
+            assert(forall|i: int| 0 <= i < s.len() ==> s[i] != cast_as);
         }
     }
 
-    pub open spec fn spec_should_coerce_to_multivalued(
-        cast: CastTarget,
-        reversed_stringification: bool,
-        target_multivalued: Option<bool>,
-    ) -> bool {
-        cast == CastTarget::MultiValued
-            || cast == CastTarget::MultiValuedDict
-            || reversed_stringification
-            || target_multivalued == Some(true)
+    // ── Distinguishing examples ──────────────────────────────────────────────
+
+    /// Upstream's typo, as a fact about the transcription: `MultiValuedDict`
+    /// forces a single value into a list, `MultiValuedList` does not (with no
+    /// stringification and no target schema), and neither does `SingleValued`.
+    pub proof fn lemma_multivalued_dict_typo()
+        ensures
+            _is_coerce_to_multivalued(CastTarget::MultiValuedDict, None, None),
+            _is_coerce_to_multivalued(CastTarget::MultiValued, None, None),
+            !_is_coerce_to_multivalued(CastTarget::MultiValuedList, None, None),
+            !_is_coerce_to_multivalued(CastTarget::SingleValued, None, None),
+            !_is_coerce_to_multivalued(CastTarget::None, None, None),
+            // A multivalued target slot still wraps under `MultiValuedList`.
+            _is_coerce_to_multivalued(CastTarget::MultiValuedList, None, Some(true)),
+    {
+        lemma_multivalued_members(CastTarget::MultiValuedDict);
+        lemma_multivalued_members(CastTarget::MultiValued);
+        lemma_multivalued_members(CastTarget::MultiValuedList);
+        lemma_multivalued_members(CastTarget::SingleValued);
     }
 
-    pub open spec fn spec_should_coerce_to_singlevalued(
-        cast: CastTarget,
-        forward_stringification: bool,
-        target_multivalued: Option<bool>,
-    ) -> bool {
-        cast == CastTarget::SingleValued
-            || forward_stringification
-            || target_multivalued == Some(false)
+    /// Stringification examples: a `stringification` whose `reversed` is unset
+    /// counts as forward (`not None`), so it joins a list into one value.
+    pub proof fn lemma_stringification_examples()
+        ensures
+            _is_coerce_to_singlevalued(CastTarget::None, Some(None), None),
+            _is_coerce_to_singlevalued(CastTarget::None, Some(Some(false)), None),
+            !_is_coerce_to_singlevalued(CastTarget::None, Some(Some(true)), None),
+            _is_coerce_to_multivalued(CastTarget::None, Some(Some(true)), None),
+            !_is_coerce_to_multivalued(CastTarget::None, Some(None), None),
+            // A target slot whose `multivalued` is unset or false is single-valued.
+            _is_coerce_to_singlevalued(CastTarget::None, None, Some(false)),
+            !_is_coerce_to_singlevalued(CastTarget::None, None, None),
+    {
+        lemma_multivalued_members(CastTarget::None);
     }
 
-    pub open spec fn spec_plan_cardinality_coercion(
-        shape: ValueShape,
-        coerce_to_multi: bool,
-        coerce_to_single: bool,
-    ) -> CardinalityAction {
-        if is_wrappable_single(shape) && coerce_to_multi {
-            CardinalityAction::SingleToMultivalued
-        } else if is_list(shape) && coerce_to_single {
-            CardinalityAction::MultivaluedToSingle
-        } else {
-            CardinalityAction::Keep
-        }
+    /// Reshape examples: an empty `dictionary_key` is falsy and keeps the
+    /// list; `MultiValuedDict` alone never keys a list; `None` is never reshaped.
+    pub proof fn lemma_reshape_examples()
+        ensures
+            _reshape_collection(ValueShape::ListMulti, Some(Seq::<char>::empty()), CastTarget::None)
+                == ReshapePlan::Keep,
+            _reshape_collection(ValueShape::ListMulti, None, CastTarget::MultiValuedDict)
+                == ReshapePlan::Keep,
+            _reshape_collection(ValueShape::ListEmpty, Some(seq!['i', 'd']), CastTarget::None)
+                == ReshapePlan::ListToDict,
+            _reshape_collection(ValueShape::Map, Some(seq!['i', 'd']), CastTarget::MultiValuedList)
+                == ReshapePlan::DictToList,
+            _reshape_collection(ValueShape::Null, Some(seq!['i', 'd']), CastTarget::MultiValuedList)
+                == ReshapePlan::Keep,
+    {
     }
 
-    /// Cardinality soundness of `spec_plan_reshape`
-    /// across all `(ValueShape, CastTarget, bool)` combinations.
-    pub proof fn lemma_plan_reshape_soundness(
-        shape: ValueShape,
-        cast: CastTarget,
-        has_dict_key: bool,
-    )
+    /// Cardinality examples: `None` is never wrapped; a dict is wrapped.
+    pub proof fn lemma_coerce_cardinality_examples()
         ensures
-            // Null is always preserved unchanged.
-            shape == ValueShape::Null ==> spec_plan_reshape(shape, cast, has_dict_key) == ReshapePlan::Keep,
-            // ListToDict fires iff the value is a list and a dictionary key is available.
-            spec_plan_reshape(shape, cast, has_dict_key) == ReshapePlan::ListToDict
-                <==> (is_list(shape) && has_dict_key),
-            // DictToList fires iff the value is a map/dict and cast is MultiValuedList.
-            spec_plan_reshape(shape, cast, has_dict_key) == ReshapePlan::DictToList
-                <==> (shape == ValueShape::Map && cast == CastTarget::MultiValuedList),
-    {}
-
-    /// Cardinality soundness of `spec_plan_single_valued_cast`: every list shape
-    /// is handled (unwrapped, nulled, or rejected) and never left as `Keep`.
-    pub proof fn lemma_single_valued_cast_soundness(shape: ValueShape)
-        ensures
-            is_list(shape) ==> spec_plan_single_valued_cast(shape) != SingleCastAction::Keep,
-            !is_list(shape) ==> spec_plan_single_valued_cast(shape) == SingleCastAction::Keep,
-            (spec_plan_single_valued_cast(shape) == SingleCastAction::ErrorMultiToSingle)
-                <==> (shape == ValueShape::ListMulti),
-            (spec_plan_single_valued_cast(shape) == SingleCastAction::UnwrapSingle)
-                <==> (shape == ValueShape::ListSingle),
-            (spec_plan_single_valued_cast(shape) == SingleCastAction::NullFromEmptyList)
-                <==> (shape == ValueShape::ListEmpty),
-    {}
-
-    /// Soundness of `spec_plan_cardinality_coercion`: `Null` is never coerced,
-    /// `SingleToMultivalued` only fires on non-null non-list values, and
-    /// `MultivaluedToSingle` only fires on lists.
-    pub proof fn lemma_cardinality_coercion_soundness(
-        shape: ValueShape,
-        coerce_to_multi: bool,
-        coerce_to_single: bool,
-    )
-        ensures
-            shape == ValueShape::Null
-                ==> spec_plan_cardinality_coercion(shape, coerce_to_multi, coerce_to_single)
-                    == CardinalityAction::Keep,
-            spec_plan_cardinality_coercion(shape, coerce_to_multi, coerce_to_single)
-                == CardinalityAction::SingleToMultivalued
-                <==> (is_wrappable_single(shape) && coerce_to_multi),
-            spec_plan_cardinality_coercion(shape, coerce_to_multi, coerce_to_single)
-                == CardinalityAction::MultivaluedToSingle
-                <==> (is_list(shape) && coerce_to_single),
-    {}
+            _coerce_cardinality(ValueShape::Null, true, true) == CardinalityAction::Keep,
+            _coerce_cardinality(ValueShape::Map, true, true) == CardinalityAction::SingleToMultivalued,
+            _coerce_cardinality(ValueShape::ListEmpty, true, true)
+                == CardinalityAction::MultivaluedToSingle,
+            _multivalued_to_singlevalued(2) == SingleCastAction::ErrorMultiToSingle,
+            _multivalued_to_singlevalued(0) == SingleCastAction::NullFromEmptyList,
+    {
+    }
 }
 
 /// Classify a list's length into `ListEmpty`, `ListSingle`, or `ListMulti`.
 #[cfg_attr(verus_keep_ghost, verus_spec(res =>
     ensures
-        res == spec_list_shape(len),
-        is_list(res),
-        (res == ValueShape::ListEmpty) <==> (len == 0),
-        (res == ValueShape::ListSingle) <==> (len == 1),
-        (res == ValueShape::ListMulti) <==> (len >= 2),
+        res == spec_list_shape(len as nat),
+        py_isinstance_list(res),
 ))]
 pub fn list_shape(len: usize) -> ValueShape {
     match len {
@@ -240,48 +413,39 @@ pub fn list_shape(len: usize) -> ValueShape {
     }
 }
 
-/// Whether `reshape_collection` should fall back to the source range class's
-/// identifier slot when `dictionary_key` is absent.
+/// What `_multivalued_to_singlevalued` does with a list of `len` items when
+/// the slot has no `stringification`.
 #[cfg_attr(verus_keep_ghost, verus_spec(res =>
     ensures
-        res == spec_needs_identifier_dict_key(has_explicit_dict_key, cast),
-        res <==> (!has_explicit_dict_key && cast == CastTarget::MultiValuedDict),
+        res == _multivalued_to_singlevalued(len as nat),
 ))]
-pub fn needs_identifier_dict_key(has_explicit_dict_key: bool, cast: CastTarget) -> bool {
-    !has_explicit_dict_key && matches!(cast, CastTarget::MultiValuedDict)
-}
-
-/// Plan the action for a `SingleValued` cast (without stringification) given a value's shape.
-#[cfg_attr(verus_keep_ghost, verus_spec(res =>
-    ensures
-        res == spec_plan_single_valued_cast(shape),
-        is_list(shape) ==> res != SingleCastAction::Keep,
-        !is_list(shape) ==> res == SingleCastAction::Keep,
-        (res == SingleCastAction::ErrorMultiToSingle) <==> (shape == ValueShape::ListMulti),
-        (res == SingleCastAction::UnwrapSingle) <==> (shape == ValueShape::ListSingle),
-        (res == SingleCastAction::NullFromEmptyList) <==> (shape == ValueShape::ListEmpty),
-))]
-pub fn plan_single_valued_cast(shape: ValueShape) -> SingleCastAction {
-    match shape {
-        ValueShape::ListEmpty => SingleCastAction::NullFromEmptyList,
-        ValueShape::ListSingle => SingleCastAction::UnwrapSingle,
-        ValueShape::ListMulti => SingleCastAction::ErrorMultiToSingle,
-        ValueShape::Null | ValueShape::Scalar | ValueShape::Map => SingleCastAction::Keep,
+// UPSTREAM: transformer/object_transformer.py::ObjectTransformer._multivalued_to_singlevalued
+pub fn plan_multivalued_to_singlevalued(len: usize) -> SingleCastAction {
+    match len {
+        0 => SingleCastAction::NullFromEmptyList,
+        1 => SingleCastAction::UnwrapSingle,
+        _ => SingleCastAction::ErrorMultiToSingle,
     }
 }
 
-/// Plan the collection reshape / cast operation for `(shape, cast, has_dict_key)`.
+/// Which branch of `_reshape_collection` a value takes.
 #[cfg_attr(verus_keep_ghost, verus_spec(res =>
     ensures
-        res == spec_plan_reshape(shape, cast, has_dict_key),
-        shape == ValueShape::Null ==> res == ReshapePlan::Keep,
-        (res == ReshapePlan::ListToDict) <==> (is_list(shape) && has_dict_key),
-        (res == ReshapePlan::DictToList) <==> (shape == ValueShape::Map && cast == CastTarget::MultiValuedList),
+        res == _reshape_collection(shape, view_key(dictionary_key), cast),
 ))]
-pub fn plan_reshape(shape: ValueShape, cast: CastTarget, has_dict_key: bool) -> ReshapePlan {
+// UPSTREAM: transformer/object_transformer.py::ObjectTransformer._reshape_collection
+pub fn plan_reshape(
+    shape: ValueShape,
+    cast: CastTarget,
+    dictionary_key: Option<&str>,
+) -> ReshapePlan {
+    let has_key = match dictionary_key {
+        Some(k) => !k.is_empty(),
+        None => false,
+    };
     match shape {
         ValueShape::ListEmpty | ValueShape::ListSingle | ValueShape::ListMulti => {
-            if has_dict_key {
+            if has_key {
                 ReshapePlan::ListToDict
             } else {
                 ReshapePlan::Keep
@@ -298,61 +462,64 @@ pub fn plan_reshape(shape: ValueShape, cast: CastTarget, has_dict_key: bool) -> 
     }
 }
 
-/// Mirror of `Transformer._is_coerce_to_multivalued`:
-/// `MultiValued` or `MultiValuedDict` (note upstream parity: `MultiValuedList` does NOT force wrap),
-/// reversed stringification, or a multivalued target schema slot.
+/// `Transformer._is_coerce_to_multivalued`.
+///
+/// `stringification` is `sd.stringification.map(|s| s.reversed)`;
+/// `target_multivalued` is the target slot's `multivalued`, or `None` without
+/// a target schema.
 #[cfg_attr(verus_keep_ghost, verus_spec(res =>
     ensures
-        res == spec_should_coerce_to_multivalued(cast, reversed_stringification, target_multivalued),
-        (cast == CastTarget::MultiValued || cast == CastTarget::MultiValuedDict) ==> res,
-        reversed_stringification ==> res,
-        target_multivalued == Some(true) ==> res,
+        res == _is_coerce_to_multivalued(cast, stringification, target_multivalued),
 ))]
+// UPSTREAM: transformer/transformer.py::Transformer._is_coerce_to_multivalued
 pub fn should_coerce_to_multivalued(
     cast: CastTarget,
-    reversed_stringification: bool,
+    stringification: Option<Option<bool>>,
     target_multivalued: Option<bool>,
 ) -> bool {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        lemma_multivalued_members(cast);
+    }
+    // PARITY: upstream lists `MultiValuedDict` twice (a typo for
+    // `MultiValuedList`), so `MultiValuedList` never forces a wrap.
     if matches!(cast, CastTarget::MultiValued | CastTarget::MultiValuedDict) {
         return true;
     }
-    if reversed_stringification {
+    if matches!(stringification, Some(Some(true))) {
         return true;
     }
     matches!(target_multivalued, Some(true))
 }
 
-/// Mirror of `Transformer._is_coerce_to_singlevalued`:
-/// `SingleValued`, non-reversed stringification, or a single-valued target schema slot.
+/// `Transformer._is_coerce_to_singlevalued`; arguments as for
+/// [`should_coerce_to_multivalued`].
 #[cfg_attr(verus_keep_ghost, verus_spec(res =>
     ensures
-        res == spec_should_coerce_to_singlevalued(cast, forward_stringification, target_multivalued),
-        cast == CastTarget::SingleValued ==> res,
-        forward_stringification ==> res,
-        target_multivalued == Some(false) ==> res,
+        res == _is_coerce_to_singlevalued(cast, stringification, target_multivalued),
 ))]
+// UPSTREAM: transformer/transformer.py::Transformer._is_coerce_to_singlevalued
 pub fn should_coerce_to_singlevalued(
     cast: CastTarget,
-    forward_stringification: bool,
+    stringification: Option<Option<bool>>,
     target_multivalued: Option<bool>,
 ) -> bool {
     if matches!(cast, CastTarget::SingleValued) {
         return true;
     }
-    if forward_stringification {
+    if matches!(stringification, Some(None | Some(false))) {
         return true;
     }
     matches!(target_multivalued, Some(false))
 }
 
-/// Plan the top-level action in `ObjectTransformer::coerce_cardinality`.
+/// The branch `_coerce_cardinality` takes for a value of `shape`, given the
+/// results of the two predicates.
 #[cfg_attr(verus_keep_ghost, verus_spec(res =>
     ensures
-        res == spec_plan_cardinality_coercion(shape, coerce_to_multi, coerce_to_single),
-        shape == ValueShape::Null ==> res == CardinalityAction::Keep,
-        (res == CardinalityAction::SingleToMultivalued) <==> (is_wrappable_single(shape) && coerce_to_multi),
-        (res == CardinalityAction::MultivaluedToSingle) <==> (is_list(shape) && coerce_to_single),
+        res == _coerce_cardinality(shape, coerce_to_multi, coerce_to_single),
 ))]
+// UPSTREAM: transformer/object_transformer.py::ObjectTransformer._coerce_cardinality
 pub fn plan_cardinality_coercion(
     shape: ValueShape,
     coerce_to_multi: bool,
@@ -381,145 +548,109 @@ pub fn plan_cardinality_coercion(
 mod tests {
     use super::*;
 
-    const ALL_SHAPES: [ValueShape; 6] = [
-        ValueShape::Null,
-        ValueShape::Scalar,
-        ValueShape::ListEmpty,
-        ValueShape::ListSingle,
-        ValueShape::ListMulti,
-        ValueShape::Map,
-    ];
-
-    const ALL_CASTS: [CastTarget; 5] = [
-        CastTarget::None,
-        CastTarget::SingleValued,
-        CastTarget::MultiValued,
-        CastTarget::MultiValuedList,
-        CastTarget::MultiValuedDict,
-    ];
-
-    #[test]
-    fn exhaustive_plan_reshape_invariants() {
-        for shape in ALL_SHAPES {
-            for cast in ALL_CASTS {
-                for has_dict_key in [false, true] {
-                    let plan = plan_reshape(shape, cast, has_dict_key);
-                    let is_list = matches!(
-                        shape,
-                        ValueShape::ListEmpty | ValueShape::ListSingle | ValueShape::ListMulti
-                    );
-
-                    // Determinism
-                    assert_eq!(plan, plan_reshape(shape, cast, has_dict_key));
-
-                    // Null is always Keep
-                    if shape == ValueShape::Null {
-                        assert_eq!(plan, ReshapePlan::Keep);
-                    }
-
-                    // ListToDict only fires on lists with a dict key
-                    assert_eq!(plan == ReshapePlan::ListToDict, is_list && has_dict_key);
-
-                    // DictToList only fires on Map with MultiValuedList
-                    assert_eq!(
-                        plan == ReshapePlan::DictToList,
-                        shape == ValueShape::Map && cast == CastTarget::MultiValuedList
-                    );
-
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn single_valued_cast_cases() {
-        assert_eq!(
-            plan_single_valued_cast(ValueShape::Null),
-            SingleCastAction::Keep
-        );
-        assert_eq!(
-            plan_single_valued_cast(ValueShape::Scalar),
-            SingleCastAction::Keep
-        );
-        assert_eq!(
-            plan_single_valued_cast(ValueShape::Map),
-            SingleCastAction::Keep
-        );
-        assert_eq!(
-            plan_single_valued_cast(ValueShape::ListEmpty),
-            SingleCastAction::NullFromEmptyList
-        );
-        assert_eq!(
-            plan_single_valued_cast(ValueShape::ListSingle),
-            SingleCastAction::UnwrapSingle
-        );
-        assert_eq!(
-            plan_single_valued_cast(ValueShape::ListMulti),
-            SingleCastAction::ErrorMultiToSingle
-        );
-    }
-
-    #[test]
-    fn list_shape_classification() {
-        assert_eq!(list_shape(0), ValueShape::ListEmpty);
-        assert_eq!(list_shape(1), ValueShape::ListSingle);
-        assert_eq!(list_shape(2), ValueShape::ListMulti);
-        assert_eq!(list_shape(100), ValueShape::ListMulti);
-    }
-
     #[test]
     fn coerce_flags_match_upstream_parity() {
-        // MultiValuedList intentionally does NOT force wrap (upstream parity).
+        // MultiValuedList does not force a wrap (upstream's duplicated MultiValuedDict).
         assert!(!should_coerce_to_multivalued(
             CastTarget::MultiValuedList,
-            false,
+            None,
             None
         ));
         assert!(should_coerce_to_multivalued(
             CastTarget::MultiValued,
-            false,
+            None,
             None
         ));
         assert!(should_coerce_to_multivalued(
             CastTarget::MultiValuedDict,
-            false,
+            None,
             None
         ));
-        assert!(should_coerce_to_multivalued(CastTarget::None, true, None));
         assert!(should_coerce_to_multivalued(
             CastTarget::None,
-            false,
+            Some(Some(true)),
+            None
+        ));
+        assert!(!should_coerce_to_multivalued(
+            CastTarget::None,
+            Some(None),
+            None
+        ));
+        assert!(should_coerce_to_multivalued(
+            CastTarget::None,
+            None,
             Some(true)
         ));
         assert!(!should_coerce_to_multivalued(
             CastTarget::None,
-            false,
+            None,
             Some(false)
         ));
 
         assert!(should_coerce_to_singlevalued(
             CastTarget::SingleValued,
-            false,
+            None,
             None
         ));
-        assert!(should_coerce_to_singlevalued(CastTarget::None, true, None));
         assert!(should_coerce_to_singlevalued(
             CastTarget::None,
-            false,
+            Some(None),
+            None
+        ));
+        assert!(should_coerce_to_singlevalued(
+            CastTarget::None,
+            Some(Some(false)),
+            None
+        ));
+        assert!(!should_coerce_to_singlevalued(
+            CastTarget::None,
+            Some(Some(true)),
+            None
+        ));
+        assert!(should_coerce_to_singlevalued(
+            CastTarget::None,
+            None,
             Some(false)
         ));
         assert!(!should_coerce_to_singlevalued(
             CastTarget::None,
-            false,
+            None,
             Some(true)
         ));
     }
 
     #[test]
-    fn needs_identifier_dict_key_cases() {
-        assert!(!needs_identifier_dict_key(true, CastTarget::MultiValuedDict));
-        assert!(needs_identifier_dict_key(false, CastTarget::MultiValuedDict));
-        assert!(!needs_identifier_dict_key(false, CastTarget::MultiValuedList));
-        assert!(!needs_identifier_dict_key(false, CastTarget::None));
+    fn reshape_and_single_cast_cases() {
+        assert_eq!(
+            plan_reshape(ValueShape::ListMulti, CastTarget::None, Some("")),
+            ReshapePlan::Keep
+        );
+        assert_eq!(
+            plan_reshape(ValueShape::ListMulti, CastTarget::MultiValuedDict, None),
+            ReshapePlan::Keep
+        );
+        assert_eq!(
+            plan_reshape(ValueShape::ListSingle, CastTarget::None, Some("id")),
+            ReshapePlan::ListToDict
+        );
+        assert_eq!(
+            plan_reshape(ValueShape::Map, CastTarget::MultiValuedList, None),
+            ReshapePlan::DictToList
+        );
+        assert_eq!(list_shape(0), ValueShape::ListEmpty);
+        assert_eq!(list_shape(1), ValueShape::ListSingle);
+        assert_eq!(list_shape(7), ValueShape::ListMulti);
+        assert_eq!(
+            plan_multivalued_to_singlevalued(0),
+            SingleCastAction::NullFromEmptyList
+        );
+        assert_eq!(
+            plan_multivalued_to_singlevalued(1),
+            SingleCastAction::UnwrapSingle
+        );
+        assert_eq!(
+            plan_multivalued_to_singlevalued(2),
+            SingleCastAction::ErrorMultiToSingle
+        );
     }
 }

@@ -1,15 +1,20 @@
 //! Verified enum-literal resolution and type-coercion dispatch for
 //! `linkml-map-core::enum_index` and `linkml-map-core::engine::coerce`.
 //!
-//! Covers two pure decision kernels:
-//! 1. **Enum-literal resolution** (`EnumResolution`, `resolve_match_count`,
-//!    `select_tier_resolution`): tracks whether a spelling matches zero
-//!    (`Unresolved`), one (`Unique(id)`), or multiple distinct (`Ambiguous`)
-//!    permissible values, and resolves the four-tier precedence
-//!    `[key, expanded meaning, title, alias]`.
-//! 2. **Target-range type-coercion dispatch table** (`TargetTypeKind` ×
-//!    `InputValKind` -> `CoerceAction`): models `coerce_scalar` and
-//!    `map_object_type_value` (`plan_map_object_coerce`).
+//! Each kernel is proved equal to a transcription of the upstream Python it
+//! ports, written in the `verus_only!` block below with the Python function's
+//! name and a citation:
+//!
+//! 1. **Enum-literal resolution**: [`select_tier_resolution`] is
+//!    `EnumIndex.match` (the first of the tiers `[key, expanded meaning,
+//!    title, alias]` with any match decides) and [`resolve_match_count`] is
+//!    `EnumIndex.resolve` (one key, more than one, or none).
+//! 2. **Datatype coercion**: [`plan_scalar_coerce`] is the scalar part of
+//!    `Transformer._coerce_datatype` with `_to_decimal` and `_to_bool`, and
+//!    [`plan_map_object_coerce`] is the type branch of
+//!    `ObjectTransformer.map_object`. Their leaves, Python's `int(v)`,
+//!    `float(v)` and `str(v)`, name the core routine that implements that call
+//!    for the input's kind (`py_int`, `py_float`, `py_str`).
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -26,7 +31,15 @@ pub enum EnumResolution {
     Ambiguous,
 }
 
-/// Built-in target datatype recognized by `engine::coerce`.
+/// Built-in target datatype recognized by `engine::coerce`: the outcome of
+/// upstream's string comparisons on the target range name.
+///
+/// For `_coerce_datatype`, core maps `target_range == "string"`, `"integer"`,
+/// `"float"`, `"boolean"`, `"decimal"` to the variant of that name and any
+/// other name to `Other` (`cmap.get(target_range)` is `None`). For the type
+/// branch of `map_object`, `target_type == "string"`, `"integer"` and
+/// `target_type in {"float", "double"}` map to `String`, `Integer`, `Float`,
+/// and anything else, a missing `target_type` included, to `Other`.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum TargetTypeKind {
@@ -44,27 +57,29 @@ pub enum TargetTypeKind {
     Other,
 }
 
-/// Runtime value category for type-coercion dispatch.
+/// Runtime value category for type-coercion dispatch: the Python type of the value.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum InputValKind {
     /// `Value::Null`
     Null,
-    /// `Value::Bool`
+    /// `Value::Bool`: Python `bool`, a subclass of `int`.
     Bool,
-    /// `Value::Int`
+    /// `Value::Int`: Python `int`.
     Int,
-    /// `Value::BigInt`
+    /// `Value::BigInt`: Python `int`.
     BigInt,
     /// `Value::Float`
     Float,
-    /// `Value::Decimal`
+    /// `Value::Decimal`: a finite `decimal.Decimal` (core never holds NaN or infinity).
     Decimal,
     /// `Value::Str`
     Str,
     /// `Value::Temporal`
     Temporal,
-    /// `Value::List`, `Value::Map`, `Value::Dict`, `Value::Tuple`, or `Value::Set`
+    /// `Value::List`, `Value::Map`, `Value::Dict`, `Value::Tuple`, or `Value::Set`.
+    /// `_coerce_datatype` recurses into a list or dict before the scalar
+    /// part, so only a tuple or set reaches [`plan_scalar_coerce`].
     Collection,
     /// `Value::Complex`
     Complex,
@@ -99,185 +114,288 @@ pub enum CoerceAction {
 }
 
 crate::verus_only! {
-    // ── Enum resolution specifications & lemmas ──────────────────────────────
+    // ── Enum resolution: transcriptions of `utils/enum_index.py` ─────────────
 
-    /// Pure specification of mapping a count of distinct matched keys to an [`EnumResolution`].
-    pub open spec fn resolve_match_count_spec(count: usize) -> EnumResolution {
-        if count == 0 {
+    /// Transcription of `EnumIndex.match` (`utils/enum_index.py` L73-76):
+    ///
+    /// ```python
+    /// for tier, spelling in zip(self.tiers, (value, self.expand(value), value, value), strict=True):
+    ///     if spelling in tier:
+    ///         return tier[spelling]
+    /// return frozenset()
+    /// ```
+    ///
+    /// Each element of `tiers` is what one tier answers for its spelling:
+    /// `Unresolved` when `spelling not in tier`, else the keys it maps to
+    /// (never empty: `from_enum` adds a key with every spelling).
+    pub open spec fn enum_index_match(tiers: Seq<EnumResolution>) -> EnumResolution
+        decreases tiers.len(),
+    {
+        if tiers.len() == 0 {
             EnumResolution::Unresolved
-        } else if count == 1 {
+        } else if tiers[0] != EnumResolution::Unresolved {
+            tiers[0]
+        } else {
+            enum_index_match(tiers.drop_first())
+        }
+    }
+
+    /// Transcription of `EnumIndex.resolve` (`utils/enum_index.py` L94-99),
+    /// on `len(keys)`:
+    ///
+    /// ```python
+    /// keys = self.match(value)
+    /// if len(keys) == 1:
+    ///     return next(iter(keys)), None
+    /// if keys:
+    ///     return None, f"{value!r} matches more than one permissible value of enum ..."
+    /// return None, f"{value!r} is not a permissible value of enum ..."
+    /// ```
+    ///
+    /// The unique key itself is read by core from the set, so the result names
+    /// it as `Unique(0)`.
+    pub open spec fn enum_index_resolve(len_keys: nat) -> EnumResolution {
+        if len_keys == 1 {
             EnumResolution::Unique(0)
-        } else {
+        } else if len_keys != 0 {
             EnumResolution::Ambiguous
-        }
-    }
-
-    /// Pure specification of four-tier enum lookup precedence:
-    /// `key` -> `meaning` -> `title` -> `alias`.
-    /// The first non-`Unresolved` tier decides.
-    pub open spec fn select_tier_resolution_spec(
-        key_tier: EnumResolution,
-        meaning_tier: EnumResolution,
-        title_tier: EnumResolution,
-        alias_tier: EnumResolution,
-    ) -> EnumResolution {
-        if key_tier != EnumResolution::Unresolved {
-            key_tier
-        } else if meaning_tier != EnumResolution::Unresolved {
-            meaning_tier
-        } else if title_tier != EnumResolution::Unresolved {
-            title_tier
         } else {
-            alias_tier
+            EnumResolution::Unresolved
         }
     }
 
-    /// **Tier precedence soundness:** the highest-precedence non-`Unresolved` tier
-    /// always decides, and `Unresolved` is returned iff all four tiers are `Unresolved`.
-    pub proof fn lemma_tier_precedence_soundness(
-        key_tier: EnumResolution,
-        meaning_tier: EnumResolution,
-        title_tier: EnumResolution,
-        alias_tier: EnumResolution,
-    )
+    /// Examples: a key match wins over a title match even when the title tier
+    /// is ambiguous (upstream's `MALE` doctest), and an ambiguous earlier tier
+    /// is not skipped for a unique later one.
+    pub proof fn lemma_enum_index_examples()
         ensures
-            key_tier != EnumResolution::Unresolved
-                ==> select_tier_resolution_spec(key_tier, meaning_tier, title_tier, alias_tier)
-                    == key_tier,
-            key_tier == EnumResolution::Unresolved && meaning_tier != EnumResolution::Unresolved
-                ==> select_tier_resolution_spec(key_tier, meaning_tier, title_tier, alias_tier)
-                    == meaning_tier,
-            key_tier == EnumResolution::Unresolved
-                && meaning_tier == EnumResolution::Unresolved
-                && title_tier != EnumResolution::Unresolved
-                ==> select_tier_resolution_spec(key_tier, meaning_tier, title_tier, alias_tier)
-                    == title_tier,
-            key_tier == EnumResolution::Unresolved
-                && meaning_tier == EnumResolution::Unresolved
-                && title_tier == EnumResolution::Unresolved
-                ==> select_tier_resolution_spec(key_tier, meaning_tier, title_tier, alias_tier)
-                    == alias_tier,
-            (select_tier_resolution_spec(key_tier, meaning_tier, title_tier, alias_tier)
-                == EnumResolution::Unresolved)
-                <==> (key_tier == EnumResolution::Unresolved
-                    && meaning_tier == EnumResolution::Unresolved
-                    && title_tier == EnumResolution::Unresolved
-                    && alias_tier == EnumResolution::Unresolved),
-    {}
+            enum_index_match(seq![
+                EnumResolution::Unique(0), EnumResolution::Unresolved,
+                EnumResolution::Ambiguous, EnumResolution::Unresolved,
+            ]) == EnumResolution::Unique(0),
+            enum_index_match(seq![
+                EnumResolution::Unresolved, EnumResolution::Unresolved,
+                EnumResolution::Ambiguous, EnumResolution::Unique(3),
+            ]) == EnumResolution::Ambiguous,
+            enum_index_match(seq![
+                EnumResolution::Unresolved, EnumResolution::Unresolved,
+                EnumResolution::Unresolved, EnumResolution::Unresolved,
+            ]) == EnumResolution::Unresolved,
+            enum_index_resolve(2) == EnumResolution::Ambiguous,
+            enum_index_resolve(0) == EnumResolution::Unresolved,
+    {
+        reveal_with_fuel(enum_index_match, 5);
+    }
 
-    // ── Type-coercion specifications & lemmas ────────────────────────────────
+    // ── Datatype coercion: Python's builtins, by input kind ──────────────────
 
-    /// Pure specification of `coerce_scalar` dispatch (`engine/coerce.rs`).
+    /// A Python class `cmap` in `_coerce_datatype` can name.
+    pub enum PyClass {
+        /// `int`
+        Int,
+        /// `float`
+        Float,
+        /// `str`
+        Str,
+    }
+
+    /// `isinstance(v, cls)` for a value of kind `input`. `bool` is a subclass
+    /// of `int`; no other kind is an instance of a class it is not.
+    pub open spec fn py_isinstance(input: InputValKind, cls: PyClass) -> bool {
+        match cls {
+            PyClass::Int => input == InputValKind::Bool
+                || input == InputValKind::Int
+                || input == InputValKind::BigInt,
+            PyClass::Float => input == InputValKind::Float,
+            PyClass::Str => input == InputValKind::Str,
+        }
+    }
+
+    /// The core routine that computes Python's `int(v)` for a value of kind
+    /// `input`. `int(i)` of an `int` is `i` itself and `int(True) == 1`.
+    pub open spec fn py_int(input: InputValKind) -> CoerceAction {
+        match input {
+            InputValKind::Int | InputValKind::BigInt => CoerceAction::Keep,
+            InputValKind::Bool => CoerceAction::BoolToInt,
+            InputValKind::Decimal => CoerceAction::DecimalToInt,
+            InputValKind::Float => CoerceAction::FloatToInt,
+            _ => CoerceAction::ToInt,
+        }
+    }
+
+    /// The core routine that computes Python's `float(v)` for a value of kind
+    /// `input`. `float(f)` of a `float` is `f` itself.
+    pub open spec fn py_float(input: InputValKind) -> CoerceAction {
+        match input {
+            InputValKind::Float => CoerceAction::Keep,
+            InputValKind::Decimal => CoerceAction::DecimalToFloat,
+            _ => CoerceAction::ToFloat,
+        }
+    }
+
+    /// The core routine that computes Python's `str(v)` for a value of kind
+    /// `input`. `str(s)` of a `str` is `s` itself.
+    pub open spec fn py_str(input: InputValKind) -> CoerceAction {
+        match input {
+            InputValKind::Str => CoerceAction::Keep,
+            _ => CoerceAction::ToString,
+        }
+    }
+
+    /// `cls(v)` for a class `cmap` names.
+    pub open spec fn py_call(cls: PyClass, input: InputValKind) -> CoerceAction {
+        match cls {
+            PyClass::Int => py_int(input),
+            PyClass::Float => py_float(input),
+            PyClass::Str => py_str(input),
+        }
+    }
+
+    /// `cmap.get(target_range)` for `cmap = {"integer": int, "float": float, "string": str}`.
+    pub open spec fn cmap_get(target_range: TargetTypeKind) -> Option<PyClass> {
+        match target_range {
+            TargetTypeKind::Integer => Some(PyClass::Int),
+            TargetTypeKind::Float => Some(PyClass::Float),
+            TargetTypeKind::String => Some(PyClass::Str),
+            _ => None,
+        }
+    }
+
+    // ── Datatype coercion: transcriptions of upstream ────────────────────────
+
+    /// Transcription of `_to_decimal`'s dispatch (`transformer/transformer.py`
+    /// L59-69):
     ///
-    /// Matches Python `Transformer._coerce_datatype` for scalar values, including:
-    /// - `isinstance(True, int)` parity (`(Integer, Bool) => Keep`),
-    /// - `TargetTypeKind::Other` silent passthrough,
-    /// - same-type identity (`Keep`),
-    /// - `Null` conversion inside `coerce_scalar` (e.g. `str(None) -> "None"`,
-    ///   `bool(None) -> False`; top-level slot coercion guards `Null` separately
-    ///   in core).
-    pub open spec fn spec_plan_scalar_coerce(
-        target: TargetTypeKind,
-        input: InputValKind,
-    ) -> CoerceAction {
-        match target {
-            TargetTypeKind::Other => CoerceAction::Keep,
-            TargetTypeKind::String => match input {
-                InputValKind::Str => CoerceAction::Keep,
-                _ => CoerceAction::ToString,
-            },
-            TargetTypeKind::Integer => match input {
-                InputValKind::Int | InputValKind::BigInt | InputValKind::Bool => CoerceAction::Keep,
-                InputValKind::Decimal => CoerceAction::DecimalToInt,
-                InputValKind::Float => CoerceAction::FloatToInt,
-                _ => CoerceAction::ToInt,
-            },
-            TargetTypeKind::Float => match input {
-                InputValKind::Float => CoerceAction::Keep,
-                InputValKind::Decimal => CoerceAction::DecimalToFloat,
-                _ => CoerceAction::ToFloat,
-            },
-            TargetTypeKind::Boolean => match input {
-                InputValKind::Bool => CoerceAction::Keep,
-                InputValKind::Str => CoerceAction::ParseBoolStr,
-                _ => CoerceAction::ToBoolTruthy,
-            },
-            TargetTypeKind::Decimal => match input {
-                InputValKind::Decimal => CoerceAction::Keep,
-                _ => CoerceAction::ToDecimal,
-            },
-        }
-    }
-
-    /// Pure specification of `map_object_type_value` dispatch (`engine/coerce.rs`).
+    /// ```python
+    /// if isinstance(v, Decimal):
+    ///     d = v
+    /// else:
+    ///     d = Decimal(str(v))   # ValueError on InvalidOperation
+    /// if not d.is_finite():
+    ///     raise ValueError(...)
+    /// return d
+    /// ```
     ///
-    /// Handles `string`, `integer`, and `float` (`double` is mapped to `Float` by
-    /// the caller), with `int(True) == 1` (`BoolToInt`) for `(Integer, Bool)` and
-    /// `Keep` for `Boolean`, `Decimal`, and `Other`.
-    pub open spec fn spec_plan_map_object_coerce(
-        target: TargetTypeKind,
-        input: InputValKind,
-    ) -> CoerceAction {
-        match target {
-            TargetTypeKind::String => spec_plan_scalar_coerce(TargetTypeKind::String, input),
-            TargetTypeKind::Integer => match input {
-                InputValKind::Bool => CoerceAction::BoolToInt,
-                _ => spec_plan_scalar_coerce(TargetTypeKind::Integer, input),
-            },
-            TargetTypeKind::Float => spec_plan_scalar_coerce(TargetTypeKind::Float, input),
-            TargetTypeKind::Boolean | TargetTypeKind::Decimal | TargetTypeKind::Other => {
-                CoerceAction::Keep
-            }
+    /// A `Value::Decimal` is finite, so `d = v` returns it unchanged.
+    pub open spec fn _to_decimal(v: InputValKind) -> CoerceAction {
+        if v == InputValKind::Decimal {
+            CoerceAction::Keep
+        } else {
+            CoerceAction::ToDecimal
         }
     }
 
-    /// Same-type identity, and `Other` passthrough for
-    /// [`spec_plan_scalar_coerce`].
-    pub proof fn lemma_scalar_coerce_soundness(target: TargetTypeKind, input: InputValKind)
-        ensures
-            // Unknown target range always passes through
-            target == TargetTypeKind::Other ==> spec_plan_scalar_coerce(target, input) == CoerceAction::Keep,
-            // Same-type identity
-            (target == TargetTypeKind::String && input == InputValKind::Str)
-                ==> spec_plan_scalar_coerce(target, input) == CoerceAction::Keep,
-            (target == TargetTypeKind::Integer
-                && (input == InputValKind::Int
-                    || input == InputValKind::BigInt
-                    || input == InputValKind::Bool))
-                ==> spec_plan_scalar_coerce(target, input) == CoerceAction::Keep,
-            (target == TargetTypeKind::Float && input == InputValKind::Float)
-                ==> spec_plan_scalar_coerce(target, input) == CoerceAction::Keep,
-            (target == TargetTypeKind::Boolean && input == InputValKind::Bool)
-                ==> spec_plan_scalar_coerce(target, input) == CoerceAction::Keep,
-            (target == TargetTypeKind::Decimal && input == InputValKind::Decimal)
-                ==> spec_plan_scalar_coerce(target, input) == CoerceAction::Keep,
-            // BoolToInt is exclusive to map_object_type_value
-            spec_plan_scalar_coerce(target, input) != CoerceAction::BoolToInt,
-    {}
+    /// Transcription of `_to_bool`'s dispatch (`transformer/transformer.py`
+    /// L91-97):
+    ///
+    /// ```python
+    /// if not isinstance(v, str):
+    ///     return bool(v)
+    /// key = v.strip().lower()
+    /// ...  # look up _BOOLEAN_STRINGS, else ValueError
+    /// ```
+    pub open spec fn _to_bool(v: InputValKind) -> CoerceAction {
+        if v != InputValKind::Str {
+            CoerceAction::ToBoolTruthy
+        } else {
+            CoerceAction::ParseBoolStr
+        }
+    }
 
-    /// Soundness of [`spec_plan_map_object_coerce`]: `BoolToInt` fires iff
-    /// `(Integer, Bool)`, and `Boolean`/`Decimal`/`Other` pass through unchanged.
-    pub proof fn lemma_map_object_coerce_soundness(target: TargetTypeKind, input: InputValKind)
+    /// Transcription of `Transformer._coerce_datatype` for a value that is not
+    /// a list or dict (`transformer/transformer.py` L703-722). The `None`
+    /// target and the list / dict recursion are handled by core before this
+    /// decision.
+    ///
+    /// ```python
+    /// if target_range == "decimal":
+    ///     return _to_decimal(v)
+    /// if target_range == "boolean":
+    ///     return _to_bool(v)
+    /// cmap = {"integer": int, "float": float, "string": str}
+    /// cls = cmap.get(target_range)
+    /// if not cls:
+    ///     return v
+    /// if isinstance(v, cls):
+    ///     return v
+    /// return cls(v)
+    /// ```
+    pub open spec fn _coerce_datatype(target_range: TargetTypeKind, v: InputValKind) -> CoerceAction {
+        if target_range == TargetTypeKind::Decimal {
+            _to_decimal(v)
+        } else if target_range == TargetTypeKind::Boolean {
+            _to_bool(v)
+        } else if cmap_get(target_range) is None {
+            CoerceAction::Keep
+        } else if py_isinstance(v, cmap_get(target_range)->0) {
+            CoerceAction::Keep
+        } else {
+            py_call(cmap_get(target_range)->0, v)
+        }
+    }
+
+    /// Transcription of the type branch of `ObjectTransformer.map_object`
+    /// (`transformer/object_transformer.py` L401-413). Unlike
+    /// `_coerce_datatype` it has no `isinstance` test, so `int(True)` is `1`.
+    /// The `uri` / `curie` branches are applied by core afterwards.
+    ///
+    /// ```python
+    /// if target_type:
+    ///     if target_type == "string":
+    ///         return str(source_obj)
+    ///     if target_type == "integer":
+    ///         return int(source_obj)
+    ///     if target_type in {"float", "double"}:
+    ///         return float(source_obj)
+    ///     ...
+    /// return source_obj
+    /// ```
+    pub open spec fn map_object_type_branch(
+        target_type: TargetTypeKind,
+        source_obj: InputValKind,
+    ) -> CoerceAction {
+        if target_type == TargetTypeKind::String {
+            py_str(source_obj)
+        } else if target_type == TargetTypeKind::Integer {
+            py_int(source_obj)
+        } else if target_type == TargetTypeKind::Float {
+            py_float(source_obj)
+        } else {
+            CoerceAction::Keep
+        }
+    }
+
+    /// Examples that tell the two transcriptions apart, and upstream's
+    /// string parsing for booleans.
+    pub proof fn lemma_coerce_examples()
         ensures
-            (spec_plan_map_object_coerce(target, input) == CoerceAction::BoolToInt)
-                <==> (target == TargetTypeKind::Integer && input == InputValKind::Bool),
-            (target == TargetTypeKind::Boolean
-                || target == TargetTypeKind::Decimal
-                || target == TargetTypeKind::Other)
-                ==> spec_plan_map_object_coerce(target, input) == CoerceAction::Keep,
-    {}
+            // `isinstance(True, int)`: `_coerce_datatype` keeps a bool for `integer`...
+            _coerce_datatype(TargetTypeKind::Integer, InputValKind::Bool) == CoerceAction::Keep,
+            // ...but `map_object` calls `int(True)`.
+            map_object_type_branch(TargetTypeKind::Integer, InputValKind::Bool)
+                == CoerceAction::BoolToInt,
+            // `_to_bool` parses a string rather than testing its truthiness.
+            _coerce_datatype(TargetTypeKind::Boolean, InputValKind::Str) == CoerceAction::ParseBoolStr,
+            _coerce_datatype(TargetTypeKind::Boolean, InputValKind::Int) == CoerceAction::ToBoolTruthy,
+            // An unknown range passes the value through.
+            _coerce_datatype(TargetTypeKind::Other, InputValKind::Str) == CoerceAction::Keep,
+            // `str(None)` is `"None"`.
+            _coerce_datatype(TargetTypeKind::String, InputValKind::Null) == CoerceAction::ToString,
+            // `map_object` has no `boolean` or `decimal` branch.
+            map_object_type_branch(TargetTypeKind::Boolean, InputValKind::Str) == CoerceAction::Keep,
+            map_object_type_branch(TargetTypeKind::Decimal, InputValKind::Str) == CoerceAction::Keep,
+    {
+    }
 }
 
 // ── Verified executable functions: Enum resolution ───────────────────────────
 
-/// Classify a count of distinct matched permissible-value keys into [`EnumResolution`].
+/// `EnumIndex.resolve`: classify the number of keys a spelling matched.
 #[cfg_attr(verus_keep_ghost, verus_spec(res =>
     ensures
-        res == resolve_match_count_spec(count),
-        (res == EnumResolution::Unresolved) <==> (count == 0),
-        (res == EnumResolution::Unique(0)) <==> (count == 1),
-        (res == EnumResolution::Ambiguous) <==> (count >= 2),
+        res == enum_index_resolve(count as nat),
 ))]
+// UPSTREAM: utils/enum_index.py::EnumIndex.resolve
 pub fn resolve_match_count(count: usize) -> EnumResolution {
     match count {
         0 => EnumResolution::Unresolved,
@@ -286,32 +404,30 @@ pub fn resolve_match_count(count: usize) -> EnumResolution {
     }
 }
 
-/// Select the winning [`EnumResolution`] across the four lookup tiers:
-/// `key` -> `meaning` -> `title` -> `alias`.
-///
-/// The first tier that is not [`EnumResolution::Unresolved`] decides, even if
-/// it is [`EnumResolution::Ambiguous`] or a later tier has a different match.
+/// `EnumIndex.match`: the first tier, in the order `key`, `meaning`,
+/// `title`, `alias`, that has the spelling decides, even if it is
+/// [`EnumResolution::Ambiguous`] or a later tier has a different match.
 #[cfg_attr(verus_keep_ghost, verus_spec(res =>
     ensures
-        res == select_tier_resolution_spec(key_tier, meaning_tier, title_tier, alias_tier),
-        key_tier != EnumResolution::Unresolved ==> res == key_tier,
-        (key_tier == EnumResolution::Unresolved && meaning_tier != EnumResolution::Unresolved)
-            ==> res == meaning_tier,
-        (key_tier == EnumResolution::Unresolved
-            && meaning_tier == EnumResolution::Unresolved
-            && title_tier != EnumResolution::Unresolved)
-            ==> res == title_tier,
-        (key_tier == EnumResolution::Unresolved
-            && meaning_tier == EnumResolution::Unresolved
-            && title_tier == EnumResolution::Unresolved)
-            ==> res == alias_tier,
+        res == enum_index_match(seq![key_tier, meaning_tier, title_tier, alias_tier]),
 ))]
+// UPSTREAM: utils/enum_index.py::EnumIndex.match
 pub fn select_tier_resolution(
     key_tier: EnumResolution,
     meaning_tier: EnumResolution,
     title_tier: EnumResolution,
     alias_tier: EnumResolution,
 ) -> EnumResolution {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        let tiers = seq![key_tier, meaning_tier, title_tier, alias_tier];
+        reveal_with_fuel(enum_index_match, 5);
+        assert(tiers.drop_first() =~= seq![meaning_tier, title_tier, alias_tier]);
+        assert(tiers.drop_first().drop_first() =~= seq![title_tier, alias_tier]);
+        assert(tiers.drop_first().drop_first().drop_first() =~= seq![alias_tier]);
+        assert(tiers.drop_first().drop_first().drop_first().drop_first()
+            =~= Seq::<EnumResolution>::empty());
+    }
     if !matches!(key_tier, EnumResolution::Unresolved) {
         key_tier
     } else if !matches!(meaning_tier, EnumResolution::Unresolved) {
@@ -325,22 +441,12 @@ pub fn select_tier_resolution(
 
 // ── Verified executable functions: Type-coercion dispatch ────────────────────
 
-/// Plan scalar type coercion for `(target, input)` matching `engine::coerce::coerce_scalar`.
+/// The scalar decision of `Transformer._coerce_datatype` for `(target, input)`.
 #[cfg_attr(verus_keep_ghost, verus_spec(res =>
     ensures
-        res == spec_plan_scalar_coerce(target, input),
-        target == TargetTypeKind::Other ==> res == CoerceAction::Keep,
-        (target == TargetTypeKind::String && input == InputValKind::Str) ==> res == CoerceAction::Keep,
-        (target == TargetTypeKind::Integer
-            && (input == InputValKind::Int
-                || input == InputValKind::BigInt
-                || input == InputValKind::Bool))
-            ==> res == CoerceAction::Keep,
-        (target == TargetTypeKind::Float && input == InputValKind::Float) ==> res == CoerceAction::Keep,
-        (target == TargetTypeKind::Boolean && input == InputValKind::Bool) ==> res == CoerceAction::Keep,
-        (target == TargetTypeKind::Decimal && input == InputValKind::Decimal) ==> res == CoerceAction::Keep,
-        res != CoerceAction::BoolToInt,
+        res == _coerce_datatype(target, input),
 ))]
+// UPSTREAM: transformer/transformer.py::Transformer._coerce_datatype
 pub fn plan_scalar_coerce(target: TargetTypeKind, input: InputValKind) -> CoerceAction {
     match target {
         TargetTypeKind::Other => CoerceAction::Keep,
@@ -379,9 +485,10 @@ pub fn plan_scalar_coerce(target: TargetTypeKind, input: InputValKind) -> Coerce
             | InputValKind::Complex => CoerceAction::ToFloat,
         },
         TargetTypeKind::Boolean => match input {
-            InputValKind::Bool => CoerceAction::Keep,
             InputValKind::Str => CoerceAction::ParseBoolStr,
+            // `bool(v)`, a bool included: `bool(True)` is `True`.
             InputValKind::Null
+            | InputValKind::Bool
             | InputValKind::Int
             | InputValKind::BigInt
             | InputValKind::Float
@@ -405,21 +512,14 @@ pub fn plan_scalar_coerce(target: TargetTypeKind, input: InputValKind) -> Coerce
     }
 }
 
-/// Plan `map_object_type_value` coercion for `(target, input)`.
-///
-/// Mirrors Python `ObjectTransformer.map_object`'s type branch: `string`,
-/// `integer` (with `int(True) == 1` via `BoolToInt`), and `float` (`double`
-/// maps to `Float`); all other targets pass through unchanged (`Keep`).
+/// The type branch of `ObjectTransformer.map_object` for `(target, input)`:
+/// `string`, `integer` (with `int(True) == 1` via `BoolToInt`) and `float`
+/// (`double` maps to `Float`); all other targets pass through unchanged.
 #[cfg_attr(verus_keep_ghost, verus_spec(res =>
     ensures
-        res == spec_plan_map_object_coerce(target, input),
-        (res == CoerceAction::BoolToInt)
-            <==> (target == TargetTypeKind::Integer && input == InputValKind::Bool),
-        (target == TargetTypeKind::Boolean
-            || target == TargetTypeKind::Decimal
-            || target == TargetTypeKind::Other)
-            ==> res == CoerceAction::Keep,
+        res == map_object_type_branch(target, input),
 ))]
+// UPSTREAM: transformer/object_transformer.py::ObjectTransformer.map_object
 pub fn plan_map_object_coerce(target: TargetTypeKind, input: InputValKind) -> CoerceAction {
     match target {
         TargetTypeKind::String => plan_scalar_coerce(TargetTypeKind::String, input),

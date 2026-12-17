@@ -1,18 +1,27 @@
 //! Verified specification-inversion rules for `linkml-map-core::inference::inverter`.
 //!
-//! Covers the pure inversion kernels used by `TransformationSpecificationInverter`:
-//! - Collection cast derivation (`InvertCastKind`, `derive_inverted_cast`).
-//! - Pair reversal (`invert_mapping_pairs`) with an involution proof.
-//! - Slot/class/enum `(src, tgt)` pair swap (`swap_slot_pair`) with involution proof.
-//! - Expression invertibility decision (`decide_expr_inversion`), stringification
-//!   reversal toggle (`invert_stringification_reversed`), and permissible-value
-//!   source cardinality check (`is_pv_source_count_invertible`).
+//! Each kernel is proved equal to a transcription of the part of
+//! `inference/inverter.py` (`TransformationSpecificationInverter`) it ports,
+//! written in the `verus_only!` block below with a citation:
+//!
+//! - [`decide_expr_inversion`] ports the `if sd.expr:` block of `invert_slot_derivation`.
+//! - [`derive_inverted_cast`] ports the `cast_collection_as` block of `invert_slot_derivation`.
+//! - [`invert_stringification_reversed`] ports `reversed = not reversed`.
+//! - [`is_pv_source_count_invertible`] ports the `len(sources) > 1` check of
+//!   `invert_enum_derivation`.
+//! - [`swap_slot_pair`] and [`invert_mapping_pairs`] port the `name` / `populated_from`
+//!   swap of every inverted derivation, and of each permissible value
+//!   derivation in order.
+//!
+//! The Python values these rules read (truthiness of strings and lists,
+//! `re.match`, schema lookups) are reduced to booleans and counts by core.
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// Collection cast kind for specification inversion, mirroring
-/// `Option<linkml_map_core::datamodel::CollectionType>`.
+/// Collection cast kind for specification inversion: the
+/// `cast_collection_as` the inverted slot derivation gets (`None` when
+/// `invert_slot_derivation` leaves it unset).
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum InvertCastKind {
@@ -36,85 +45,146 @@ pub enum ExprInvertAction {
     NoExpr,
     /// `expr` is a bare word identifier and becomes the inverted slot's source.
     UseExprAsPopulatedFrom,
-    /// Non-word `expr` in non-strict mode: drop the slot derivation (`Ok(None)`).
+    /// Non-word `expr` in non-strict mode: drop the slot derivation (`return None`).
     DropNonStrict,
-    /// Non-word `expr` in strict mode: fail with `Error::NonInvertible`.
+    /// Non-word `expr` in strict mode: `raise NonInvertibleSpecificationError`.
     ErrorNonInvertible,
 }
 
 crate::verus_only! {
-    /// Closed-form specification of `derive_inverted_cast` matching upstream
-    /// `TransformationSpecificationInverter.invert_slot_derivation`.
-    pub open spec fn spec_derive_inverted_cast(
+    // ── Transcriptions of `inference/inverter.py` ────────────────────────────
+
+    /// Transcription of the `expr` block of `invert_slot_derivation`
+    /// (`inference/inverter.py` L123-132):
+    ///
+    /// ```python
+    /// populated_from = sd.populated_from
+    /// if sd.expr:
+    ///     if re.match(r"^\w+$", sd.expr):
+    ///         populated_from = sd.expr
+    ///     else:
+    ///         if not self.strict:
+    ///             return None
+    ///         raise NonInvertibleSpecificationError(...)
+    /// ```
+    ///
+    /// `expr_truthy` is `bool(sd.expr)`, `expr_is_word` whether
+    /// `re.match(r"^\w+$", sd.expr)` matches, `strict` is `self.strict`.
+    pub open spec fn invert_slot_derivation_expr(
+        expr_truthy: bool,
+        expr_is_word: bool,
+        strict: bool,
+    ) -> ExprInvertAction {
+        if expr_truthy {
+            if expr_is_word {
+                ExprInvertAction::UseExprAsPopulatedFrom
+            } else {
+                if !strict {
+                    ExprInvertAction::DropNonStrict
+                } else {
+                    ExprInvertAction::ErrorNonInvertible
+                }
+            }
+        } else {
+            ExprInvertAction::NoExpr
+        }
+    }
+
+    /// Transcription of the collection block of `invert_slot_derivation`
+    /// (`inference/inverter.py` L149-156), given that `source_slot` is set:
+    ///
+    /// ```python
+    /// if source_slot and source_slot.multivalued:
+    ///     if source_slot.inlined_as_list:
+    ///         inverted_sd.cast_collection_as = CollectionType.MultiValuedList
+    ///     elif source_slot.inlined and source_slot.range in self.source_schemaview.all_classes():
+    ///         id_slot = self.source_schemaview.get_identifier_slot(source_slot.range, use_key=True)
+    ///         if id_slot:
+    ///             inverted_sd.cast_collection_as = CollectionType.MultiValuedDict
+    ///             inverted_sd.dictionary_key = id_slot.name
+    /// ```
+    ///
+    /// The flags are the truthiness of `multivalued`, `inlined_as_list` and
+    /// `inlined`, whether the range names a class, and whether that class has
+    /// an identifier (or key) slot. `None` means `cast_collection_as` stays
+    /// unset.
+    pub open spec fn invert_slot_derivation_cast(
         multivalued: bool,
         inlined_as_list: bool,
         inlined: bool,
-        has_range_id_slot: bool,
+        range_is_class: bool,
+        has_id_slot: bool,
     ) -> InvertCastKind {
-        if !multivalued {
-            InvertCastKind::None
-        } else if inlined_as_list {
-            InvertCastKind::MultiValuedList
-        } else if inlined && has_range_id_slot {
-            InvertCastKind::MultiValuedDict
+        if multivalued {
+            if inlined_as_list {
+                InvertCastKind::MultiValuedList
+            } else if inlined && range_is_class {
+                if has_id_slot {
+                    InvertCastKind::MultiValuedDict
+                } else {
+                    InvertCastKind::None
+                }
+            } else {
+                InvertCastKind::None
+            }
         } else {
             InvertCastKind::None
         }
     }
 
-    /// Soundness of `spec_derive_inverted_cast`.
-    pub proof fn lemma_derive_inverted_cast_soundness(
-        multivalued: bool,
-        inlined_as_list: bool,
-        inlined: bool,
-        has_range_id_slot: bool,
-    )
-        ensures
-            !multivalued
-                ==> spec_derive_inverted_cast(
-                    multivalued, inlined_as_list, inlined, has_range_id_slot,
-                ) == InvertCastKind::None,
-            (spec_derive_inverted_cast(
-                multivalued, inlined_as_list, inlined, has_range_id_slot,
-            ) == InvertCastKind::MultiValuedList)
-                <==> (multivalued && inlined_as_list),
-            (spec_derive_inverted_cast(
-                multivalued, inlined_as_list, inlined, has_range_id_slot,
-            ) == InvertCastKind::MultiValuedDict)
-                <==> (multivalued && !inlined_as_list && inlined && has_range_id_slot),
-            spec_derive_inverted_cast(
-                multivalued, inlined_as_list, inlined, has_range_id_slot,
-            ) != InvertCastKind::SingleValued,
-            spec_derive_inverted_cast(
-                multivalued, inlined_as_list, inlined, has_range_id_slot,
-            ) != InvertCastKind::MultiValued,
-    {}
-
-    /// Swap a `(src, tgt)` index pair to `(tgt, src)`.
-    pub open spec fn spec_swap_slot_pair(src: usize, tgt: usize) -> (usize, usize) {
-        (tgt, src)
+    /// Python truthiness of an `Optional[bool]`.
+    pub open spec fn py_truthy_opt_bool(b: Option<bool>) -> bool {
+        b == Some(true)
     }
 
-    /// Involution proof for `spec_swap_slot_pair`.
-    pub proof fn lemma_swap_slot_pair_involution(src: usize, tgt: usize)
-        ensures
-            ({
-                let swapped = spec_swap_slot_pair(src, tgt);
-                spec_swap_slot_pair(swapped.0, swapped.1) == (src, tgt)
-            }),
-    {}
-
-    /// Pointwise flip of a sequence of `(k, v)` pairs to `(v, k)`.
-    pub open spec fn spec_flip_pairs(pairs: Seq<(usize, usize)>) -> Seq<(usize, usize)> {
-        Seq::new(pairs.len(), |i: int| (pairs[i].1, pairs[i].0))
+    /// Transcription of `invert_slot_derivation` L176-177 (`inference/inverter.py`):
+    /// `inverted_sd.stringification.reversed = not inverted_sd.stringification.reversed`,
+    /// on a copy whose `reversed` may be `None`.
+    pub open spec fn invert_slot_derivation_reversed(reversed: Option<bool>) -> bool {
+        !py_truthy_opt_bool(reversed)
     }
 
-    /// Pointwise pair flipping is an involution on every sequence.
-    pub proof fn lemma_flip_pairs_involution(pairs: Seq<(usize, usize)>)
+    /// Transcription of the check in `invert_enum_derivation`
+    /// (`inference/inverter.py` L96-97), true when it does not raise:
+    ///
+    /// ```python
+    /// sources = pv_deriv.populated_from or [pv_deriv.name]
+    /// if len(sources) > 1:
+    ///     raise NonInvertibleSpecificationError(...)
+    /// ```
+    ///
+    /// `populated_from_len` is `len(pv_deriv.populated_from)`, 0 for `None`.
+    pub open spec fn invert_enum_derivation_pv_ok(populated_from_len: nat) -> bool {
+        let sources_len: nat = if populated_from_len != 0 { populated_from_len } else { 1 };
+        !(sources_len > 1)
+    }
+
+    /// The `(name, populated_from)` of an inverted derivation, given the
+    /// forward derivation's name and its source: upstream builds every
+    /// inverse as `name=<source>, populated_from=<name>`:
+    ///
+    /// - `ClassDerivation(name=cd.populated_from if cd.populated_from else cd.name, populated_from=cd.name)` (L69)
+    /// - `EnumDerivation(name=ed.populated_from if ed.populated_from else ed.name, populated_from=ed.name)` (L91)
+    /// - `PermissibleValueDerivation(name=sources[0], populated_from=[pv_deriv.name])` (L104-108)
+    /// - `SlotDerivation(name=populated_from, populated_from=sd.name)` (L137)
+    pub open spec fn inverted_derivation(name: usize, source: usize) -> (usize, usize) {
+        (source, name)
+    }
+
+    /// The permissible value derivations of `invert_enum_derivation`
+    /// (`inference/inverter.py` L95-109), one per forward `(name, source)`
+    /// pair, in order; core inserts them into the inverse's dict, a later
+    /// one replacing an earlier one of the same name as upstream's dict does.
+    pub open spec fn invert_enum_derivation_pvs(pairs: Seq<(usize, usize)>) -> Seq<(usize, usize)> {
+        Seq::new(pairs.len(), |i: int| inverted_derivation(pairs[i].0, pairs[i].1))
+    }
+
+    /// Inverting twice gives back the forward pairs.
+    pub proof fn lemma_invert_pvs_involution(pairs: Seq<(usize, usize)>)
         ensures
-            spec_flip_pairs(spec_flip_pairs(pairs)) == pairs,
+            invert_enum_derivation_pvs(invert_enum_derivation_pvs(pairs)) == pairs,
     {
-        assert(spec_flip_pairs(spec_flip_pairs(pairs)) =~= pairs);
+        assert(invert_enum_derivation_pvs(invert_enum_derivation_pvs(pairs)) =~= pairs);
     }
 
     /// Loop invariant for `invert_mapping_pairs`.
@@ -125,120 +195,80 @@ crate::verus_only! {
     ) -> bool {
         i <= pairs.len()
             && out.len() == i
-            && forall|k: int| 0 <= k < i ==> (#[trigger] out[k]) == (pairs[k].1, pairs[k].0)
+            && forall|k: int| 0 <= k < i ==> (#[trigger] out[k]) == inverted_derivation(pairs[k].0, pairs[k].1)
     }
 
-    /// Closed-form specification of `invert_stringification_reversed`.
-    pub open spec fn spec_invert_stringification_reversed(reversed: Option<bool>) -> bool {
-        match reversed {
-            Some(b) => !b,
-            None => true,
-        }
-    }
+    // ── Distinguishing examples ──────────────────────────────────────────────
 
-    /// Involution proof for `spec_invert_stringification_reversed` on explicit booleans.
-    pub proof fn lemma_invert_stringification_reversed_involution(b: bool)
+    /// Examples: non-strict mode drops a non-word expression rather than
+    /// raising; an empty expression is not an expression; `reversed: None`
+    /// inverts to `True`; an empty `populated_from` falls back to the name.
+    pub proof fn lemma_inverter_examples()
         ensures
-            spec_invert_stringification_reversed(
-                Some(spec_invert_stringification_reversed(Some(b))),
-            ) == b,
-    {}
-
-    /// Closed-form specification of `decide_expr_inversion`.
-    pub open spec fn spec_decide_expr_inversion(
-        has_expr: bool,
-        is_word: bool,
-        strict: bool,
-    ) -> ExprInvertAction {
-        if !has_expr {
-            ExprInvertAction::NoExpr
-        } else if is_word {
-            ExprInvertAction::UseExprAsPopulatedFrom
-        } else if !strict {
-            ExprInvertAction::DropNonStrict
-        } else {
-            ExprInvertAction::ErrorNonInvertible
-        }
-    }
-
-    /// Soundness of `spec_decide_expr_inversion`.
-    pub proof fn lemma_decide_expr_inversion_soundness(
-        has_expr: bool,
-        is_word: bool,
-        strict: bool,
-    )
-        ensures
-            (spec_decide_expr_inversion(has_expr, is_word, strict) == ExprInvertAction::NoExpr)
-                <==> !has_expr,
-            (spec_decide_expr_inversion(has_expr, is_word, strict)
-                == ExprInvertAction::UseExprAsPopulatedFrom)
-                <==> (has_expr && is_word),
-            (spec_decide_expr_inversion(has_expr, is_word, strict)
-                == ExprInvertAction::DropNonStrict)
-                <==> (has_expr && !is_word && !strict),
-            (spec_decide_expr_inversion(has_expr, is_word, strict)
-                == ExprInvertAction::ErrorNonInvertible)
-                <==> (has_expr && !is_word && strict),
-    {}
-
-    /// A `PermissibleValueDerivation` is invertible iff it has at most one source value
-    /// (0 defaults to `name`; 1 is a one-to-one mapping; >= 2 is many-to-one).
-    pub open spec fn spec_is_pv_source_count_invertible(source_count: usize) -> bool {
-        source_count <= 1
+            invert_slot_derivation_expr(true, false, false) == ExprInvertAction::DropNonStrict,
+            invert_slot_derivation_expr(true, false, true) == ExprInvertAction::ErrorNonInvertible,
+            invert_slot_derivation_expr(false, false, true) == ExprInvertAction::NoExpr,
+            invert_slot_derivation_reversed(None),
+            !invert_slot_derivation_reversed(Some(true)),
+            invert_enum_derivation_pv_ok(0),
+            invert_enum_derivation_pv_ok(1),
+            !invert_enum_derivation_pv_ok(2),
+            // `inlined_as_list` wins over `inlined`; an inlined dict needs a
+            // class range with an identifier.
+            invert_slot_derivation_cast(true, true, true, true, true) == InvertCastKind::MultiValuedList,
+            invert_slot_derivation_cast(true, false, true, false, true) == InvertCastKind::None,
+            invert_slot_derivation_cast(true, false, true, true, false) == InvertCastKind::None,
+            invert_slot_derivation_cast(false, true, true, true, true) == InvertCastKind::None,
+    {
     }
 }
 
-/// Derive the `cast_collection_as` setting for an inverted slot derivation from the
-/// forward source slot's schema attributes (`multivalued`, `inlined_as_list`, `inlined`,
-/// and whether its range class has an identifier slot).
+/// The `cast_collection_as` of an inverted slot derivation, from the forward
+/// source slot's `multivalued`, `inlined_as_list` and `inlined`, whether its
+/// range names a class, and whether that class has an identifier slot.
 #[cfg_attr(verus_keep_ghost, verus_spec(res =>
     ensures
-        res == spec_derive_inverted_cast(multivalued, inlined_as_list, inlined, has_range_id_slot),
-        !multivalued ==> res == InvertCastKind::None,
-        (res == InvertCastKind::MultiValuedList) <==> (multivalued && inlined_as_list),
-        (res == InvertCastKind::MultiValuedDict)
-            <==> (multivalued && !inlined_as_list && inlined && has_range_id_slot),
+        res == invert_slot_derivation_cast(
+            multivalued, inlined_as_list, inlined, range_is_class, has_id_slot,
+        ),
 ))]
+// UPSTREAM: inference/inverter.py::TransformationSpecificationInverter.invert_slot_derivation
 pub fn derive_inverted_cast(
     multivalued: bool,
     inlined_as_list: bool,
     inlined: bool,
-    has_range_id_slot: bool,
+    range_is_class: bool,
+    has_id_slot: bool,
 ) -> InvertCastKind {
     if !multivalued {
         InvertCastKind::None
     } else if inlined_as_list {
         InvertCastKind::MultiValuedList
-    } else if inlined && has_range_id_slot {
+    } else if inlined && range_is_class && has_id_slot {
         InvertCastKind::MultiValuedDict
     } else {
         InvertCastKind::None
     }
 }
 
-/// Swap a `(src, tgt)` slot/class/enum identifier index pair into `(tgt, src)`.
+/// The `(name, populated_from)` indices of an inverted derivation, from the
+/// forward derivation's `(name, source)` indices.
 #[cfg_attr(verus_keep_ghost, verus_spec(res =>
     ensures
-        res == spec_swap_slot_pair(src, tgt),
-        res.0 == tgt && res.1 == src,
-        spec_swap_slot_pair(res.0, res.1) == (src, tgt),
+        res == inverted_derivation(src, tgt),
 ))]
+// UPSTREAM: inference/inverter.py::TransformationSpecificationInverter.invert_class_derivation
 pub fn swap_slot_pair(src: usize, tgt: usize) -> (usize, usize) {
     (tgt, src)
 }
 
-/// Flip every `(k, v)` pair in `pairs` into `(v, k)` without rejecting duplicate values.
-///
-/// Matches upstream `invert_enum_derivation`, where each one-to-one
-/// `PermissibleValueDerivation` is flipped in iteration order and inserted into the
-/// target `IndexMap`.
+/// Invert every forward `(name, source)` permissible value pair, in order,
+/// without rejecting duplicates.
 #[cfg_attr(verus_keep_ghost, verus_spec(res =>
     ensures
-        res@.len() == pairs@.len(),
-        res@ == spec_flip_pairs(pairs@),
-        forall|i: int| 0 <= i < pairs@.len() ==> (#[trigger] res@[i]) == (pairs@[i].1, pairs@[i].0),
-        spec_flip_pairs(res@) == pairs@,
+        res@ == invert_enum_derivation_pvs(pairs@),
 ))]
+// UPSTREAM: inference/inverter.py::TransformationSpecificationInverter.invert_enum_derivation
 pub fn invert_mapping_pairs(pairs: &[(usize, usize)]) -> Vec<(usize, usize)> {
     let mut out: Vec<(usize, usize)> = Vec::new();
     let mut i: usize = 0;
@@ -255,33 +285,28 @@ pub fn invert_mapping_pairs(pairs: &[(usize, usize)]) -> Vec<(usize, usize)> {
 
     #[cfg(verus_keep_ghost)]
     proof! {
-        assert(out@ =~= spec_flip_pairs(pairs@));
-        lemma_flip_pairs_involution(pairs@);
+        assert(out@ =~= invert_enum_derivation_pvs(pairs@));
     }
 
     out
 }
 
-/// Toggle `StringificationConfiguration::reversed` (`!reversed.unwrap_or(false)`).
+/// `not stringification.reversed`, with `None` counting as false.
 #[cfg_attr(verus_keep_ghost, verus_spec(res =>
     ensures
-        res == spec_invert_stringification_reversed(reversed),
-        reversed == None ==> res == true,
-        forall|b: bool| reversed == Some(b) ==> res == !b,
+        res == invert_slot_derivation_reversed(reversed),
 ))]
+// UPSTREAM: inference/inverter.py::TransformationSpecificationInverter.invert_slot_derivation
 pub fn invert_stringification_reversed(reversed: Option<bool>) -> bool {
     !reversed.unwrap_or(false)
 }
 
-/// Decide how to handle a `SlotDerivation::expr` during inversion.
+/// How `invert_slot_derivation` treats `sd.expr`.
 #[cfg_attr(verus_keep_ghost, verus_spec(res =>
     ensures
-        res == spec_decide_expr_inversion(has_expr, is_word, strict),
-        (res == ExprInvertAction::NoExpr) <==> !has_expr,
-        (res == ExprInvertAction::UseExprAsPopulatedFrom) <==> (has_expr && is_word),
-        (res == ExprInvertAction::DropNonStrict) <==> (has_expr && !is_word && !strict),
-        (res == ExprInvertAction::ErrorNonInvertible) <==> (has_expr && !is_word && strict),
+        res == invert_slot_derivation_expr(has_expr, is_word, strict),
 ))]
+// UPSTREAM: inference/inverter.py::TransformationSpecificationInverter.invert_slot_derivation
 pub fn decide_expr_inversion(has_expr: bool, is_word: bool, strict: bool) -> ExprInvertAction {
     if !has_expr {
         ExprInvertAction::NoExpr
@@ -294,13 +319,13 @@ pub fn decide_expr_inversion(has_expr: bool, is_word: bool, strict: bool) -> Exp
     }
 }
 
-/// Whether a `PermissibleValueDerivation` with `source_count` entries in `populated_from`
-/// is invertible (at most one source value).
+/// Whether a `PermissibleValueDerivation` whose `populated_from` has
+/// `source_count` entries (0 when unset) is invertible.
 #[cfg_attr(verus_keep_ghost, verus_spec(res =>
     ensures
-        res == spec_is_pv_source_count_invertible(source_count),
-        res <==> source_count <= 1,
+        res == invert_enum_derivation_pv_ok(source_count as nat),
 ))]
+// UPSTREAM: inference/inverter.py::TransformationSpecificationInverter.invert_enum_derivation
 pub fn is_pv_source_count_invertible(source_count: usize) -> bool {
     source_count <= 1
 }
@@ -315,8 +340,13 @@ mod tests {
             for inlined_as_list in [false, true] {
                 for inlined in [false, true] {
                     for has_id in [false, true] {
-                        let got =
-                            derive_inverted_cast(multivalued, inlined_as_list, inlined, has_id);
+                        let got = derive_inverted_cast(
+                            multivalued,
+                            inlined_as_list,
+                            inlined,
+                            has_id,
+                            has_id,
+                        );
                         let expected = if !multivalued {
                             InvertCastKind::None
                         } else if inlined_as_list {

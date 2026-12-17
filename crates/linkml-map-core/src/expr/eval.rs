@@ -789,11 +789,13 @@ fn seq_index(items: &[Value], idx: &Value, kind: &str) -> ExprResult<Value> {
 /// or not.
 pub(super) fn public_attr(attr: &str) -> ExprResult<PublicAttr<'_>> {
     // PARITY: a `NameError` upstream (`_distributed_getattr`), which
-    // `_eval_expr` never catches.
-    PublicAttr::new(attr).map_err(|PrivateAttr| {
-        ExprError::Uncaught(format!(
-            "Access to private attribute '{attr}' is not allowed"
-        ))
+    // `_eval_expr` never catches: `PrivateAttr::error_kind` is proved to be a
+    // kind the unrestricted fallback never takes.
+    PublicAttr::new(attr).map_err(|refused: PrivateAttr| {
+        ExprError::with_kind(
+            refused.error_kind(),
+            format!("Access to private attribute '{attr}' is not allowed"),
+        )
     })
 }
 

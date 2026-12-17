@@ -22,7 +22,7 @@ use std::cell::{Cell, RefCell};
 
 use linkml_map_verified::expr_gate::{
     ErrorDisposition, FallbackAction, GateMode, SlotPreDispatch, fallback_action,
-    gate_mode_from_bool, on_restricted_error, slot_pre_dispatch,
+    gate_mode_from_bool, on_eval_error, slot_pre_dispatch,
 };
 
 use super::error::ExprResult;
@@ -111,8 +111,7 @@ pub fn eval_parsed_gated(
     }
     match with_strict_mode(mode.strict, || eval_restricted(parsed, vars)) {
         Err(e)
-            if on_restricted_error(gate_mode, e.is_restricted_rejection())
-                == ErrorDisposition::FallbackToUnrestricted =>
+            if on_eval_error(gate_mode, e.kind()) == ErrorDisposition::FallbackToUnrestricted =>
         {
             unrestricted_fallback(parsed, Fallback::Vars(vars))
         }
@@ -138,8 +137,7 @@ pub fn eval_enum_parsed(
     let gate_mode = mode.gate_mode();
     match with_strict_mode(mode.strict, || eval_restricted(parsed, vars)) {
         Err(e)
-            if on_restricted_error(gate_mode, e.is_restricted_rejection())
-                == ErrorDisposition::FallbackToUnrestricted =>
+            if on_eval_error(gate_mode, e.kind()) == ErrorDisposition::FallbackToUnrestricted =>
         {
             unrestricted_fallback(parsed, Fallback::Src(src))
         }

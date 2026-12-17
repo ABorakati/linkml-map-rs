@@ -1,5 +1,6 @@
 //! Error type for the restricted expression evaluator.
 
+use linkml_map_verified::expr_gate::ExprErrorKind;
 use thiserror::Error;
 
 /// Errors raised while lexing, parsing, or evaluating an expression.
@@ -78,12 +79,42 @@ impl ExprError {
         matches!(self, Self::Uncaught(m) | Self::Lex(m) if m.starts_with(UNREPRESENTABLE_PREFIX))
     }
 
+    /// The kind of this error, for the verified classification in
+    /// [`linkml_map_verified::expr_gate`]: one kind per variant.
+    pub fn kind(&self) -> ExprErrorKind {
+        match self {
+            Self::Lex(_) => ExprErrorKind::Lex,
+            Self::Parse(_) => ExprErrorKind::Parse,
+            Self::Eval(_) => ExprErrorKind::Eval,
+            Self::Uncaught(_) => ExprErrorKind::Uncaught,
+            Self::Undefined { .. } => ExprErrorKind::Undefined,
+        }
+    }
+
+    /// The error of `kind` with `message`, so that `with_kind(k, m).kind() == k`.
+    /// An [`ExprError::Undefined`] built this way names no binding.
+    pub(crate) fn with_kind(kind: ExprErrorKind, message: String) -> Self {
+        match kind {
+            ExprErrorKind::Lex => Self::Lex(message),
+            ExprErrorKind::Parse => Self::Parse(message),
+            ExprErrorKind::Eval => Self::Eval(message),
+            ExprErrorKind::Uncaught => Self::Uncaught(message),
+            ExprErrorKind::Undefined => Self::Undefined {
+                name: String::new(),
+                message,
+            },
+        }
+    }
+
     /// True for the failures upstream's `ObjectTransformer._eval_expr` and
     /// `transform_enum` catch: `except (InvalidExpression, TypeError,
     /// ValueError)`. In restricted mode they are re-raised; with
     /// `unrestricted_eval` they hand the expression to the asteval fallback.
+    /// Decided by the verified
+    /// [`is_restricted_rejection`](linkml_map_verified::expr_gate::is_restricted_rejection)
+    /// on [`ExprError::kind`].
     pub fn is_restricted_rejection(&self) -> bool {
-        matches!(self, Self::Eval(_))
+        linkml_map_verified::expr_gate::is_restricted_rejection(self.kind())
     }
 }
 
@@ -92,3 +123,37 @@ pub const UNREPRESENTABLE_PREFIX: &str = "unrepresentable value: a Python ";
 
 /// Convenience alias.
 pub type ExprResult<T> = std::result::Result<T, ExprError>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const KINDS: [ExprErrorKind; 5] = [
+        ExprErrorKind::Lex,
+        ExprErrorKind::Parse,
+        ExprErrorKind::Eval,
+        ExprErrorKind::Uncaught,
+        ExprErrorKind::Undefined,
+    ];
+
+    /// `kind` and `with_kind` are inverse, the link between core's variants and
+    /// the verified classification; the text is unchanged by the kind.
+    #[test]
+    fn kind_round_trips_and_keeps_the_text() {
+        for kind in KINDS {
+            let e = ExprError::with_kind(kind, "boom".into());
+            assert_eq!(e.kind(), kind);
+            let prefix = match kind {
+                ExprErrorKind::Lex => "lex error",
+                ExprErrorKind::Parse => "parse error",
+                _ => "eval error",
+            };
+            assert_eq!(e.to_string(), format!("{prefix}: boom"));
+            assert_eq!(
+                e.is_restricted_rejection(),
+                kind == ExprErrorKind::Eval,
+                "{kind:?}"
+            );
+        }
+    }
+}

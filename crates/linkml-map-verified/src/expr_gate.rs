@@ -14,6 +14,13 @@
 //! - The **restricted / unrestricted dispatch** of `expr/gate.rs`
 //!   (`ObjectTransformer._eval_expr`, `transform_enum`): when evaluation may
 //!   fall back to the asteval-style interpreter.
+//! - The **error classification** behind that fallback: which kinds of
+//!   `ExprError` ([`ExprErrorKind`]) upstream's
+//!   `except (InvalidExpression, TypeError, ValueError)` catches
+//!   ([`is_restricted_rejection`]), stated against the Python exception
+//!   classes each kind stands for, and [`on_eval_error`], proved to fall back
+//!   exactly when upstream's handler does. A private-attribute refusal is
+//!   raised as a kind that handler never catches ([`PrivateAttr::error_kind`]).
 //!
 //! Not covered: the asteval-style interpreter (`expr/asteval/`), which
 //! `unrestricted_eval` runs directly for a statement block and as the fallback.
@@ -74,6 +81,31 @@ pub enum FallbackAction {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct PrivateAttr;
+
+/// The kind of an expression error: one per variant of core's
+/// `expr::error::ExprError` (`ExprError::kind`), whose docs say which Python
+/// exceptions each stands for (`raised_as` in the specification).
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum ExprErrorKind {
+    /// `ExprError::Lex`: a `SyntaxError` from tokenising, or a literal Python
+    /// accepts whose value core cannot hold (a `bytes` literal).
+    Lex,
+    /// `ExprError::Parse`: a `SyntaxError` from `ast.parse`.
+    Parse,
+    /// `ExprError::Eval`: `InvalidExpression` (with its subclasses such as
+    /// `NameNotDefined`, `FeatureNotAvailable`, `UnknownFunctionError`),
+    /// `TypeError` or `ValueError`.
+    Eval,
+    /// `ExprError::Uncaught`: `IndexError`, `KeyError`, `AttributeError`,
+    /// `ZeroDivisionError`, `RecursionError`, the private-attribute
+    /// `NameError` of `_distributed_getattr`, or a result Python produces that
+    /// core cannot hold.
+    Uncaught,
+    /// `ExprError::Undefined`: the `NameError` raised for an unbound name in
+    /// strict mode or an unknown attribute root (`eval_utils.py` L722, L807).
+    Undefined,
+}
 
 /// An attribute name the restricted evaluator may look up: one that does not
 /// start with `_`.
@@ -183,6 +215,182 @@ crate::verus_only! {
         assert(encode_utf8(seq!['é']) == encode_scalar(0xE9u32) + encode_utf8(seq!['é'].drop_first()));
         assert(encode_scalar(0xE9u32)[0] == 0xC3u8) by (compute_only);
     }
+
+    // ── Error classification: Python exceptions and upstream's handler ──────
+
+    /// The Python exception a restricted-evaluator failure is raised as
+    /// upstream, by class. `InvalidExpression` stands for that class and its
+    /// subclasses. `Unrepresentable` is not an exception: upstream returns a
+    /// value core cannot hold (a bound method, `bytes`, a function), and core
+    /// reports it as an error instead. Upstream raises the built-in
+    /// `NameError` at two kinds of site, kept apart here:
+    /// `NameErrorUnbound` for an unbound name in strict mode or an unknown
+    /// attribute root (`utils/eval_utils.py` L722, L807), and
+    /// `NameErrorPrivateAttr` for a private attribute (L832).
+    pub enum PyExc {
+        InvalidExpression,
+        TypeError,
+        ValueError,
+        SyntaxError,
+        NameErrorUnbound,
+        NameErrorPrivateAttr,
+        IndexError,
+        KeyError,
+        AttributeError,
+        ZeroDivisionError,
+        RecursionError,
+        Unrepresentable,
+    }
+
+    /// Whether `except (InvalidExpression, TypeError, ValueError)` catches
+    /// `exc` (`transformer/object_transformer.py` L705 and L1355). It catches
+    /// instances of subclasses too, but none of the other classes listed in
+    /// [`PyExc`] is one: `SyntaxError`, `NameError`, `AttributeError` and
+    /// `RecursionError` (via `RuntimeError`) derive from `Exception`,
+    /// `IndexError` and `KeyError` from `LookupError`, `ZeroDivisionError`
+    /// from `ArithmeticError`.
+    pub open spec fn eval_expr_handler_catches(exc: PyExc) -> bool {
+        exc == PyExc::InvalidExpression || exc == PyExc::TypeError || exc == PyExc::ValueError
+    }
+
+    /// The Python exceptions an error of `kind` stands for, as documented on
+    /// [`ExprErrorKind`] and on core's `ExprError` variants.
+    pub open spec fn raised_as(kind: ExprErrorKind, exc: PyExc) -> bool {
+        match kind {
+            ExprErrorKind::Lex => exc == PyExc::SyntaxError || exc == PyExc::Unrepresentable,
+            ExprErrorKind::Parse => exc == PyExc::SyntaxError,
+            ExprErrorKind::Eval => exc == PyExc::InvalidExpression
+                || exc == PyExc::TypeError
+                || exc == PyExc::ValueError,
+            ExprErrorKind::Uncaught => exc == PyExc::IndexError
+                || exc == PyExc::KeyError
+                || exc == PyExc::AttributeError
+                || exc == PyExc::NameErrorPrivateAttr
+                || exc == PyExc::ZeroDivisionError
+                || exc == PyExc::RecursionError
+                || exc == PyExc::Unrepresentable,
+            ExprErrorKind::Undefined => exc == PyExc::NameErrorUnbound,
+        }
+    }
+
+    /// Upstream's handler catches every exception an error of `kind` stands for.
+    pub open spec fn handler_catches_kind(kind: ExprErrorKind) -> bool {
+        forall|exc: PyExc| #[trigger] raised_as(kind, exc) ==> eval_expr_handler_catches(exc)
+    }
+
+    /// Upstream's handler catches none of the exceptions an error of `kind` stands for.
+    pub open spec fn handler_misses_kind(kind: ExprErrorKind) -> bool {
+        forall|exc: PyExc| #[trigger] raised_as(kind, exc) ==> !eval_expr_handler_catches(exc)
+    }
+
+    /// Transcription of the handler of `ObjectTransformer._eval_expr`
+    /// (`transformer/object_transformer.py` L705-709): whether a failure
+    /// raised as `exc` reaches `_unrestricted_eval`.
+    ///
+    /// ```python
+    /// except (InvalidExpression, TypeError, ValueError):
+    ///     if not self.unrestricted_eval:
+    ///         raise
+    ///     ctxt_obj, _ = bindings.get_ctxt_obj_and_dict()
+    ///     return self._unrestricted_eval(expr, ctxt_obj, functions=functions)
+    /// ```
+    pub open spec fn _eval_expr_falls_back(unrestricted_eval: bool, exc: PyExc) -> bool {
+        if eval_expr_handler_catches(exc) {
+            if !unrestricted_eval {
+                false
+            } else {
+                true
+            }
+        } else {
+            false
+        }
+    }
+
+    /// Transcription of the handler around the `expr` of an enum derivation
+    /// in `ObjectTransformer.transform_enum`
+    /// (`transformer/object_transformer.py` L1355-1358).
+    ///
+    /// ```python
+    /// except (InvalidExpression, TypeError, ValueError):
+    ///     if not self.unrestricted_eval:
+    ///         raise
+    ///     v = self._unrestricted_eval(enum_deriv.expr, source_obj)
+    /// ```
+    pub open spec fn transform_enum_falls_back(unrestricted_eval: bool, exc: PyExc) -> bool {
+        if eval_expr_handler_catches(exc) {
+            if !unrestricted_eval {
+                false
+            } else {
+                true
+            }
+        } else {
+            false
+        }
+    }
+
+    /// Every kind stands for some exception, so [`handler_catches_kind`] and
+    /// [`handler_misses_kind`] are never both vacuously true; and every kind is
+    /// one or the other: no kind mixes caught and uncaught exceptions.
+    pub proof fn lemma_kinds_classified(kind: ExprErrorKind)
+        ensures
+            exists|exc: PyExc| raised_as(kind, exc),
+            handler_catches_kind(kind) != handler_misses_kind(kind),
+            handler_catches_kind(kind) <==> kind == ExprErrorKind::Eval,
+    {
+        let w = match kind {
+            ExprErrorKind::Lex => PyExc::SyntaxError,
+            ExprErrorKind::Parse => PyExc::SyntaxError,
+            ExprErrorKind::Eval => PyExc::TypeError,
+            ExprErrorKind::Uncaught => PyExc::NameErrorPrivateAttr,
+            ExprErrorKind::Undefined => PyExc::NameErrorUnbound,
+        };
+        assert(raised_as(kind, w));
+        if kind == ExprErrorKind::Eval {
+            assert(handler_catches_kind(kind));
+            assert(!handler_misses_kind(kind));
+        } else {
+            assert(!eval_expr_handler_catches(w));
+            assert(!handler_catches_kind(kind));
+            assert(handler_misses_kind(kind));
+        }
+    }
+
+    /// Upstream examples: a private-attribute `NameError` and an `IndexError`
+    /// leave `_eval_expr` in both modes; a `TypeError` falls back only with
+    /// `unrestricted_eval`.
+    pub proof fn lemma_eval_expr_examples()
+        ensures
+            !_eval_expr_falls_back(true, PyExc::NameErrorPrivateAttr),
+            !_eval_expr_falls_back(true, PyExc::NameErrorUnbound),
+            !_eval_expr_falls_back(true, PyExc::IndexError),
+            !_eval_expr_falls_back(true, PyExc::SyntaxError),
+            _eval_expr_falls_back(true, PyExc::TypeError),
+            !_eval_expr_falls_back(false, PyExc::TypeError),
+            !transform_enum_falls_back(true, PyExc::NameErrorPrivateAttr),
+            transform_enum_falls_back(true, PyExc::InvalidExpression),
+    {
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl PrivateAttr {
+    /// The kind of error the refusal is reported as: upstream's
+    /// `_distributed_getattr` raises `NameError` (`utils/eval_utils.py`
+    /// L832), which the `_eval_expr` handler does not catch, so
+    /// [`on_eval_error`] never falls back on it in either mode.
+    #[cfg_attr(verus_keep_ghost, verus_spec(res =>
+        ensures
+            raised_as(res, PyExc::NameErrorPrivateAttr),
+            handler_misses_kind(res),
+    ))]
+    // UPSTREAM: utils/eval_utils.py::_distributed_getattr
+    pub fn error_kind(&self) -> ExprErrorKind {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            lemma_kinds_classified(ExprErrorKind::Uncaught);
+        }
+        ExprErrorKind::Uncaught
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -287,6 +495,49 @@ pub fn on_restricted_error(mode: GateMode, is_restricted_rejection: bool) -> Err
     }
 }
 
+/// Whether `except (InvalidExpression, TypeError, ValueError)` in
+/// `_eval_expr` and `transform_enum` catches an error of `kind`: true when it
+/// catches every exception the kind stands for, false when it catches none
+/// (`lemma_kinds_classified` shows each kind is one or the other).
+#[cfg_attr(verus_keep_ghost, verus_spec(res =>
+    ensures
+        res <==> handler_catches_kind(kind),
+        !res <==> handler_misses_kind(kind),
+))]
+// UPSTREAM: transformer/object_transformer.py::ObjectTransformer._eval_expr
+pub fn is_restricted_rejection(kind: ExprErrorKind) -> bool {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        lemma_kinds_classified(kind);
+    }
+    matches!(kind, ExprErrorKind::Eval)
+}
+
+/// What `_eval_expr` / `transform_enum` do when the restricted evaluator
+/// fails with an error of `kind` under `mode`: fall back to the unrestricted
+/// evaluator exactly when upstream's handler would, for every exception the
+/// kind stands for.
+#[cfg_attr(verus_keep_ghost, verus_spec(res =>
+    ensures
+        forall|exc: PyExc| #[trigger] raised_as(kind, exc)
+            ==> ((res == ErrorDisposition::FallbackToUnrestricted)
+                <==> _eval_expr_falls_back(mode == GateMode::Unrestricted, exc)),
+        forall|exc: PyExc| #[trigger] raised_as(kind, exc)
+            ==> ((res == ErrorDisposition::FallbackToUnrestricted)
+                <==> transform_enum_falls_back(mode == GateMode::Unrestricted, exc)),
+        handler_misses_kind(kind) ==> res == ErrorDisposition::Propagate,
+        mode == GateMode::Restricted ==> res == ErrorDisposition::Propagate,
+))]
+// UPSTREAM: transformer/object_transformer.py::ObjectTransformer._eval_expr
+// UPSTREAM: transformer/object_transformer.py::ObjectTransformer.transform_enum
+pub fn on_eval_error(mode: GateMode, kind: ExprErrorKind) -> ErrorDisposition {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        lemma_kinds_classified(kind);
+    }
+    on_restricted_error(mode, is_restricted_rejection(kind))
+}
+
 /// Decide what `unrestricted_fallback` does for a parsed expression.
 ///
 /// Statement programs execute with undefined names swallowed; single expressions
@@ -372,5 +623,36 @@ mod tests {
 
         assert_eq!(fallback_action(true), FallbackAction::EvalProgram);
         assert_eq!(fallback_action(false), FallbackAction::YieldNull);
+    }
+
+    #[test]
+    fn only_eval_errors_fall_back_and_only_when_unrestricted() {
+        let kinds = [
+            ExprErrorKind::Lex,
+            ExprErrorKind::Parse,
+            ExprErrorKind::Eval,
+            ExprErrorKind::Uncaught,
+            ExprErrorKind::Undefined,
+        ];
+        for kind in kinds {
+            let caught = kind == ExprErrorKind::Eval;
+            assert_eq!(is_restricted_rejection(kind), caught, "{kind:?}");
+            assert_eq!(
+                on_eval_error(GateMode::Restricted, kind),
+                ErrorDisposition::Propagate
+            );
+            assert_eq!(
+                on_eval_error(GateMode::Unrestricted, kind)
+                    == ErrorDisposition::FallbackToUnrestricted,
+                caught,
+                "{kind:?}"
+            );
+        }
+        let private = PrivateAttr.error_kind();
+        assert_eq!(private, ExprErrorKind::Uncaught);
+        assert_eq!(
+            on_eval_error(GateMode::Unrestricted, private),
+            ErrorDisposition::Propagate
+        );
     }
 }

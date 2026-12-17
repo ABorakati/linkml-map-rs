@@ -2230,61 +2230,36 @@ impl<'s> ObjectTransformer<'s> {
 
     /// Mirror of Python `ObjectTransformer._reshape_collection`.
     ///
-    /// Two directions:
+    /// Two directions, chosen by the verified [`plan_reshape`]:
     ///
     /// **List → compact dict** (keyed dict):
-    ///   Triggered by `dictionary_key: <slot>` on the SlotDerivation.
+    ///   Triggered by a non-empty `dictionary_key: <slot>` on the SlotDerivation.
     ///   Each element of the list becomes a value in the dict, keyed by the
     ///   element's `dictionary_key` field.  The key field is dropped from
     ///   the stored value (Python: `del v1[slot_derivation.dictionary_key]`).
-    ///   If `dictionary_key` is absent but `cast_collection_as:
-    ///   MultiValuedDict` is set, the source range class's identifier/key
-    ///   slot is used as the key (via `SchemaProvider::identifier_slot`).
     ///
     /// **Compact dict → list** (unkey):
     ///   Triggered by `cast_collection_as: MultiValuedList` on a dict value.
     ///   Each `(k, v)` pair is re-emitted as `{…v, <id_slot>: k}` when the
     ///   range class has an identifier slot, otherwise as bare `v` values.
     ///   Mirrors Python: `[{**v1, src_rng_id_slot.name: k} for k, v1 in v.items()]`.
+    ///
+    /// [`plan_reshape`]: linkml_map_verified::collection_cast::plan_reshape
     fn reshape_collection(
         &self,
         v: Value,
         sd: &SlotDerivation,
         source_slot: &SlotDef,
     ) -> Result<Value> {
-        use linkml_map_verified::collection_cast::{
-            ReshapePlan, needs_identifier_dict_key, plan_reshape,
-        };
+        use linkml_map_verified::collection_cast::{ReshapePlan, plan_reshape};
 
         let cast = Self::cast_target_of(sd.cast_collection_as.as_ref());
+        // PARITY: object_transformer.py::_reshape_collection keys a list only on a
+        // truthy `dictionary_key`; `cast_collection_as: MultiValuedDict` alone
+        // does not fall back to the range class's identifier slot.
+        let dict_key = sd.dictionary_key.as_deref();
 
-        // ── List → keyed dict ────────────────────────────────────────────────
-        //
-        // If `dictionary_key` is explicitly set, use it directly.
-        // If only `cast_collection_as: MultiValuedDict` is set, fall back to
-        // the identifier slot of the source range class.
-        let dict_key: Option<String> = if let Some(dk) = &sd.dictionary_key {
-            Some(dk.clone())
-        } else if needs_identifier_dict_key(false, cast) {
-            // Try to find the identifier slot from the source range class.
-            if let Some(range_class) = source_slot.range_class() {
-                if let Some(src_schema) = self.source_schema {
-                    src_schema
-                        .identifier_slot(range_class)
-                        .ok()
-                        .flatten()
-                        .map(|s| s.name)
-                } else {
-                    None
-                }
-            } else {
-                None
-            }
-        } else {
-            None
-        };
-
-        match plan_reshape(Self::value_shape(&v), cast, dict_key.is_some()) {
+        match plan_reshape(Self::value_shape(&v), cast, dict_key) {
             ReshapePlan::ListToDict => match (dict_key, v) {
                 (Some(key_slot), Value::List(items)) => {
                     // The key keeps its type (`{v1[dictionary_key]: v1 for v1 in v}`): an
@@ -2294,7 +2269,7 @@ impl<'s> ObjectTransformer<'s> {
                     for item in items {
                         if let Value::Map(mut m) = item {
                             let key_val = m
-                                .shift_remove(&key_slot)
+                                .shift_remove(key_slot)
                                 .unwrap_or_else(|| Value::Str(String::new()));
                             result
                                 .insert(key_val, Value::Map(m))
@@ -2608,16 +2583,15 @@ impl<'s> ObjectTransformer<'s> {
         // `MultiValued, MultiValuedDict, MultiValuedDict` (the second a typo for
         // `MultiValuedList`), so `MultiValuedList` never forces a wrap.
         let cast = Self::cast_target_of(sd.cast_collection_as.as_ref());
-        let reversed_str = sd
-            .stringification
-            .as_ref()
-            .is_some_and(|s| s.reversed.unwrap_or(false));
-        if should_coerce_to_multivalued(cast, reversed_str, None) {
+        let stringification = sd.stringification.as_ref().map(|s| s.reversed);
+        // The target schema is consulted only when the spec alone does not
+        // decide, as upstream's early returns do.
+        if should_coerce_to_multivalued(cast, stringification, None) {
             return true;
         }
         should_coerce_to_multivalued(
             cast,
-            reversed_str,
+            stringification,
             self.target_slot_multivalued(&cd.name, &sd.name, ts),
         )
     }
@@ -2632,16 +2606,13 @@ impl<'s> ObjectTransformer<'s> {
         use linkml_map_verified::collection_cast::should_coerce_to_singlevalued;
 
         let cast = Self::cast_target_of(sd.cast_collection_as.as_ref());
-        let forward_str = sd
-            .stringification
-            .as_ref()
-            .is_some_and(|s| !s.reversed.unwrap_or(false));
-        if should_coerce_to_singlevalued(cast, forward_str, None) {
+        let stringification = sd.stringification.as_ref().map(|s| s.reversed);
+        if should_coerce_to_singlevalued(cast, stringification, None) {
             return true;
         }
         should_coerce_to_singlevalued(
             cast,
-            forward_str,
+            stringification,
             self.target_slot_multivalued(&cd.name, &sd.name, ts),
         )
     }
@@ -2737,10 +2708,10 @@ impl<'s> ObjectTransformer<'s> {
             )));
         }
         use linkml_map_verified::collection_cast::{
-            SingleCastAction, list_shape, plan_single_valued_cast,
+            SingleCastAction, plan_multivalued_to_singlevalued,
         };
 
-        match plan_single_valued_cast(list_shape(items.len())) {
+        match plan_multivalued_to_singlevalued(items.len()) {
             SingleCastAction::ErrorMultiToSingle => Err(Error::Cardinality {
                 slot: sd.name.clone(),
                 msg: format!(
@@ -2749,7 +2720,7 @@ impl<'s> ObjectTransformer<'s> {
                 ),
             }),
             SingleCastAction::UnwrapSingle => Ok(items.into_iter().next().unwrap_or(Value::Null)),
-            SingleCastAction::NullFromEmptyList | SingleCastAction::Keep => Ok(Value::Null),
+            SingleCastAction::NullFromEmptyList => Ok(Value::Null),
         }
     }
 
@@ -5873,6 +5844,85 @@ mod tests {
         };
         assert_eq!(m1["id"], Value::Str("b".into()));
         assert_eq!(m1["value"], Value::Str("beta".into()));
+    }
+
+    /// Run `Container.items` (a list of `Item`s, whose identifier is `id`)
+    /// through the derivation `items`, and return the derived value.
+    fn reshape_items(items: SlotDerivation) -> Value {
+        let schema = build_reshape_schema();
+        let mut slots: IndexMap<String, SlotDerivation> = IndexMap::new();
+        slots.insert("items".into(), items);
+        let mut item_slots: IndexMap<String, SlotDerivation> = IndexMap::new();
+        for name in ["id", "value"] {
+            item_slots.insert(
+                name.into(),
+                SlotDerivation {
+                    name: name.into(),
+                    ..Default::default()
+                },
+            );
+        }
+        let spec = TransformationSpecification {
+            class_derivations: Some(vec![
+                ClassDerivation {
+                    name: "Container".into(),
+                    populated_from: Some("Container".into()),
+                    slot_derivations: Some(slots),
+                    ..Default::default()
+                },
+                ClassDerivation {
+                    name: "Item".into(),
+                    populated_from: Some("Item".into()),
+                    slot_derivations: Some(item_slots),
+                    ..Default::default()
+                },
+            ]),
+            ..Default::default()
+        };
+        let engine = ObjectTransformer::new(spec, Some(&schema), None);
+        let item = |id: &str| {
+            let mut m = IndexMap::new();
+            m.insert("id".into(), Value::Str(id.into()));
+            m.insert("value".into(), Value::Str(format!("{id}!")));
+            Value::Map(m)
+        };
+        let mut src = IndexMap::new();
+        src.insert("items".into(), Value::List(vec![item("a"), item("b")]));
+        match engine
+            .map_object(&Value::Map(src), Some("Container"))
+            .unwrap()
+        {
+            Value::Map(mut m) => m.shift_remove("items").unwrap(),
+            other => panic!("expected Map, got {other:?}"),
+        }
+    }
+
+    /// PARITY: object_transformer.py::_reshape_collection keys a list only on a
+    /// truthy `dictionary_key`; `cast_collection_as: MultiValuedDict` alone does
+    /// not fall back to the range class's identifier, so the list stays a list.
+    #[test]
+    fn reshape_multivalued_dict_without_dictionary_key_keeps_the_list() {
+        let out = reshape_items(SlotDerivation {
+            name: "items".into(),
+            populated_from: Some("items".into()),
+            cast_collection_as: Some(CollectionType::MultiValuedDict),
+            ..Default::default()
+        });
+        assert!(matches!(&out, Value::List(v) if v.len() == 2), "{out:?}");
+    }
+
+    /// PARITY: object_transformer.py::_reshape_collection tests
+    /// `slot_derivation.dictionary_key` for truthiness, so an empty key keeps
+    /// the list.
+    #[test]
+    fn reshape_empty_dictionary_key_keeps_the_list() {
+        let out = reshape_items(SlotDerivation {
+            name: "items".into(),
+            populated_from: Some("items".into()),
+            dictionary_key: Some(String::new()),
+            ..Default::default()
+        });
+        assert!(matches!(&out, Value::List(v) if v.len() == 2), "{out:?}");
     }
 
     // ── object_derivations tests ──────────────────────────────────────────────
