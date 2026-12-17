@@ -9,6 +9,8 @@
 
 use std::sync::Arc;
 
+use linkml_map_verified::parser_depth::DepthTracker;
+
 use super::ast::*;
 use super::lex::{Num, PResult, StrTok, Tok, Token, tokenize, translate_newlines};
 
@@ -58,7 +60,7 @@ pub(crate) fn parse_module(text: &str) -> PResult<Parsed> {
     let mut p = Parser {
         toks,
         pos: 0,
-        depth: 0,
+        depth: DepthTracker::new(MAX_DEPTH),
         spans: Vec::new(),
         last_value_span: None,
         first: None,
@@ -86,7 +88,7 @@ pub(crate) fn parses_as_expression(text: &str) -> bool {
     let mut p = Parser {
         toks,
         pos: 0,
-        depth: 0,
+        depth: DepthTracker::new(MAX_DEPTH),
         spans: Vec::new(),
         last_value_span: None,
         first: None,
@@ -121,7 +123,7 @@ fn parse_field_expr(text: &str) -> PResult<Expr> {
     let mut p = Parser {
         toks,
         pos: 0,
-        depth: 0,
+        depth: DepthTracker::new(MAX_DEPTH),
         spans: Vec::new(),
         last_value_span: None,
         first: None,
@@ -137,7 +139,10 @@ fn parse_field_expr(text: &str) -> PResult<Expr> {
 struct Parser {
     toks: Vec<Token>,
     pos: usize,
-    depth: usize,
+    /// Verified: a refused `enter` leaves the depth unchanged, so a nesting
+    /// error inside a backtracking probe (parenthesised `with`, `match`) does
+    /// not shorten the limit for the retry.
+    depth: DepthTracker,
     spans: Vec<(usize, usize)>,
     /// Source span of the value of the last assignment / expression statement.
     last_value_span: Option<(usize, usize)>,
@@ -260,15 +265,11 @@ impl Parser {
     }
 
     fn enter(&mut self) -> PResult<()> {
-        self.depth += 1;
-        if self.depth > MAX_DEPTH {
-            return err(STACK_OVERFLOW);
-        }
-        Ok(())
+        self.depth.enter().or_else(|()| err(STACK_OVERFLOW))
     }
 
     fn leave(&mut self) {
-        self.depth -= 1;
+        self.depth.exit();
     }
 
     fn record_span(&mut self, first_tok: usize) {
