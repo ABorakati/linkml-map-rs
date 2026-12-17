@@ -10,13 +10,14 @@
 
 use super::error::{ExprError, ExprResult};
 use super::eval::{
-    Bindings, attribute_receiver, distributed_getattr, eval_ast, try_py_str, type_name,
+    Bindings, attribute_receiver, distribute_getattr, eval_ast, public_attr, try_py_str, type_name,
 };
 use super::parser::{Ast, CmpOp, FPart};
 use super::pyformat::format_value;
 use super::pymethods::{self, Lookup};
 use crate::pynum::complex::Complex64;
 use crate::value::Value;
+use linkml_map_verified::expr_gate::PublicAttr;
 
 /// `simpleeval.MAX_STRING_LENGTH`.
 const MAX_STRING_LENGTH: usize = 100_000;
@@ -115,11 +116,13 @@ fn call_value(
         Ast::Attribute { value, attr } => {
             // `func = self._eval(node.func)` comes first, then the arguments.
             let receiver = attribute_receiver(value, attr, vars)?;
+            // `_distributed_getattr`'s private-name check, before any lookup.
+            let attr = public_attr(attr)?;
             let callable = is_callable(&receiver, attr)?;
             let argv = eval_call_args(args, vars)?;
             let kwargs = eval_call_keywords(keywords, vars)?;
             match callable {
-                Ok(()) => pymethods::call_method(&receiver, attr, argv, kwargs),
+                Ok(()) => pymethods::call_method(&receiver, attr.as_str(), argv, kwargs),
                 Err(type_name) => Err(ExprError::Eval(format!(
                     "'{type_name}' object is not callable"
                 ))),
@@ -133,7 +136,7 @@ fn call_value(
 
 /// Whether `receiver.attr` is a method: `Ok(Ok(()))`; or the Python type name
 /// of the (not callable) value it is.
-fn is_callable(receiver: &Value, attr: &str) -> ExprResult<Result<(), &'static str>> {
+fn is_callable(receiver: &Value, attr: PublicAttr<'_>) -> ExprResult<Result<(), &'static str>> {
     match receiver {
         Value::Str(_)
         | Value::Int(_)
@@ -142,21 +145,15 @@ fn is_callable(receiver: &Value, attr: &str) -> ExprResult<Result<(), &'static s
         | Value::Float(_)
         | Value::Bool(_)
         | Value::Tuple(_)
-        | Value::Set(_) => {
-            if attr.starts_with('_') {
-                // The private-name check of `_distributed_getattr`.
-                distributed_getattr(receiver, attr)?;
-            }
-            match pymethods::lookup(receiver, attr) {
-                Lookup::Method => Ok(Ok(())),
-                Lookup::Data(v) => Ok(Err(python_type(&v))),
-                Lookup::Missing => Err(pymethods::scalar_getattr(receiver, attr).unwrap_err()),
-            }
-        }
+        | Value::Set(_) => match pymethods::lookup(receiver, attr.as_str()) {
+            Lookup::Method => Ok(Ok(())),
+            Lookup::Data(v) => Ok(Err(python_type(&v))),
+            Lookup::Missing => Err(pymethods::scalar_getattr(receiver, attr.as_str()).unwrap_err()),
+        },
         // Lists and dicts distribute the attribute over their items, so the
         // result is a list (or whatever the item holds) and never callable.
         other => {
-            let found = distributed_getattr(other, attr)?;
+            let found = distribute_getattr(other, attr)?;
             Ok(Err(python_type(&found)))
         }
     }

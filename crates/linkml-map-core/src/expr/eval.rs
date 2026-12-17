@@ -34,6 +34,7 @@ use super::stmt::{Program, SingleOrProgram, parse_single_or_program};
 use super::syntax;
 use crate::pynum::{self, BigInt, IntRef};
 use crate::value::{Value, dict_value, set_value};
+use linkml_map_verified::expr_gate::{PrivateAttr, PublicAttr};
 use num_traits::Signed;
 
 /// `bool(value)` as an expression sees it.
@@ -783,19 +784,32 @@ fn seq_index(items: &[Value], idx: &Value, kind: &str) -> ExprResult<Value> {
 
 // --- attribute distribution (mirrors _distributed_getattr) ---
 
-pub(super) fn distributed_getattr(obj: &Value, attr: &str) -> ExprResult<Value> {
-    if attr.starts_with('_') {
-        // PARITY: a `NameError` upstream (`_distributed_getattr`), which
-        // `_eval_expr` never catches.
-        return Err(ExprError::Uncaught(format!(
+/// The private-name check that opens `_distributed_getattr`, decided by the
+/// verified [`PublicAttr::new`]: any name starting with `_` is refused, dunder
+/// or not.
+pub(super) fn public_attr(attr: &str) -> ExprResult<PublicAttr<'_>> {
+    // PARITY: a `NameError` upstream (`_distributed_getattr`), which
+    // `_eval_expr` never catches.
+    PublicAttr::new(attr).map_err(|PrivateAttr| {
+        ExprError::Uncaught(format!(
             "Access to private attribute '{attr}' is not allowed"
-        )));
-    }
+        ))
+    })
+}
+
+/// `_distributed_getattr(obj, attr)`.
+pub(super) fn distributed_getattr(obj: &Value, attr: &str) -> ExprResult<Value> {
+    distribute_getattr(obj, public_attr(attr)?)
+}
+
+/// `_distributed_getattr` past its private-name check. Taking a [`PublicAttr`]
+/// means no caller can reach the lookup without the check.
+pub(super) fn distribute_getattr(obj: &Value, attr: PublicAttr<'_>) -> ExprResult<Value> {
     match obj {
         Value::List(items) => {
             let mut out = Vec::with_capacity(items.len());
             for item in items {
-                out.push(distributed_getattr(item, attr)?);
+                out.push(distribute_getattr(item, attr)?);
             }
             Ok(Value::List(out))
         }
@@ -807,13 +821,13 @@ pub(super) fn distributed_getattr(obj: &Value, attr: &str) -> ExprResult<Value> 
         // would distribute over its values and so raise `AttributeError` on a
         // scalar value; `Value` cannot tell the two apart and models the far
         // commoner `DynObj`.
-        Value::Map(m) => Ok(m.get(attr).cloned().unwrap_or(Value::Null)),
+        Value::Map(m) => Ok(m.get(attr.as_str()).cloned().unwrap_or(Value::Null)),
         // A dict an expression builds is a real `dict`: the attribute
         // distributes over its values.
         Value::Dict(d) => {
             let mut out = Vec::with_capacity(d.len());
             for item in d.values() {
-                out.push(distributed_getattr(item, attr)?);
+                out.push(distribute_getattr(item, attr)?);
             }
             Ok(Value::List(out))
         }
@@ -821,7 +835,7 @@ pub(super) fn distributed_getattr(obj: &Value, attr: &str) -> ExprResult<Value> 
         // A scalar's attributes are those of the Python object (`s.upper`,
         // `x.real`); a missing one is an `AttributeError` upstream, which
         // `_eval_expr` does not catch (asteval's `safe_getattr` gives None).
-        other => pymethods::scalar_getattr(other, attr),
+        other => pymethods::scalar_getattr(other, attr.as_str()),
     }
 }
 

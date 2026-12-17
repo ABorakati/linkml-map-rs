@@ -170,6 +170,15 @@ pub(super) fn scalar_getattr(recv: &Value, attr: &str) -> ExprResult<Value> {
 }
 
 /// `.attr` inside a `str.format` replacement field: data attributes only.
+///
+/// PARITY (deliberate divergence, security): upstream
+/// `utils/eval_utils.py::LinkMLEvaluator._eval_attribute` overrides
+/// simpleeval's attribute hook, which drops simpleeval's block on `.format` /
+/// `.format_map`. Python's format-field traversal then reaches any attribute,
+/// so `'{0.__globals__}'.format(uuid5)` exposes module globals (and through
+/// them `os.environ`). Only scalar data attributes resolve here, so those
+/// expressions fail with `AttributeError`. Suggested upstream issue: re-apply
+/// simpleeval's `DISALLOW_METHODS` check in `_eval_attribute`.
 pub(super) fn format_getattr(recv: &Value, attr: &str) -> ExprResult<Value> {
     scalar_getattr(recv, attr)
 }

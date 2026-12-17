@@ -1,20 +1,32 @@
-//! Verified restricted-expression security gate for `linkml-map-core::expr::gate`.
+//! Verified restricted-expression security gate for `linkml-map-core::expr`.
 //!
-//! Mirrors the restricted / unrestricted evaluation split of upstream
-//! `linkml_map.transformer.object_transformer.ObjectTransformer._eval_expr`,
-//! `transform_enum`, `eval_utils.eval_expr_with_mapping`, and
-//! `eval_utils._distributed_getattr`:
+//! Two pieces, both on the production path:
 //!
-//! - [`GateMode::Restricted`] (default) never bypasses the restricted evaluator
-//!   for statement blocks, never falls back to `asteval` on a rejection, and
-//!   forbids every disallowed syntax/evaluation construct including dunder and
-//!   private attribute access.
-//! - [`GateMode::Unrestricted`] permits statement blocks and `asteval` fallback
-//!   on restricted rejections, while still rejecting dunder/private attribute
-//!   access and non-caught errors.
+//! - The **private-attribute rule** of the restricted evaluator
+//!   (`expr/eval.rs`, `expr/syntax.rs`). Upstream's `_distributed_getattr`
+//!   raises `NameError` for any attribute whose name starts with `_`; that
+//!   covers dunders (`__class__`) and single-underscore names (`_x`) alike,
+//!   and nothing else (`x_`, `func_code`, `format` are allowed). The rule does
+//!   not depend on the evaluation mode. A [`PublicAttr`] can only be built by
+//!   [`PublicAttr::new`], which refuses exactly those names, and the restricted
+//!   evaluator's attribute lookups take a [`PublicAttr`], so the compiler
+//!   rejects a lookup that skips the check.
+//! - The **restricted / unrestricted dispatch** of `expr/gate.rs`
+//!   (`ObjectTransformer._eval_expr`, `transform_enum`): when evaluation may
+//!   fall back to the asteval-style interpreter.
+//!
+//! Not covered: the asteval-style interpreter (`expr/asteval/`), which
+//! `unrestricted_eval` runs directly for a statement block and as the fallback.
+//! It has upstream asteval's own attribute rule (`astutils.UNSAFE_ATTRS` and
+//! names that both start and end with `__`), so `src._x` and `src.__x` are
+//! allowed there, as upstream. That rule is not verified.
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+#[cfg(verus_keep_ghost)]
+use vstd::string::*;
+#[cfg(verus_keep_ghost)]
+use vstd::utf8::*;
 
 /// Evaluation security mode: mirrors `EvalMode.unrestricted` (`false` = restricted,
 /// `true` = unrestricted).
@@ -25,54 +37,6 @@ pub enum GateMode {
     Restricted,
     /// Unrestricted (`asteval`-equivalent) mode: `--unrestricted-eval`.
     Unrestricted,
-}
-
-/// Syntax or evaluation construct inspected by the expression security gate.
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum ConstructKind {
-    /// Ordinary single expression allowed in both restricted and unrestricted modes.
-    AllowedExpr,
-    /// Dunder attribute access (`__...`), rejected in restricted (and unrestricted) mode.
-    DunderAttr,
-    /// Single-underscore private attribute access (`_...`), rejected in both modes
-    /// (upstream `_distributed_getattr` raises `NameError`, which `_eval_expr` never catches).
-    PrivateAttr,
-    /// Multi-statement program block (shortcut to `asteval` only in unrestricted slot gate).
-    StatementBlock,
-    /// Attribute access on a comprehension-bound name with no outer binding.
-    ComprehensionAttr,
-    /// Lambda expression.
-    Lambda,
-    /// Assignment statement/expression.
-    Assignment,
-    /// Call to a disallowed / unknown function.
-    DisallowedCall,
-    /// General restricted-evaluator rejection (`ExprError::Eval`: upstream
-    /// `InvalidExpression` / `TypeError` / `ValueError`).
-    RestrictedRejection,
-}
-
-/// Security policy violation returned when a construct is forbidden in the active [`GateMode`].
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum GateViolation {
-    /// Attempted access to a dunder (`__...`) attribute.
-    DunderAttr,
-    /// Attempted access to a private (`_...`) attribute.
-    PrivateAttr,
-    /// Multi-statement block rejected in restricted mode.
-    StatementBlock,
-    /// Attribute access on a comprehension-bound name rejected in restricted mode.
-    ComprehensionAttr,
-    /// Lambda rejected in restricted mode.
-    Lambda,
-    /// Assignment rejected in restricted mode.
-    Assignment,
-    /// Disallowed call rejected in restricted mode.
-    DisallowedCall,
-    /// General restricted-evaluator rejection.
-    RestrictedRejection,
 }
 
 /// Pre-evaluation dispatch decision for `eval_parsed_gated` (slot expressions).
@@ -105,102 +69,160 @@ pub enum FallbackAction {
     YieldNull,
 }
 
+/// The restricted evaluator refused an attribute name because it starts with
+/// `_`. Core turns this into upstream's `NameError` text.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct PrivateAttr;
+
+/// An attribute name the restricted evaluator may look up: one that does not
+/// start with `_`.
+///
+/// The field is private and [`PublicAttr::new`] is the only constructor, so
+/// every value satisfies the type invariant [`PublicAttr::inv`]. Code that
+/// reads an attribute in the restricted evaluator takes a `PublicAttr`, which
+/// makes the private-name check impossible to skip.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct PublicAttr<'a> {
+    name: &'a str,
+}
+
 crate::verus_only! {
-    /// Specification of `is_dunder_bytes`: starts with `"__"` (`b'_'`, `b'_'`).
-    pub open spec fn spec_is_dunder(name: Seq<u8>) -> bool {
-        name.len() >= 2 && name[0] == b'_' && name[1] == b'_'
+    /// The attribute names upstream refuses: `if attr.startswith("_"): raise
+    /// NameError(...)`. Stated on Unicode scalar values, as Python's
+    /// `str.startswith` compares code points.
+    // UPSTREAM: utils/eval_utils.py::_distributed_getattr
+    pub open spec fn spec_is_private_attr(name: Seq<char>) -> bool {
+        name.len() > 0 && name[0] == '_'
     }
 
-    /// Specification of `is_private_attr_bytes`: starts with `'_'` (`b'_'`).
-    pub open spec fn spec_is_private_attr(name: Seq<u8>) -> bool {
-        name.len() >= 1 && name[0] == b'_'
-    }
+    impl<'a> PublicAttr<'a> {
+        /// The name as code points.
+        pub closed spec fn view(self) -> Seq<char> {
+            self.name@
+        }
 
-    /// Specification of `classify_attr_bytes`.
-    pub open spec fn spec_classify_attr(name: Seq<u8>) -> ConstructKind {
-        if spec_is_dunder(name) {
-            ConstructKind::DunderAttr
-        } else if spec_is_private_attr(name) {
-            ConstructKind::PrivateAttr
-        } else {
-            ConstructKind::AllowedExpr
+        /// Every `PublicAttr` names a non-private attribute.
+        #[verifier::type_invariant]
+        pub closed spec fn inv(self) -> bool {
+            !spec_is_private_attr(self.name@)
         }
     }
 
-    /// Whether `kind` is forbidden in `GateMode::Restricted`.
-    pub open spec fn is_forbidden_restricted(kind: ConstructKind) -> bool {
-        kind != ConstructKind::AllowedExpr
-    }
-
-    /// Whether `kind` is forbidden in the given `mode`.
-    ///
-    /// - In `Restricted`, every non-`AllowedExpr` construct is forbidden.
-    /// - In `Unrestricted`, dunder and private attributes remain forbidden
-    ///   (matching upstream `_distributed_getattr` and `asteval` safety checks).
-    pub open spec fn is_forbidden(mode: GateMode, kind: ConstructKind) -> bool {
-        match mode {
-            GateMode::Restricted => is_forbidden_restricted(kind),
-            GateMode::Unrestricted => match kind {
-                ConstructKind::DunderAttr | ConstructKind::PrivateAttr => true,
-                _ => false,
-            },
-        }
-    }
-
-    /// Expected `GateViolation` for a forbidden construct (or `None` when allowed).
-    pub open spec fn expected_check_construct(
-        mode: GateMode,
-        kind: ConstructKind,
-    ) -> Result<(), GateViolation> {
-        if !is_forbidden(mode, kind) {
-            Ok(())
-        } else {
-            match kind {
-                ConstructKind::DunderAttr => Err(GateViolation::DunderAttr),
-                ConstructKind::PrivateAttr => Err(GateViolation::PrivateAttr),
-                ConstructKind::StatementBlock => Err(GateViolation::StatementBlock),
-                ConstructKind::ComprehensionAttr => Err(GateViolation::ComprehensionAttr),
-                ConstructKind::Lambda => Err(GateViolation::Lambda),
-                ConstructKind::Assignment => Err(GateViolation::Assignment),
-                ConstructKind::DisallowedCall => Err(GateViolation::DisallowedCall),
-                ConstructKind::RestrictedRejection => Err(GateViolation::RestrictedRejection),
-                ConstructKind::AllowedExpr => Ok(()),
+    /// The UTF-8 bridge: a non-empty string starts with the character `_` iff
+    /// its UTF-8 encoding starts with the byte `0x5F`. A non-ASCII first
+    /// character encodes to a leading byte `>= 0xC0`, so it can never be
+    /// mistaken for `_`, and `_` is never hidden behind a multi-byte prefix.
+    pub proof fn lemma_private_iff_first_byte(chars: Seq<char>)
+        ensures
+            spec_is_private_attr(chars)
+                <==> (encode_utf8(chars).len() > 0 && encode_utf8(chars)[0] == 0x5Fu8),
+    {
+        if chars.len() > 0 {
+            let c = chars[0];
+            let s = c as u32;
+            let rest = encode_utf8(chars.drop_first());
+            char_is_scalar(c);
+            assert(encode_utf8(chars) == encode_scalar(s) + rest);
+            let b0 = encode_scalar(s)[0];
+            assert(encode_utf8(chars)[0] == b0);
+            if has_width_1_encoding(s) {
+                assert(b0 == leading_byte_width_1(s));
+                assert(((s & 0x7F) as u8 == 0x5Fu8) <==> s == 0x5Fu32) by (bit_vector)
+                    requires s <= 0x7Fu32;
+                char_u32_cast(c, s);
+                char_u32_cast('_', 0x5Fu32);
+            } else if has_width_2_encoding(s) {
+                assert(b0 == leading_byte_width_2(s));
+                assert(0xC0u8 | ((s >> 6) & 0x1F) as u8 != 0x5Fu8) by (bit_vector);
+                assert(c != '_');
+            } else if has_width_3_encoding(s) {
+                assert(b0 == leading_byte_width_3(s));
+                assert(0xE0u8 | ((s >> 12) & 0x0F) as u8 != 0x5Fu8) by (bit_vector);
+                assert(c != '_');
+            } else {
+                assert(b0 == leading_byte_width_4(s));
+                assert(0xF0u8 | ((s >> 18) & 0x7) as u8 != 0x5Fu8) by (bit_vector);
+                assert(c != '_');
             }
         }
     }
 
-    /// Every dunder attribute is also a private attribute, and is always forbidden
-    /// in `GateMode::Restricted` (and `GateMode::Unrestricted`).
-    pub proof fn lemma_dunder_always_rejected(name: Seq<u8>)
-        requires
-            spec_is_dunder(name),
+    /// Examples of the rule, including upstream's `_distributed_getattr`
+    /// doctest name `_secret`.
+    pub proof fn lemma_private_attr_examples()
         ensures
-            spec_is_private_attr(name),
-            spec_classify_attr(name) == ConstructKind::DunderAttr,
-            is_forbidden_restricted(spec_classify_attr(name)),
-            is_forbidden(GateMode::Restricted, spec_classify_attr(name)),
-            is_forbidden(GateMode::Unrestricted, spec_classify_attr(name)),
-            expected_check_construct(GateMode::Restricted, spec_classify_attr(name))
-                == Err(GateViolation::DunderAttr),
-    {}
+            spec_is_private_attr(seq!['_', '_', 'c', 'l', 'a', 's', 's', '_', '_']),
+            spec_is_private_attr(seq!['_', 'x']),
+            spec_is_private_attr(seq!['_', 's', 'e', 'c', 'r', 'e', 't']),
+            spec_is_private_attr(seq!['_']),
+            spec_is_private_attr(seq!['_', 'é']),
+            !spec_is_private_attr(seq!['x', '_']),
+            !spec_is_private_attr(seq!['n', 'a', 'm', 'e']),
+            !spec_is_private_attr(Seq::<char>::empty()),
+            !spec_is_private_attr(seq!['é', '_']),
+            // U+FF3F FULLWIDTH LOW LINE: NFKC-normalises to `_`, but Python
+            // refuses it as the first character of an identifier, so it never
+            // reaches `_distributed_getattr`; the rule itself does not match it.
+            !spec_is_private_attr(seq!['\u{FF3F}', 'a']),
+    {
+    }
 
-    /// Monotonicity: `Restricted` is strictly at least as restrictive as `Unrestricted`.
-    pub proof fn lemma_restricted_stricter_than_unrestricted(kind: ConstructKind)
+    /// The UTF-8 bridge on non-ASCII examples: `é` encodes to `C3 A9` and
+    /// `_é` to `5F C3 A9`.
+    pub proof fn lemma_private_attr_utf8_examples()
         ensures
-            is_forbidden(GateMode::Unrestricted, kind)
-                ==> is_forbidden(GateMode::Restricted, kind),
-            !is_forbidden(GateMode::Restricted, kind)
-                ==> !is_forbidden(GateMode::Unrestricted, kind),
-    {}
+            encode_utf8(seq!['é'])[0] == 0xC3u8,
+            encode_utf8(seq!['_', 'é'])[0] == 0x5Fu8,
+            encode_utf8(seq!['é', '_'])[0] != 0x5Fu8,
+    {
+        lemma_private_iff_first_byte(seq!['é']);
+        lemma_private_iff_first_byte(seq!['_', 'é']);
+        lemma_private_iff_first_byte(seq!['é', '_']);
+        assert(encode_utf8(seq!['é']) == encode_scalar(0xE9u32) + encode_utf8(seq!['é'].drop_first()));
+        assert(encode_scalar(0xE9u32)[0] == 0xC3u8) by (compute_only);
+    }
+}
 
-    /// Loop invariant for `check_constructs`.
-    pub open spec fn check_constructs_inv(
-        mode: GateMode,
-        kinds: Seq<ConstructKind>,
-        i: usize,
-    ) -> bool {
-        0 <= i <= kinds.len()
-            && forall|k: int| 0 <= k < i ==> !is_forbidden(mode, #[trigger] kinds[k])
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl<'a> PublicAttr<'a> {
+    /// Check `name` against the restricted evaluator's attribute rule.
+    ///
+    /// `Ok` exactly when `name` does not start with `_`; the check reads one
+    /// byte, which [`lemma_private_iff_first_byte`] shows is the same as
+    /// upstream's code-point `startswith`.
+    #[cfg_attr(verus_keep_ghost, verus_spec(res =>
+        ensures
+            res.is_err() <==> spec_is_private_attr(name@),
+            res matches Ok(p) ==> p@ == name@,
+    ))]
+    // UPSTREAM: utils/eval_utils.py::_distributed_getattr
+    pub fn new(name: &'a str) -> Result<Self, PrivateAttr> {
+        let bytes = name.as_bytes();
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            lemma_private_iff_first_byte(name@);
+        }
+        if !bytes.is_empty() && bytes[0] == b'_' {
+            Err(PrivateAttr)
+        } else {
+            Ok(PublicAttr { name })
+        }
+    }
+
+    /// The checked name: never one that starts with `_`.
+    #[cfg_attr(verus_keep_ghost, verus_spec(res =>
+        ensures
+            res@ == self@,
+            !spec_is_private_attr(res@),
+    ))]
+    pub fn as_str(&self) -> &'a str {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            use_type_invariant(self);
+        }
+        self.name
     }
 }
 
@@ -218,136 +240,6 @@ pub fn gate_mode_from_bool(unrestricted: bool) -> GateMode {
     }
 }
 
-/// Returns `true` iff `name` starts with `"__"` (`b'_'`, `b'_'`).
-///
-/// Total and panic-free for all byte slices, including empty and 1-byte slices.
-#[cfg_attr(verus_keep_ghost, verus_spec(res =>
-    ensures
-        res <==> spec_is_dunder(name@),
-        name.len() < 2 ==> !res,
-))]
-pub fn is_dunder_bytes(name: &[u8]) -> bool {
-    name.len() >= 2 && name[0] == b'_' && name[1] == b'_'
-}
-
-/// Returns `true` iff `name` starts with `'_'` (`b'_'`), matching upstream
-/// `_distributed_getattr`'s private-attribute rejection.
-///
-/// Total and panic-free for all byte slices, including empty slices.
-#[cfg_attr(verus_keep_ghost, verus_spec(res =>
-    ensures
-        res <==> spec_is_private_attr(name@),
-        name.len() == 0 ==> !res,
-        spec_is_dunder(name@) ==> res,
-))]
-pub fn is_private_attr_bytes(name: &[u8]) -> bool {
-    !name.is_empty() && name[0] == b'_'
-}
-
-/// Classify an attribute name (as UTF-8 bytes) into its [`ConstructKind`].
-#[cfg_attr(verus_keep_ghost, verus_spec(res =>
-    ensures
-        res == spec_classify_attr(name@),
-        spec_is_dunder(name@) ==> res == ConstructKind::DunderAttr,
-        spec_is_private_attr(name@) ==> is_forbidden_restricted(res),
-        !spec_is_private_attr(name@) ==> res == ConstructKind::AllowedExpr,
-))]
-pub fn classify_attr_bytes(name: &[u8]) -> ConstructKind {
-    if is_dunder_bytes(name) {
-        ConstructKind::DunderAttr
-    } else if is_private_attr_bytes(name) {
-        ConstructKind::PrivateAttr
-    } else {
-        ConstructKind::AllowedExpr
-    }
-}
-
-/// Check a single [`ConstructKind`] against the active [`GateMode`].
-#[cfg_attr(verus_keep_ghost, verus_spec(res =>
-    ensures
-        res == expected_check_construct(mode, kind),
-        res.is_ok() <==> !is_forbidden(mode, kind),
-        res.is_err() <==> is_forbidden(mode, kind),
-        mode == GateMode::Restricted ==> (res.is_ok() <==> !is_forbidden_restricted(kind)),
-        kind == ConstructKind::DunderAttr ==> res == Err(GateViolation::DunderAttr),
-        kind == ConstructKind::PrivateAttr ==> res == Err(GateViolation::PrivateAttr),
-))]
-pub fn check_construct(mode: GateMode, kind: ConstructKind) -> Result<(), GateViolation> {
-    match kind {
-        ConstructKind::AllowedExpr => Ok(()),
-        ConstructKind::DunderAttr => Err(GateViolation::DunderAttr),
-        ConstructKind::PrivateAttr => Err(GateViolation::PrivateAttr),
-        ConstructKind::StatementBlock => match mode {
-            GateMode::Restricted => Err(GateViolation::StatementBlock),
-            GateMode::Unrestricted => Ok(()),
-        },
-        ConstructKind::ComprehensionAttr => match mode {
-            GateMode::Restricted => Err(GateViolation::ComprehensionAttr),
-            GateMode::Unrestricted => Ok(()),
-        },
-        ConstructKind::Lambda => match mode {
-            GateMode::Restricted => Err(GateViolation::Lambda),
-            GateMode::Unrestricted => Ok(()),
-        },
-        ConstructKind::Assignment => match mode {
-            GateMode::Restricted => Err(GateViolation::Assignment),
-            GateMode::Unrestricted => Ok(()),
-        },
-        ConstructKind::DisallowedCall => match mode {
-            GateMode::Restricted => Err(GateViolation::DisallowedCall),
-            GateMode::Unrestricted => Ok(()),
-        },
-        ConstructKind::RestrictedRejection => match mode {
-            GateMode::Restricted => Err(GateViolation::RestrictedRejection),
-            GateMode::Unrestricted => Ok(()),
-        },
-    }
-}
-
-/// Check an attribute name (as UTF-8 bytes) against the active [`GateMode`].
-///
-/// Any attribute starting with `"__"` is guaranteed to return `Err(GateViolation::DunderAttr)`
-/// in `GateMode::Restricted` (and `GateMode::Unrestricted`).
-#[cfg_attr(verus_keep_ghost, verus_spec(res =>
-    ensures
-        res == expected_check_construct(mode, spec_classify_attr(name@)),
-        spec_is_dunder(name@) ==> res == Err(GateViolation::DunderAttr),
-        spec_is_private_attr(name@) ==> res.is_err(),
-        !spec_is_private_attr(name@) ==> res.is_ok(),
-))]
-pub fn check_attr_bytes(mode: GateMode, name: &[u8]) -> Result<(), GateViolation> {
-    check_construct(mode, classify_attr_bytes(name))
-}
-
-/// Check an entire slice of [`ConstructKind`]s against the active [`GateMode`].
-///
-/// Proves **non-bypassability**: in `GateMode::Restricted`, `check_constructs(Restricted, kinds).is_ok()`
-/// implies that ZERO elements in `kinds` are forbidden (`!is_forbidden_restricted(kinds[i])` for all `i`).
-#[cfg_attr(verus_keep_ghost, verus_spec(res =>
-    ensures
-        res.is_ok() <==> (forall|i: int| 0 <= i < kinds.len() ==> !is_forbidden(mode, #[trigger] kinds@[i])),
-        mode == GateMode::Restricted && res.is_ok() ==> (
-            forall|i: int| 0 <= i < kinds.len() ==> !is_forbidden_restricted(#[trigger] kinds@[i])
-        ),
-        res.is_err() <==> (exists|i: int| 0 <= i < kinds.len() && is_forbidden(mode, #[trigger] kinds@[i])),
-))]
-pub fn check_constructs(mode: GateMode, kinds: &[ConstructKind]) -> Result<(), GateViolation> {
-    let mut i: usize = 0;
-    while i < kinds.len() {
-        #[cfg(verus_keep_ghost)]
-        invariant([check_constructs_inv(mode, kinds.view(), i)]);
-        #[cfg(verus_keep_ghost)]
-        decreases(kinds.len() - i);
-
-        let r = check_construct(mode, kinds[i]);
-        if let Err(v) = r {
-            return Err(v);
-        }
-        i += 1;
-    }
-    Ok(())
-}
-
 /// Pre-evaluation dispatch for slot expressions (`eval_parsed_gated`).
 ///
 /// Only a `Program` in `GateMode::Unrestricted` bypasses directly to `asteval`;
@@ -360,11 +252,11 @@ pub fn check_constructs(mode: GateMode, kinds: &[ConstructKind]) -> Result<(), G
             <==> (mode == GateMode::Restricted || !is_program),
         mode == GateMode::Restricted ==> res == SlotPreDispatch::RunRestricted,
 ))]
+// UPSTREAM: transformer/object_transformer.py::ObjectTransformer._eval_expr
 pub fn slot_pre_dispatch(mode: GateMode, is_program: bool) -> SlotPreDispatch {
-    if is_program && check_construct(mode, ConstructKind::StatementBlock).is_ok() {
-        SlotPreDispatch::RunUnrestrictedProgram
-    } else {
-        SlotPreDispatch::RunRestricted
+    match mode {
+        GateMode::Unrestricted if is_program => SlotPreDispatch::RunUnrestrictedProgram,
+        _ => SlotPreDispatch::RunRestricted,
     }
 }
 
@@ -384,12 +276,14 @@ pub fn slot_pre_dispatch(mode: GateMode, is_program: bool) -> SlotPreDispatch {
         mode == GateMode::Restricted ==> res == ErrorDisposition::Propagate,
         !is_restricted_rejection ==> res == ErrorDisposition::Propagate,
 ))]
+// UPSTREAM: transformer/object_transformer.py::ObjectTransformer._eval_expr
+// UPSTREAM: transformer/object_transformer.py::ObjectTransformer.transform_enum
 pub fn on_restricted_error(mode: GateMode, is_restricted_rejection: bool) -> ErrorDisposition {
-    if is_restricted_rejection && check_construct(mode, ConstructKind::RestrictedRejection).is_ok()
-    {
-        ErrorDisposition::FallbackToUnrestricted
-    } else {
-        ErrorDisposition::Propagate
+    match mode {
+        GateMode::Unrestricted if is_restricted_rejection => {
+            ErrorDisposition::FallbackToUnrestricted
+        }
+        _ => ErrorDisposition::Propagate,
     }
 }
 
@@ -415,80 +309,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn dunder_and_private_bytes_total_and_exact() {
-        assert!(!is_dunder_bytes(b""));
-        assert!(!is_dunder_bytes(b"_"));
-        assert!(!is_dunder_bytes(b"a"));
-        assert!(!is_dunder_bytes(b"_a"));
-        assert!(!is_dunder_bytes(b"a_"));
-        assert!(is_dunder_bytes(b"__"));
-        assert!(is_dunder_bytes(b"__class__"));
-        assert!(is_dunder_bytes(b"__globals__"));
-        assert!(is_dunder_bytes(b"__x"));
-
-        assert!(!is_private_attr_bytes(b""));
-        assert!(!is_private_attr_bytes(b"foo"));
-        assert!(is_private_attr_bytes(b"_"));
-        assert!(is_private_attr_bytes(b"_priv"));
-        assert!(is_private_attr_bytes(b"__class__"));
-    }
-
-    #[test]
-    fn attr_check_rejects_dunder_and_private_in_both_modes() {
-        for mode in [GateMode::Restricted, GateMode::Unrestricted] {
-            assert_eq!(check_attr_bytes(mode, b"__class__"), Err(GateViolation::DunderAttr));
-            assert_eq!(check_attr_bytes(mode, b"__"), Err(GateViolation::DunderAttr));
-            assert_eq!(check_attr_bytes(mode, b"_secret"), Err(GateViolation::PrivateAttr));
-            assert_eq!(check_attr_bytes(mode, b"_"), Err(GateViolation::PrivateAttr));
-            assert_eq!(check_attr_bytes(mode, b"normal"), Ok(()));
-            assert_eq!(check_attr_bytes(mode, b""), Ok(()));
+    fn public_attr_refuses_exactly_a_leading_underscore() {
+        for private in ["__class__", "__", "_x", "_", "_secret", "_é", "__x"] {
+            assert_eq!(PublicAttr::new(private), Err(PrivateAttr), "{private}");
         }
-    }
-
-    #[test]
-    fn check_constructs_non_bypassable_in_restricted() {
-        let all_allowed = [ConstructKind::AllowedExpr, ConstructKind::AllowedExpr];
-        assert_eq!(check_constructs(GateMode::Restricted, &[]), Ok(()));
-        assert_eq!(check_constructs(GateMode::Restricted, &all_allowed), Ok(()));
-
-        let forbidden = [
-            (ConstructKind::DunderAttr, GateViolation::DunderAttr),
-            (ConstructKind::PrivateAttr, GateViolation::PrivateAttr),
-            (ConstructKind::StatementBlock, GateViolation::StatementBlock),
-            (ConstructKind::ComprehensionAttr, GateViolation::ComprehensionAttr),
-            (ConstructKind::Lambda, GateViolation::Lambda),
-            (ConstructKind::Assignment, GateViolation::Assignment),
-            (ConstructKind::DisallowedCall, GateViolation::DisallowedCall),
-            (ConstructKind::RestrictedRejection, GateViolation::RestrictedRejection),
-        ];
-        for (kind, expected) in forbidden {
-            let seq = [ConstructKind::AllowedExpr, kind, ConstructKind::AllowedExpr];
-            assert_eq!(check_constructs(GateMode::Restricted, &seq), Err(expected));
+        for public in [
+            "x_",
+            "name",
+            "",
+            "é",
+            "é_",
+            "func_code",
+            "format",
+            "\u{FF3F}a",
+        ] {
+            assert_eq!(
+                PublicAttr::new(public).map(|p| p.as_str()),
+                Ok(public),
+                "{public}"
+            );
         }
-
-        // Unrestricted allows statement/fallback constructs, still rejects dunder/private.
-        assert_eq!(
-            check_constructs(
-                GateMode::Unrestricted,
-                &[
-                    ConstructKind::AllowedExpr,
-                    ConstructKind::StatementBlock,
-                    ConstructKind::ComprehensionAttr,
-                    ConstructKind::Lambda,
-                    ConstructKind::Assignment,
-                    ConstructKind::DisallowedCall,
-                    ConstructKind::RestrictedRejection,
-                ],
-            ),
-            Ok(())
-        );
-        assert_eq!(
-            check_constructs(
-                GateMode::Unrestricted,
-                &[ConstructKind::StatementBlock, ConstructKind::DunderAttr],
-            ),
-            Err(GateViolation::DunderAttr)
-        );
     }
 
     #[test]
@@ -496,17 +336,35 @@ mod tests {
         assert_eq!(gate_mode_from_bool(false), GateMode::Restricted);
         assert_eq!(gate_mode_from_bool(true), GateMode::Unrestricted);
 
-        assert_eq!(slot_pre_dispatch(GateMode::Restricted, false), SlotPreDispatch::RunRestricted);
-        assert_eq!(slot_pre_dispatch(GateMode::Restricted, true), SlotPreDispatch::RunRestricted);
-        assert_eq!(slot_pre_dispatch(GateMode::Unrestricted, false), SlotPreDispatch::RunRestricted);
+        assert_eq!(
+            slot_pre_dispatch(GateMode::Restricted, false),
+            SlotPreDispatch::RunRestricted
+        );
+        assert_eq!(
+            slot_pre_dispatch(GateMode::Restricted, true),
+            SlotPreDispatch::RunRestricted
+        );
+        assert_eq!(
+            slot_pre_dispatch(GateMode::Unrestricted, false),
+            SlotPreDispatch::RunRestricted
+        );
         assert_eq!(
             slot_pre_dispatch(GateMode::Unrestricted, true),
             SlotPreDispatch::RunUnrestrictedProgram
         );
 
-        assert_eq!(on_restricted_error(GateMode::Restricted, false), ErrorDisposition::Propagate);
-        assert_eq!(on_restricted_error(GateMode::Restricted, true), ErrorDisposition::Propagate);
-        assert_eq!(on_restricted_error(GateMode::Unrestricted, false), ErrorDisposition::Propagate);
+        assert_eq!(
+            on_restricted_error(GateMode::Restricted, false),
+            ErrorDisposition::Propagate
+        );
+        assert_eq!(
+            on_restricted_error(GateMode::Restricted, true),
+            ErrorDisposition::Propagate
+        );
+        assert_eq!(
+            on_restricted_error(GateMode::Unrestricted, false),
+            ErrorDisposition::Propagate
+        );
         assert_eq!(
             on_restricted_error(GateMode::Unrestricted, true),
             ErrorDisposition::FallbackToUnrestricted

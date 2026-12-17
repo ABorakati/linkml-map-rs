@@ -340,6 +340,106 @@ mod tests {
         assert!(msg.contains("private attribute"), "got: {msg}");
     }
 
+    // === private-attribute rule (verified `PublicAttr::new`) ==============
+
+    /// Bindings for the private-attribute tests: a record `p`, a list of records
+    /// `ps`, a string `s` and an int `n`.
+    fn attr_bindings() -> Bindings {
+        let rec = |name: &str| {
+            let mut m = IndexMap::new();
+            m.insert("x_".to_string(), s(name));
+            m.insert("é".to_string(), s(name));
+            m.insert("_x".to_string(), s("hidden"));
+            m.insert("__class__".to_string(), s("hidden"));
+            Value::Map(m)
+        };
+        let mut binds: Bindings = IndexMap::new();
+        binds.insert("p".to_string(), rec("Alice"));
+        binds.insert(
+            "ps".to_string(),
+            Value::List(vec![rec("Alice"), rec("Bob")]),
+        );
+        binds.insert("s".to_string(), s("abc"));
+        binds.insert("n".to_string(), Value::Int(3));
+        binds
+    }
+
+    /// Upstream `_distributed_getattr` refuses every attribute starting with
+    /// `_` (dunder or not) with a `NameError` that `_eval_expr` never catches:
+    /// the same error, whatever the receiver, for a read or a method call, and
+    /// in both evaluation modes (no asteval fallback to null).
+    #[test]
+    fn private_attribute_refused_on_every_wired_path() {
+        use super::error::ExprError;
+        use super::gate::{EvalMode, eval_parsed_gated};
+
+        let binds = attr_bindings();
+        let cases = [
+            ("p.__class__", "__class__"),
+            ("p._x", "_x"),
+            ("p._", "_"),
+            ("p._é", "_é"),
+            ("ps._x", "_x"),
+            ("ps.__class__", "__class__"),
+            ("s._x", "_x"),
+            ("n.__class__", "__class__"),
+            ("None._x", "_x"),
+            // method calls (`syntax::call_value`)
+            ("s.__len__()", "__len__"),
+            ("s._upper()", "_upper"),
+            ("n.__add__(1)", "__add__"),
+            ("p._x()", "_x"),
+            ("ps.__class__()", "__class__"),
+        ];
+        for (expr, attr) in cases {
+            let want = format!("Access to private attribute '{attr}' is not allowed");
+            let parsed = parse_expr(expr).expect("parse failed");
+            for mode in [EvalMode::RESTRICTED, EvalMode::UNRESTRICTED] {
+                match eval_parsed_gated(&parsed, &binds, mode) {
+                    Err(e @ ExprError::Uncaught(_)) => {
+                        assert!(!e.is_restricted_rejection(), "{expr}");
+                        assert_eq!(e.to_string(), format!("eval error: {want}"), "{expr}");
+                    }
+                    other => panic!(
+                        "{expr} ({mode:?}): expected the private-attribute error, got {other:?}"
+                    ),
+                }
+            }
+        }
+    }
+
+    /// Names that only *contain* or *end with* `_`, or start with a non-ASCII
+    /// letter, are not private.
+    #[test]
+    fn non_private_attributes_still_resolve() {
+        let binds = attr_bindings();
+        let eval = |expr: &str| eval_expr_with_mapping(expr, &binds);
+        assert_eq!(eval("p.x_").unwrap(), s("Alice"));
+        assert_eq!(eval("p.é").unwrap(), s("Alice"));
+        assert_eq!(
+            eval("ps.x_").unwrap(),
+            Value::List(vec![s("Alice"), s("Bob")])
+        );
+        assert_eq!(eval("s.upper()").unwrap(), s("ABC"));
+        assert_eq!(eval("n.real").unwrap(), Value::Int(3));
+    }
+
+    /// The receiver is evaluated before the name is checked, as upstream's
+    /// `_eval_attribute` resolves `node.value` before `_distributed_getattr`:
+    /// an unknown root reports the root, not the private name.
+    #[test]
+    fn private_attribute_checked_after_receiver() {
+        let binds = attr_bindings();
+        let msg = eval_expr_with_mapping("nosuch._x", &binds)
+            .unwrap_err()
+            .to_string();
+        assert!(msg.contains("unknown 'nosuch'"), "got: {msg}");
+        let msg = eval_expr_with_mapping("nosuch.__len__()", &binds)
+            .unwrap_err()
+            .to_string();
+        assert!(msg.contains("unknown 'nosuch'"), "got: {msg}");
+    }
+
     // === eval_expr_with_mapping contract ==================================
 
     #[test]
