@@ -1,0 +1,5 @@
+{
+  "exit_code": 1,
+  "class": "TransformationError",
+  "message": "'inch' is not a valid UCUM unit: unexpected character 'i' at column 1.\ninch\n^; class_derivation=Agent (from Person); slot_derivation=a (from h)"
+}

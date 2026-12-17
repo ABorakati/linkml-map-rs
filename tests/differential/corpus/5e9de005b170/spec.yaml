@@ -1,0 +1,35 @@
+id: units-spec
+class_derivations:
+  Agent:
+    populated_from: Person
+    slot_derivations:
+      id: {}
+      a:
+        populated_from: h
+        unit_conversion:
+          source_unit: '[in_i]'
+          target_unit: cm
+      b:
+        populated_from: h
+        unit_conversion:
+          source_unit: ft
+          target_unit: g
+      c:
+        populated_from: h
+        unit_conversion:
+          source_unit: meq/L
+          target_unit: mmol/L
+      d:
+        populated_from: h_sym
+        unit_conversion:
+          target_unit: cm
+      e:
+        populated_from: h
+        unit_conversion:
+          source_unit: a
+          target_unit: mo
+      f:
+        populated_from: w
+        unit_conversion:
+          source_unit: Cel
+          target_unit: K

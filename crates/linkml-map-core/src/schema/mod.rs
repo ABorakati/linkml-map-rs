@@ -326,27 +326,40 @@ pub trait SchemaProvider: Send + Sync {
 
     // ── CURIE / URI coercion helpers ─────────────────────────────────────────
 
-    /// Expand a CURIE (e.g. `"P:1"`) to a full URI using the schema's prefix map.
+    /// Upstream `SchemaView.expand_curie`: expand a CURIE (e.g. `"P:1"`) with
+    /// the namespaces of every loaded schema and `default_curi_maps`.
     ///
-    /// Returns `None` if the prefix is unknown or the provider has no prefix
-    /// map.  Already-absolute URIs (starting with a scheme like `https://`)
-    /// are also returned as `None` so the caller leaves them unchanged.
+    /// Returns `None` where upstream returns its argument unchanged: an
+    /// unknown prefix, or an already-absolute URI. Enum resolution
+    /// (`EnumIndex`) expands permissible-value meanings with it. The default
+    /// implementation returns `None`; override in providers that carry a
+    /// prefix map.
+    fn schema_expand_curie(&self, curie: &str) -> Option<String> {
+        let _ = curie;
+        None
+    }
+
+    /// The source schema's half of upstream `Transformer.curie_converter`:
+    /// `curies.Converter.expand` over the schema's **own** `prefixes` only
+    /// (`source_schemaview.schema.prefixes`, not those of imports or
+    /// `default_curi_maps`). The prefix is the text before the first `:`.
     ///
-    /// The engine calls this when the target slot's `range` is `uri` or
-    /// `uriorcurie`.  The default implementation is a safe no-op returning
-    /// `None`; override in providers that carry a prefix map.
+    /// Returns `None` if the prefix is not one of those. The engine calls this
+    /// when it casts a value to a `uri` range. The default implementation
+    /// returns `None`; override in providers that carry a prefix map.
     fn expand_curie(&self, curie: &str) -> Option<String> {
         let _ = curie;
         None
     }
 
-    /// Compress a full URI (e.g. `"https://example.org/foo"`) to a CURIE
-    /// (e.g. `"example:foo"`) using the schema's prefix map.
+    /// The source schema's half of upstream `Transformer.curie_converter`:
+    /// `curies.Converter.compress` over the schema's **own** `prefixes` only,
+    /// using the longest URI prefix the URI starts with (the URI prefix itself
+    /// compresses to `prefix:`).
     ///
-    /// Returns `None` if no matching URI prefix exists or the provider has no
-    /// prefix map.  The engine calls this when the target slot's `range` is
-    /// `curie`.  The default implementation is a safe no-op returning `None`;
-    /// override in providers that carry a prefix map.
+    /// Returns `None` if no URI prefix matches. The engine calls this when it
+    /// casts a value to a `curie` range. The default implementation returns
+    /// `None`; override in providers that carry a prefix map.
     fn compress_uri(&self, uri: &str) -> Option<String> {
         let _ = uri;
         None

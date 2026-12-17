@@ -37,7 +37,8 @@ pub struct EnumIndex {
 /// Expand a CURIE to a URI, returning anything else unchanged
 /// (upstream `sv.expand_curie`).
 fn expand(sv: &dyn SchemaProvider, value: &str) -> String {
-    sv.expand_curie(value).unwrap_or_else(|| value.to_owned())
+    sv.schema_expand_curie(value)
+        .unwrap_or_else(|| value.to_owned())
 }
 
 impl EnumIndex {

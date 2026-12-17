@@ -1229,7 +1229,7 @@ fn expand_list_forms(root: &mut serde_json::Value) {
 /// - Shorthand null-valued slots (`id:`) inside `slot_derivations` -> `{"name": "id"}`.
 /// - `enum_derivations`: inject `name` from mapping key.
 /// - `permissible_value_derivations` under enum derivations: inject `name` from mapping key.
-/// - `prefixes`: mapping of string values -> mapping of `KeyVal` maps (`{key: string, value: string}`).
+/// - `prefixes`: each entry becomes a `KeyVal` map, its `key` the mapping key unless it gives one.
 /// - `creator` / `author` / `reviewer`: inject default agent `type` -> `"Agent"` if missing.
 pub fn normalise_spec_json(root: &mut serde_json::Value) {
     expand_list_forms(root);
@@ -1311,14 +1311,26 @@ pub fn normalise_spec_json(root: &mut serde_json::Value) {
         // mapping natively (see `deserialize_schema_reference_option`), so no
         // normalisation is needed here.
 
-        // ── prefixes: string values -> KeyVal maps ─────────────────────────────
+        // ── prefixes: mapping key -> KeyVal.key ────────────────────────────────
+        // PARITY: linkml-runtime's inlined-as-dict loading of
+        // `TransformationSpecification.prefixes` makes the mapping key the
+        // `KeyVal`'s `key` when the entry does not give one, and a bare value
+        // (`sp: http://spec.org/`, or nothing) its `value`. An explicit `key`
+        // is kept even when it differs from the mapping key; the CURIE
+        // converter reads `KeyVal.key`.
         if let Some(pfx) = obj.get_mut("prefixes")
             && let Some(m) = pfx.as_object_mut()
         {
-            for (_, v) in m.iter_mut() {
-                if v.is_string() {
-                    let s = v.as_str().unwrap().to_string();
-                    *v = serde_json::json!({ "key": s, "value": s });
+            for (prefix, v) in m.iter_mut() {
+                match v {
+                    serde_json::Value::Object(o) => {
+                        o.entry("key")
+                            .or_insert_with(|| serde_json::Value::String(prefix.clone()));
+                    }
+                    _ => {
+                        let value = std::mem::take(v);
+                        *v = serde_json::json!({ "key": prefix, "value": value });
+                    }
                 }
             }
         }
@@ -1639,6 +1651,30 @@ fn normalise_keyval_mapping(obj: &mut serde_json::Map<String, serde_json::Value>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// PARITY: upstream loads `prefixes: {sp: http://spec.org/}` as
+    /// `KeyVal(key='sp', value='http://spec.org/')`, fills a missing `key` from
+    /// the mapping key, keeps an explicit one, and accepts an entry with no
+    /// value (`KeyVal(key='n', value=None)`).
+    #[test]
+    fn prefix_keys_are_the_mapping_keys() {
+        let mut v: serde_json::Value = serde_yaml_ng::from_str(
+            "prefixes:\n  sp: http://spec.org/\n  q: {value: http://q.org/}\n  o: {key: other, value: http://o.org/}\n  n:\n",
+        )
+        .unwrap();
+        normalise_spec_json(&mut v);
+        let spec: TransformationSpecification = serde_json::from_value(v).unwrap();
+        let prefixes = spec.prefixes.unwrap();
+        let kv = |k: &str| {
+            let kv = &prefixes[k];
+            (kv.key.clone(), kv.value.clone())
+        };
+        let s = |v: &str| Some(serde_json::Value::String(v.into()));
+        assert_eq!(kv("sp"), ("sp".into(), s("http://spec.org/")));
+        assert_eq!(kv("q"), ("q".into(), s("http://q.org/")));
+        assert_eq!(kv("o"), ("other".into(), s("http://o.org/")));
+        assert_eq!(kv("n"), ("n".into(), None));
+    }
 
     #[test]
     fn test_deserialize_simple_transformation_spec_from_json() {

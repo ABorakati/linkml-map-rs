@@ -1,0 +1,23 @@
+id: http://x/s
+name: s
+prefixes:
+  ex: http://example.org/
+  linkml: https://w3id.org/linkml/
+imports:
+- linkml:types
+default_curi_maps:
+- semweb_context
+default_range: string
+classes:
+  Person:
+    tree_root: true
+    attributes:
+      id:
+        identifier: true
+      a: {}
+      b: {}
+      c: {}
+      d: {}
+      e: {}
+      f: {}
+      g: {}

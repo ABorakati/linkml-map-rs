@@ -77,7 +77,9 @@ The pin-drift reviews [`upstream-sync-2026-10-27.md`](upstream-sync-2026-10-27.m
 
 - `perform_unit_conversion` ignores `unit_conversion` on a slot with no `populated_from` (`source_obj.get(None)`)
   and writes a `None` key when `target_magnitude_slot` is set without `target_unit_slot`; `convert_units` with an
-  offset unit (for example `Cel` to `K`) raises "Ambiguous operation with offset unit".
+  offset unit (for example `Cel` to `K`) as the source raises "Ambiguous operation with offset unit" for every
+  magnitude except exactly 1 (`magnitude * ureg.parse_units(from_unit)`; pint's `Unit.__mul__` skips the offset check
+  for 1). UCUM `ft` is a femtometric ton, so a spec writing `ft` for feet converts to grams.
 - `perform_unit_conversion` converts a unit given only by `source_unit` or by a structured value in UCUM (`system`
   starts as `UnitSystem.UCUM`), so `source_unit: inch` fails ("'inch' is not a valid UCUM unit") while a schema
   `unit: {symbol: inch}` on the same slot converts in pint.

@@ -1,0 +1,7 @@
+{
+  "id": "p1",
+  "ex_uri": "http://example.org/foo",
+  "ex_curie": "ex:",
+  "sp_curie": "sp:x",
+  "q_uri": "http://q.org/y"
+}

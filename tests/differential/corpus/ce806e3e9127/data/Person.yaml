@@ -1,0 +1,8 @@
+id: p1
+a: xsd:string
+b: rdf:type
+c: ex:foo
+d: http://www.w3.org/2001/XMLSchema#string
+e: http://example.org/
+f: http://spec.org/x
+g: q:y

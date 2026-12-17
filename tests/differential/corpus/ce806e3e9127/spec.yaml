@@ -1,0 +1,30 @@
+prefixes:
+  sp: http://spec.org/
+  q:
+    value: http://q.org/
+class_derivations:
+  Agent:
+    populated_from: Person
+    slot_derivations:
+      id: {}
+      xsd_uri:
+        populated_from: a
+        range: uri
+      rdf_uri:
+        populated_from: b
+        range: uri
+      ex_uri:
+        populated_from: c
+        range: uri
+      xsd_curie:
+        populated_from: d
+        range: curie
+      ex_curie:
+        populated_from: e
+        range: curie
+      sp_curie:
+        populated_from: f
+        range: curie
+      q_uri:
+        populated_from: g
+        range: uri

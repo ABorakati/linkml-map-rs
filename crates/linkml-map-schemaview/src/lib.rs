@@ -55,6 +55,11 @@ struct SchemaCache {
     /// The CURIE converter over every loaded schema.
     /// `SchemaView::converter` rebuilds it from scratch on every call.
     converter: Converter,
+    /// The source schema's own `prefixes` (after `source_schema_patches`,
+    /// before `default_curi_maps` and builtin imports are merged in), as
+    /// `(prefix, URI prefix)` in declaration order: the schema's half of
+    /// upstream `Transformer.curie_converter`.
+    own_prefixes: Vec<(String, String)>,
     class_names: Vec<String>,
     enum_names: Vec<String>,
     type_names: Vec<String>,
@@ -91,10 +96,13 @@ struct ClassCache {
 
 impl SchemaViewProvider {
     /// Wrap a fully populated `SchemaView`, building the [`SchemaCache`].
-    fn new(sv: SchemaView) -> Self {
+    /// `own_prefixes` are the source schema's own prefixes
+    /// ([`SchemaCache::own_prefixes`]).
+    fn new(sv: SchemaView, own_prefixes: Vec<(String, String)>) -> Self {
         let mut p = Self {
             cache: SchemaCache {
                 converter: sv.converter(),
+                own_prefixes,
                 class_names: Vec::new(),
                 enum_names: Vec::new(),
                 type_names: Vec::new(),
@@ -148,18 +156,9 @@ impl SchemaViewProvider {
         path: &Path,
         patch: Option<&serde_json::Value>,
     ) -> anyhow::Result<Self> {
-        let mut schema = load_schema_definition_from_path(path)
+        let loaded = load_schema_definition_from_path(path)
             .map_err(|e| anyhow::anyhow!("failed to load schema from {}: {}", path.display(), e))?;
-
-        if let Some(patch) = patch {
-            apply_schema_patch_to_definition(&mut schema, patch)?;
-        }
-
-        let mut sv = SchemaView::new();
-        sv.add_schema(schema)
-            .map_err(|e| anyhow::anyhow!("SchemaView::add_schema failed: {}", e))?;
-
-        Ok(Self::new(sv))
+        Self::from_loaded(loaded, patch)
     }
 
     /// Load a LinkML schema from a YAML string.
@@ -173,34 +172,80 @@ impl SchemaViewProvider {
         yaml: &str,
         patch: Option<&serde_json::Value>,
     ) -> anyhow::Result<Self> {
-        let mut schema = load_schema_definition_from_str(yaml)
+        let loaded = load_schema_definition_from_str(yaml)
             .map_err(|e| anyhow::anyhow!("failed to parse schema YAML: {}", e))?;
+        Self::from_loaded(loaded, patch)
+    }
 
+    /// Apply `patch`, note the schema's own prefixes, merge in the builtin
+    /// curie maps and index the schema.
+    fn from_loaded(
+        (mut schema, mut prefix_order): (linkml_meta::SchemaDefinition, Vec<String>),
+        patch: Option<&serde_json::Value>,
+    ) -> anyhow::Result<Self> {
         if let Some(patch) = patch {
             apply_schema_patch_to_definition(&mut schema, patch)?;
+            // `schema.prefixes[pname] = ...`: a new prefix goes last.
+            if let Some(serde_json::Value::Object(prefixes)) = patch.get("prefixes") {
+                for name in prefixes.keys() {
+                    if !prefix_order.contains(name) {
+                        prefix_order.push(name.clone());
+                    }
+                }
+            }
         }
+        let own_prefixes = own_prefixes(&schema, &prefix_order);
+        resolve_default_curi_maps(&mut schema);
 
         let mut sv = SchemaView::new();
         sv.add_schema(schema)
             .map_err(|e| anyhow::anyhow!("SchemaView::add_schema failed: {}", e))?;
 
-        Ok(Self::new(sv))
+        Ok(Self::new(sv, own_prefixes))
     }
 }
 
 // ── source_schema_patches support ──────────────────────────────────────────────
 
-fn load_schema_definition_from_path(path: &Path) -> anyhow::Result<linkml_meta::SchemaDefinition> {
+/// A schema definition as loaded, before `default_curi_maps` and builtin
+/// imports are merged in, with its `prefixes` keys in declaration order
+/// (`SchemaDefinition.prefixes` is a `HashMap`).
+type LoadedSchema = (linkml_meta::SchemaDefinition, Vec<String>);
+
+fn load_schema_definition_from_path(path: &Path) -> anyhow::Result<LoadedSchema> {
     let yaml = std::fs::read_to_string(path)?;
     load_schema_definition_from_str(&yaml)
 }
 
-fn load_schema_definition_from_str(yaml: &str) -> anyhow::Result<linkml_meta::SchemaDefinition> {
+fn load_schema_definition_from_str(yaml: &str) -> anyhow::Result<LoadedSchema> {
     let mut value: serde_json::Value = serde_yaml::from_str(yaml)?;
     normalise_python_compatible_metaslots(&mut value, false);
-    let mut schema: linkml_meta::SchemaDefinition = serde_json::from_value(value)?;
-    resolve_default_curi_maps(&mut schema);
-    Ok(schema)
+    let prefix_order = value
+        .get("prefixes")
+        .and_then(serde_json::Value::as_object)
+        .map(|m| m.keys().cloned().collect())
+        .unwrap_or_default();
+    let schema: linkml_meta::SchemaDefinition = serde_json::from_value(value)?;
+    Ok((schema, prefix_order))
+}
+
+/// The schema's own prefixes as `(prefix_prefix, prefix_reference)`, in
+/// `order` (any not listed there follow, sorted, so the result is
+/// deterministic).
+fn own_prefixes(schema: &linkml_meta::SchemaDefinition, order: &[String]) -> Vec<(String, String)> {
+    let Some(prefixes) = schema.prefixes.as_ref() else {
+        return Vec::new();
+    };
+    let mut keys: Vec<&String> = order.iter().filter(|k| prefixes.contains_key(*k)).collect();
+    let mut rest: Vec<&String> = prefixes.keys().filter(|k| !order.contains(k)).collect();
+    rest.sort();
+    keys.extend(rest);
+    keys.into_iter()
+        .map(|k| {
+            let p = &prefixes[k];
+            (p.prefix_prefix.clone(), p.prefix_reference.clone())
+        })
+        .collect()
 }
 
 // ── builtin prefix resolution (default_curi_maps + builtin `linkml:` imports) ────
@@ -1018,7 +1063,7 @@ impl SchemaProvider for SchemaViewProvider {
 
     // ── CURIE / URI coercion ─────────────────────────────────────────────────
 
-    fn expand_curie(&self, curie: &str) -> Option<String> {
+    fn schema_expand_curie(&self, curie: &str) -> Option<String> {
         // Already an absolute URI — nothing to expand.
         if curie.contains("://") {
             return None;
@@ -1026,12 +1071,30 @@ impl SchemaProvider for SchemaViewProvider {
         self.cache.converter.expand(curie).ok()
     }
 
+    // PARITY: transformer.py::Transformer.curie_converter adds only
+    // `source_schemaview.schema.prefixes` (and the specification's), so a
+    // prefix from an import or `default_curi_maps` neither expands nor
+    // compresses. `curies.Converter.add_prefix` raises on a second prefix
+    // with the same URI prefix; here the first one declared is kept.
+    fn expand_curie(&self, curie: &str) -> Option<String> {
+        let (prefix, local) = curie.split_once(':')?;
+        self.cache
+            .own_prefixes
+            .iter()
+            .find(|(p, _)| p == prefix)
+            .map(|(_, base)| format!("{base}{local}"))
+    }
+
     fn compress_uri(&self, uri: &str) -> Option<String> {
-        // Already looks like a CURIE (no scheme) — nothing to compress.
-        if !uri.contains("://") {
-            return None;
+        // `curies` matches URI prefixes in a trie: the longest one wins, and
+        // the first declared among equal ones.
+        let mut best: Option<&(String, String)> = None;
+        for entry in &self.cache.own_prefixes {
+            if uri.starts_with(entry.1.as_str()) && best.is_none_or(|b| entry.1.len() > b.1.len()) {
+                best = Some(entry);
+            }
         }
-        self.cache.converter.compress(uri).ok()
+        best.map(|(p, base)| format!("{p}:{}", &uri[base.len()..]))
     }
 }
 

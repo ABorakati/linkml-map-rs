@@ -1,0 +1,2 @@
+id,xsd_uri,rdf_uri,ex_uri,xsd_curie,ex_curie,sp_curie,q_uri
+p1,None,None,http://example.org/foo,None,ex:,sp:x,http://q.org/y

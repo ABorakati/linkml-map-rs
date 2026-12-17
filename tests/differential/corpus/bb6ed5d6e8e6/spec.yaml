@@ -1,0 +1,11 @@
+id: units-spec
+class_derivations:
+  Agent:
+    populated_from: Person
+    slot_derivations:
+      id: {}
+      a:
+        populated_from: h
+        unit_conversion:
+          source_unit: inch
+          target_unit: cm

@@ -1,0 +1,5 @@
+{
+  "exit_code": 1,
+  "class": "TransformationError",
+  "message": "Cannot convert from 1 femtometric_ton to 1 meter; class_derivation=Agent (from Person); slot_derivation=a (from h)"
+}

@@ -1531,7 +1531,7 @@ impl<'s> ObjectTransformer<'s> {
             // PARITY: `if from_unit == to_unit: result = magnitude` — equal units
             // are never looked up, so even an unknown one passes through.
             (Some(fu), Some(tu)) if fu == tu => (magnitude, tu.clone()),
-            (Some(fu), Some(tu)) => match units::convert_checked_ex(
+            (Some(fu), Some(tu)) => match units::convert_units_bridged(
                 magnitude,
                 fu,
                 tu,
@@ -1540,18 +1540,14 @@ impl<'s> ObjectTransformer<'s> {
                 uc.valence,
             ) {
                 Ok(r) => (r, tu.clone()),
-                // Unknown unit / incompatible dimensions (incl. molar↔mass):
-                // raise, mirroring Python's UndefinedUnitError / DimensionalityError.
-                Err(units::ConvError::Undefined(u)) => {
+                // PARITY: upstream lets pint's / ucumvert's exception through
+                // (`UndefinedUnitError`, `DimensionalityError`, `InvalidUcumError`,
+                // `OffsetUnitCalculusError`, `NotImplementedError` for IEC61360);
+                // report its class and `str(exc)`.
+                Err(e) => {
                     return Err(Error::UnitConversion {
                         slot: slot_deriv.name.clone(),
-                        msg: format!("undefined unit '{u}'"),
-                    });
-                }
-                Err(units::ConvError::Dimensionality(f, t)) => {
-                    return Err(Error::UnitConversion {
-                        slot: slot_deriv.name.clone(),
-                        msg: format!("cannot convert '{f}' to '{t}': incompatible dimensions"),
+                        msg: format!("{}: {}", e.exception, e.message),
                     });
                 }
             },
@@ -1634,7 +1630,9 @@ impl<'s> ObjectTransformer<'s> {
         let matched = |curie: &str| uri.len() - curie.split_once(':').map_or(0, |(_, l)| l.len());
         let from_spec = self
             .spec_prefixes()
-            .filter(|(_, base)| !base.is_empty() && uri.starts_with(base) && uri.len() > base.len())
+            // PARITY: `curies.Converter.compress` also compresses a URI equal to
+            // a prefix's URI, to `prefix:`.
+            .filter(|(_, base)| !base.is_empty() && uri.starts_with(base))
             .max_by_key(|(_, base)| base.len())
             .map(|(p, base)| format!("{p}:{}", &uri[base.len()..]));
         match (from_schema, from_spec) {
@@ -1645,19 +1643,15 @@ impl<'s> ObjectTransformer<'s> {
     }
 
     /// The specification's `prefixes`, as `(prefix, URI prefix)` pairs. The
-    /// prefix is the mapping's key: upstream's `KeyVal.key`, which the engine's
-    /// normalisation of the `{prefix: uri}` short form does not keep.
+    /// prefix is upstream's `KeyVal.key`: the mapping's key unless the entry
+    /// names another `key`.
     fn spec_prefixes(&self) -> impl Iterator<Item = (&str, &str)> {
-        self.spec
-            .prefixes
-            .iter()
-            .flatten()
-            .filter_map(|(prefix, kv)| {
-                kv.value
-                    .as_ref()
-                    .and_then(serde_json::Value::as_str)
-                    .map(|base| (prefix.as_str(), base))
-            })
+        self.spec.prefixes.iter().flatten().filter_map(|(_, kv)| {
+            kv.value
+                .as_ref()
+                .and_then(serde_json::Value::as_str)
+                .map(|base| (kv.key.as_str(), base))
+        })
     }
 
     // ── Expression evaluation ─────────────────────────────────────────────────
@@ -5377,7 +5371,7 @@ mod tests {
                     identifier: false,
                     key: false,
                     unit: Some(crate::schema::UnitRef {
-                        code: "in".into(),
+                        code: "[in_i]".into(),
                         system: crate::schema::UnitSystem::Ucum,
                     }),
                     any_of_enums: vec![],
@@ -5518,7 +5512,7 @@ mod tests {
         // (The slot-level UnitConversion error is wrapped by the outer handler.)
         let err = engine.map_object(&Value::Map(m), Some("Obs")).unwrap_err();
         assert!(
-            err.to_string().contains("incompatible dimensions"),
+            err.to_string().contains("DimensionalityError"),
             "expected a dimensionality error, got {err:?}"
         );
     }

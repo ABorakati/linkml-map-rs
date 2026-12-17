@@ -150,3 +150,144 @@ fn expanding_a_non_curie_raises() {
         "{err}"
     );
 }
+
+const CURI_MAP_SCHEMA: &str = r"
+id: http://x/s
+name: s
+prefixes:
+  ex: http://example.org/
+  linkml: https://w3id.org/linkml/
+imports: [linkml:types]
+default_curi_maps: [semweb_context]
+default_range: string
+classes:
+  Person:
+    tree_root: true
+    attributes:
+      id: {identifier: true}
+      name: {}
+      full: {}
+      plain: {}
+      spc: {}
+      spfull: {}
+      num: {range: integer}
+      many: {multivalued: true}
+";
+
+fn map_with(schema: &str, slots: &str, row: Value) -> Value {
+    let schema = SchemaViewProvider::from_yaml_str(schema).unwrap();
+    ObjectTransformer::new(spec(slots), Some(&schema), None)
+        .map_object(&row, Some("Person"))
+        .unwrap()
+}
+
+// PARITY: transformer.py::Transformer.curie_converter adds only the source
+// schema's own `prefixes` and the specification's, so `xsd:` (from the
+// `linkml:types` import) and `rdf:` / `foaf:` (from `default_curi_maps`) are
+// unknown to it (upstream v0.6.0 maps all three to `None`).
+#[test]
+fn imported_and_curi_map_prefixes_are_not_in_the_converter() {
+    let row = Value::Map(
+        [
+            ("id", s("p1")),
+            ("name", s("xsd:string")),
+            ("full", s("rdf:type")),
+            ("plain", s("foaf:Person")),
+            ("spc", s("http://www.w3.org/2001/XMLSchema#string")),
+            ("spfull", s("http://example.org/")),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_owned(), v))
+        .collect(),
+    );
+    let out = map_with(
+        CURI_MAP_SCHEMA,
+        "      x1: {populated_from: name, range: uri}
+      x2: {populated_from: full, range: uri}
+      x3: {populated_from: plain, range: uri}
+      c1: {populated_from: spc, range: curie}
+      c2: {populated_from: spfull, range: curie}
+",
+        row,
+    );
+    assert_eq!(get(&out, "x1"), Value::Null);
+    assert_eq!(get(&out, "x2"), Value::Null);
+    assert_eq!(get(&out, "x3"), Value::Null);
+    assert_eq!(get(&out, "c1"), Value::Null);
+    // The URI prefix itself compresses to an empty local part.
+    assert_eq!(get(&out, "c2"), s("ex:"));
+}
+
+// The schema's own prefixes still come from a `source_schema_patches` block
+// (upstream's `apply_schema_patch` sets them on `schemaview.schema`).
+#[test]
+fn patched_prefixes_are_in_the_converter() {
+    let patch = serde_json::json!({
+        "prefixes": { "pp": { "prefix_reference": "http://patched.org/" } }
+    });
+    let schema =
+        SchemaViewProvider::from_yaml_str_with_patch(CURI_MAP_SCHEMA, Some(&patch)).unwrap();
+    let out = ObjectTransformer::new(
+        spec("      x1: {populated_from: name, range: uri}\n"),
+        Some(&schema),
+        None,
+    )
+    .map_object(
+        &Value::Map(
+            [("id", s("p1")), ("name", s("pp:z"))]
+                .into_iter()
+                .map(|(k, v)| (k.to_owned(), v))
+                .collect(),
+        ),
+        Some("Person"),
+    )
+    .unwrap();
+    assert_eq!(get(&out, "x1"), s("http://patched.org/z"));
+}
+
+fn map_spec_yaml(spec_yaml: &str, row: Value) -> Value {
+    let mut obj: serde_json::Value = serde_yaml::from_str(spec_yaml).unwrap();
+    normalise_spec_json(&mut obj);
+    let spec: TransformationSpecification = serde_json::from_value(obj).unwrap();
+    let schema = SchemaViewProvider::from_yaml_str(SCHEMA).unwrap();
+    ObjectTransformer::new(spec, Some(&schema), None)
+        .map_object(&row, Some("Person"))
+        .unwrap()
+}
+
+fn spec_prefix_row() -> Value {
+    Value::Map(
+        [
+            ("id", s("p1")),
+            ("name", s("other:y")),
+            ("spc", s("http://spec.org/")),
+            ("spfull", s("http://spec.org/zz")),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_owned(), v))
+        .collect(),
+    )
+}
+
+// PARITY: `curies.Converter.compress` compresses a URI equal to a prefix's URI
+// to `prefix:`, for the specification's prefixes as for the schema's.
+#[test]
+fn a_spec_prefix_uri_itself_compresses_to_an_empty_local_part() {
+    let out = map_spec_yaml(
+        "prefixes:\n  sp: http://spec.org/\nclass_derivations:\n  Agent:\n    populated_from: Person\n    slot_derivations:\n      c1: {populated_from: spc, range: curie}\n",
+        spec_prefix_row(),
+    );
+    assert_eq!(get(&out, "c1"), s("sp:"));
+}
+
+// PARITY: the converter reads each specification prefix's `KeyVal.key`, which an
+// explicit `key` overrides (upstream compresses to and expands `other:`).
+#[test]
+fn an_explicit_key_names_the_spec_prefix() {
+    let out = map_spec_yaml(
+        "prefixes:\n  sp: {key: other, value: http://spec.org/}\nclass_derivations:\n  Agent:\n    populated_from: Person\n    slot_derivations:\n      c1: {populated_from: spfull, range: curie}\n      u1: {populated_from: name, range: uri}\n",
+        spec_prefix_row(),
+    );
+    assert_eq!(get(&out, "c1"), s("other:zz"));
+    assert_eq!(get(&out, "u1"), s("http://spec.org/y"));
+}
