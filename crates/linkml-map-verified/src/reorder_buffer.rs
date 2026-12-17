@@ -1,12 +1,13 @@
-//! Verified reorder buffer for the ordered collector in `linkml-map-pipeline::driver`.
+//! Verified reorder buffer under [`crate::ordered_run::OrderedRun`], the
+//! ordered collector's state machine in `linkml-map-pipeline::driver`.
 //!
 //! Workers finish rows out of order; the collector must write them in input
 //! order. [`ReorderBuffer`] holds each finished row under its sequence number
 //! until every earlier row has been emitted, then hands out the longest ready
 //! run. It is a ring of `capacity` slots: sequence number `s` lives in slot
 //! `s % capacity`, and only `next_seq .. next_seq + capacity` can be pending.
-//! The driver keeps every row it dispatches inside that window (see
-//! `stream_segment`), so the buffer never holds more than `capacity` rows.
+//! `OrderedRun` keeps every row it dispatches inside that window, so the
+//! buffer never holds more than `capacity` rows.
 //!
 //! Verus proves, against the abstract view `spec_pending(s)` (the row pending
 //! under sequence number `s`):
@@ -20,8 +21,6 @@
 //! - [`ReorderBuffer::insert`] never overwrites: a stale, duplicate,
 //!   out-of-window or overflowing sequence number is refused with its reason
 //!   and leaves the buffer unchanged.
-//! - [`ReorderBuffer::is_empty`] is exact, so a row stuck behind one that
-//!   never arrived is detected at the end of the stream.
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -68,37 +67,6 @@ crate::verus_only! {
             requires s == cap * qs + s % cap, t == cap * qt + t % cap, s % cap == t % cap;
         assert(qs == qt) by (nonlinear_arith)
             requires cap * (qs - qt) == s - t, -cap < s - t < cap, 0 < cap;
-    }
-
-    /// Every slot `i` is the slot of some sequence number in the window
-    /// `base .. base + cap` (of exactly one, by `lemma_window_slots_distinct`).
-    proof fn lemma_window_slot_witness(base: int, cap: int, i: int) -> (s: int)
-        requires
-            0 <= base,
-            0 < cap,
-            0 <= i < cap,
-        ensures
-            base <= s < base + cap,
-            s % cap == i,
-    {
-        vstd::arithmetic::div_mod::lemma_fundamental_div_mod(base, cap);
-        vstd::arithmetic::div_mod::lemma_mod_bound(base, cap);
-        let q = base / cap;
-        let r = base % cap;
-        assert(base == cap * q + r);
-        assert(0 <= r < cap);
-        let s = if i >= r { cap * q + i } else { cap * (q + 1) + i };
-        assert(s == cap * (if i >= r { q } else { q + 1 }) + i) by (nonlinear_arith)
-            requires s == if i >= r { cap * q + i } else { cap * (q + 1) + i };
-        assert(base <= s < base + cap) by (nonlinear_arith)
-            requires
-                base == cap * q + r,
-                0 <= r < cap,
-                0 <= i < cap,
-                s == if i >= r { cap * q + i } else { cap * (q + 1) + i };
-        vstd::arithmetic::div_mod::lemma_fundamental_div_mod_converse(
-            s, cap, if i >= r { q } else { q + 1 }, i);
-        s
     }
 
     /// Sliding the window by one: sequence number `base + cap` enters in the
@@ -192,12 +160,6 @@ crate::verus_only! {
                 #[trigger] cur.spec_pending(s) == pending_in(start_slots, start_next, s))
     }
 
-    pub closed spec fn scan_empty_inv<T>(buf: &ReorderBuffer<T>, cap: usize, i: usize) -> bool {
-        buf.inv()
-            && cap == buf.spec_capacity()
-            && i <= cap
-            && forall|k: int| 0 <= k < i as int ==> (#[trigger] buf.slots@[k]).is_none()
-    }
 }
 
 /// Swap `val` into `v[idx]` and return the previous element.
@@ -210,16 +172,9 @@ crate::verus_only! {
         res == old(v)@[idx as int],
 ))]
 fn swap_slot<T>(v: &mut Vec<Option<T>>, idx: usize, val: Option<T>) -> Option<T> {
-    #[cfg(verus_keep_ghost)]
-    {
-        let mut tmp = val;
-        v.set_and_swap(idx, &mut tmp);
-        tmp
-    }
-    #[cfg(not(verus_keep_ghost))]
-    {
-        std::mem::replace(&mut v[idx], val)
-    }
+    let mut tmp = val;
+    core::mem::swap(&mut v[idx], &mut tmp);
+    tmp
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -444,43 +399,6 @@ impl<T> ReorderBuffer<T> {
         }
         drained
     }
-
-    /// True when no row is pending.
-    #[cfg_attr(verus_keep_ghost, verus_spec(res =>
-        requires
-            self.inv(),
-        ensures
-            res == forall|s: int| (#[trigger] self.spec_pending(s)).is_none(),
-    ))]
-    pub fn is_empty(&self) -> bool {
-        let cap = self.slots.len();
-        let mut i: usize = 0;
-        while i < cap {
-            #[cfg(verus_keep_ghost)]
-            invariant([scan_empty_inv(self, cap, i)]);
-            #[cfg(verus_keep_ghost)]
-            decreases(cap - i);
-
-            if self.slots[i].is_some() {
-                #[cfg(verus_keep_ghost)]
-                proof! {
-                    let s = lemma_window_slot_witness(self.next_seq as int, cap as int, i as int);
-                    assert(self.spec_pending(s).is_some());
-                }
-                return false;
-            }
-            i += 1;
-        }
-        #[cfg(verus_keep_ghost)]
-        proof! {
-            assert forall|s: int| (#[trigger] self.spec_pending(s)).is_none() by {
-                if self.next_seq <= s < self.next_seq + cap {
-                    vstd::arithmetic::div_mod::lemma_mod_bound(s, cap as int);
-                }
-            };
-        }
-        true
-    }
 }
 
 crate::verus_only! {
@@ -544,8 +462,12 @@ crate::verus_only! {
         };
         assert(out@[1 + 0int] == (1usize, 10u8));
         assert(out@[1 + 1int] == (2usize, 20u8));
-        let empty = buf.is_empty();
-        assert(empty);
+        assert(buf.spec_next_seq() == 3);
+        assert forall|s: int| buf.spec_pending(s) is None by {
+            if s >= 3 {
+                assert(buf.spec_pending(s) == before.spec_pending(s));
+            }
+        };
     }
 }
 
@@ -564,11 +486,9 @@ mod tests {
         assert_eq!(buf.insert(0, "a again"), Err(InsertRefusal::Stale));
         assert_eq!(buf.insert(2, "c again"), Err(InsertRefusal::Duplicate));
         assert_eq!(buf.insert(4, "e"), Err(InsertRefusal::BeyondWindow));
-        assert!(!buf.is_empty());
         assert_eq!(buf.insert(1, "b"), Ok(()));
         assert_eq!(buf.drain_ready(&mut out), 2);
         assert_eq!(out, vec![(0, "a"), (1, "b"), (2, "c")]);
-        assert!(buf.is_empty());
         assert_eq!(buf.next_seq(), 3);
     }
 
@@ -586,7 +506,7 @@ mod tests {
         }
         let expected: Vec<_> = (0..40).map(|s| (s, s * 10)).collect();
         assert_eq!(out, expected);
-        assert!(buf.is_empty());
+        assert_eq!(buf.next_seq(), 40);
     }
 
     #[test]
@@ -595,6 +515,6 @@ mod tests {
         assert_eq!(buf.capacity(), 1);
         assert_eq!(buf.insert(usize::MAX, ()), Err(InsertRefusal::SeqOverflow));
         assert_eq!(buf.insert(1, ()), Err(InsertRefusal::BeyondWindow));
-        assert!(buf.is_empty());
+        assert_eq!(buf.drain_ready(&mut Vec::new()), 0);
     }
 }

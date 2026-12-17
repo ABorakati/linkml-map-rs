@@ -27,7 +27,12 @@
 //! [`ObjectIndex`] ([`CompiledPlan::requires_object_index`]); see [`RowSegment::is_indexed`].
 //! A table or directory never is, as upstream's streaming path builds no index.
 
-use std::{collections::BTreeMap, path::PathBuf, sync::Arc, time::Instant};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex, MutexGuard},
+    time::Instant,
+};
 
 use anyhow::{Context, Result};
 use futures::{StreamExt, TryStreamExt};
@@ -41,8 +46,13 @@ use linkml_map_io::{
     Format, jsonl_line, load_all_single_object, load_all_with_numeric_hints,
     load_stream_single_object, load_stream_with_numeric_hints, parse_numeric,
 };
-use linkml_map_verified::reorder_buffer::{InsertRefusal, ReorderBuffer};
-use tokio::sync::{Semaphore, mpsc};
+use linkml_map_verified::ordered_run::{
+    CompleteRefusal, DispatchRefusal, EndOfStreamError, OrderedRun,
+};
+use tokio::{
+    sync::{Semaphore, mpsc},
+    task::JoinHandle,
+};
 
 use crate::{CompiledPlan, DataLoader, join_order::JoinEngine, join_rows};
 
@@ -458,13 +468,22 @@ pub(crate) async fn drive(mut input: DriveInput, mut sink: Sink) -> Result<Drive
 ///
 /// Reader → bounded channel → `spawn_blocking` workers (capped by a semaphore)
 /// → results channel → collector, which restores input order when `ordered` and
-/// forwards to `out_tx`. When `ordered`, a second semaphore caps the rows that
-/// are dispatched but not yet emitted at the [`ReorderBuffer`] capacity, so a
-/// slow row holds back at most that many finished rows.
+/// forwards to `out_tx`.
+///
+/// When `ordered`, the verified [`OrderedRun`] makes every decision about
+/// sequence numbers: the dispatcher takes each row's number from
+/// [`OrderedRun::dispatch`], the collector hands results to
+/// [`OrderedRun::complete`] and forwards what [`OrderedRun::drain`] releases,
+/// in order, and [`OrderedRun::finish`] decides at the end whether every row
+/// read was written. A second semaphore of [`OrderedRun::window`] permits makes
+/// the dispatcher wait while the window is full instead of being refused: it
+/// takes one permit per dispatched row and the collector returns one per
+/// drained row, so a slow row holds back at most a window of finished rows.
 ///
 /// Every row read is accounted for: a worker that panics is reported as a fatal
-/// error for its row (`--continue-on-error` covers row errors, not bugs), and the
-/// segment fails if any row read was neither emitted nor reported.
+/// error for its row (`--continue-on-error` covers row errors, not bugs), a
+/// panic in any task of the segment is fatal, and the segment fails if any row
+/// read was neither emitted nor reported.
 async fn stream_segment(
     input: &DriveInput,
     seg: &Arc<RowSegment>,
@@ -511,9 +530,8 @@ async fn stream_segment(
 
     // Dispatcher: hands each row to the blocking pool. In-flight workers are
     // capped by a semaphore so a slow transform cannot make it spawn an
-    // unbounded number of tasks; the cap also bounds the reorder buffer. Each
-    // worker owns a `res_tx` clone, so the results channel closes once the last
-    // in-flight worker finishes.
+    // unbounded number of tasks. Each worker owns a `res_tx` clone, so the
+    // results channel closes once the last in-flight worker finishes.
     let res_tx2 = res_tx.clone();
     let plan2 = Arc::clone(plan);
     let seg2 = Arc::clone(seg);
@@ -525,29 +543,41 @@ async fn stream_segment(
             .unwrap_or(8)
     };
     let sem = Arc::new(Semaphore::new(max_inflight));
-    // Ordered output: rows dispatched but not yet emitted never exceed the
-    // reorder buffer's capacity. The dispatcher takes one window permit per row
-    // and the collector returns it once the row leaves the buffer, so every
-    // arriving row fits the buffer's window.
-    let ordered = input.ordered;
-    let reorder_capacity = max_inflight
-        .saturating_add(input.channel_depth)
-        .min(Semaphore::MAX_PERMITS);
-    let window = Arc::new(Semaphore::new(reorder_capacity));
+    // Ordered output: the run's window bounds the rows dispatched but not yet
+    // emitted, and the window semaphore has exactly that many permits.
+    let run = input.ordered.then(|| {
+        Arc::new(Mutex::new(OrderedRun::new(
+            max_inflight
+                .saturating_add(input.channel_depth)
+                .min(Semaphore::MAX_PERMITS),
+        )))
+    });
+    let window = Arc::new(Semaphore::new(
+        run.as_ref().map_or(0, |run| lock(run).window()),
+    ));
     let window_d = Arc::clone(&window);
+    let run_d = run.clone();
     let dispatcher_handle = tokio::spawn(async move {
-        while let Some((seq, row)) = work_rx.recv().await {
+        while let Some((index, row)) = work_rx.recv().await {
             let plan3 = Arc::clone(&plan2);
             let seg3 = Arc::clone(&seg2);
             let lookup3 = lookup.clone();
             let res_tx3 = res_tx2.clone();
-            if ordered {
-                // The collector closes the window when it stops; rows read after
-                // that are transformed and dropped, as before the window existed.
-                if let Ok(reserved) = window_d.acquire().await {
-                    reserved.forget();
-                }
-            }
+            let seq = match &run_d {
+                Some(run) => match window_d.acquire().await {
+                    Ok(reserved) => {
+                        reserved.forget();
+                        let seq = lock(run).dispatch().map_err(dispatch_refusal)?;
+                        debug_assert_eq!(seq, index, "rows are dispatched in read order");
+                        seq
+                    }
+                    // The collector closes the window when it stops; rows read
+                    // after that are transformed and dropped, as before the
+                    // window existed.
+                    Err(_) => index,
+                },
+                None => index,
+            };
             // Back-pressure the dispatcher when all worker slots are busy.
             let permit = Arc::clone(&sem).acquire_owned().await.unwrap();
             tokio::task::spawn_blocking(move || {
@@ -560,6 +590,7 @@ async fn stream_segment(
             });
         }
         drop(res_tx2);
+        Ok::<(), anyhow::Error>(())
     });
     drop(res_tx);
 
@@ -569,25 +600,27 @@ async fn stream_segment(
     let out_tx = out_tx.clone();
     let seg_c = Arc::clone(seg);
     let plan_c = Arc::clone(plan);
+    let run_c = run.clone();
     let collector = tokio::spawn(async move {
         let mut count = 0usize;
         let mut fatal = None;
         let mut closed = false;
-        // Rows emitted or reported, in either mode.
+        // Rows emitted or reported when unordered; an ordered run counts its own.
         let mut finished = 0usize;
-        if ordered {
-            let mut pending = ReorderBuffer::new(reorder_capacity);
+        if let Some(run) = run_c {
             let mut ready = Vec::new();
             'recv: while let Some((seq, result)) = res_rx.recv().await {
-                if let Err(refusal) = pending.insert(seq, result) {
-                    fatal = Some(reorder_refusal(seq, refusal));
-                    break;
-                }
                 // Every row now in order, lowest first (errors advance past gaps).
-                let drained = pending.drain_ready(&mut ready);
+                let drained = {
+                    let mut run = lock(&run);
+                    if let Err(refusal) = run.complete(seq, result) {
+                        fatal = Some(complete_refusal(seq, refusal));
+                        break;
+                    }
+                    run.drain(&mut ready)
+                };
                 window.add_permits(drained);
                 for (emitted_seq, result) in ready.drain(..) {
-                    finished += 1;
                     match result {
                         Ok(v) => {
                             if out_tx.send(Ok(v)).await.is_err() {
@@ -598,24 +631,17 @@ async fn stream_segment(
                         }
                         Err(e) => {
                             let ctx = seg_c.error_context(&plan_c, emitted_seq);
-                            if continue_on_error && !e.is::<WorkerPanic>() {
-                                eprintln!("{ctx}: {e:#}");
-                            } else {
+                            if row_error_is_fatal(&e, continue_on_error) {
                                 fatal = Some(e.context(ctx));
                                 break 'recv;
                             }
+                            eprintln!("{ctx}: {e:#}");
                         }
                     }
                 }
             }
             // Rows read after this point are dropped, so let the dispatcher run on.
             window.close();
-            if fatal.is_none() && !closed && !pending.is_empty() {
-                fatal = Some(anyhow::anyhow!(
-                    "internal error: row {} never finished, so later rows of the block were not written",
-                    pending.next_seq()
-                ));
-            }
         } else {
             // Unordered: forward as they arrive (maximum throughput).
             while let Some((seq, result)) = res_rx.recv().await {
@@ -630,12 +656,11 @@ async fn stream_segment(
                     }
                     Err(e) => {
                         let ctx = seg_c.error_context(&plan_c, seq);
-                        if continue_on_error && !e.is::<WorkerPanic>() {
-                            eprintln!("{ctx}: {e:#}");
-                        } else {
+                        if row_error_is_fatal(&e, continue_on_error) {
                             fatal = Some(e.context(ctx));
                             break;
                         }
+                        eprintln!("{ctx}: {e:#}");
                     }
                 }
             }
@@ -643,25 +668,43 @@ async fn stream_segment(
         (count, finished, fatal, closed)
     });
 
-    let (rows_out, finished, fatal, closed) = collector.await.context("collector task")?;
+    let (rows_out, finished, fatal, closed) = join_task(collector, "collector").await?;
     if let Some(e) = fatal {
         reader_handle.abort();
         dispatcher_handle.abort();
         return Err(e);
     }
-    let rows_in = reader_handle.await.unwrap_or(0);
-    let _ = dispatcher_handle.await;
-    if !closed && finished != rows_in {
-        anyhow::bail!(
-            "internal error: {rows_in} rows read from {} but {finished} finished",
-            seg.file.display()
-        );
+    let rows_in = join_task(reader_handle, "reader").await?;
+    join_task(dispatcher_handle, "dispatcher").await??;
+    if !closed {
+        let end = match &run {
+            Some(run) => lock(run).finish(rows_in),
+            None if finished == rows_in => Ok(()),
+            None => Err(EndOfStreamError::RowCountMismatch {
+                read: rows_in,
+                finished,
+            }),
+        };
+        end.map_err(|e| end_of_stream_error(e, &seg.file))?;
     }
     Ok(SegmentStats {
         rows_in,
         rows_out,
         closed,
     })
+}
+
+/// Lock a block's [`OrderedRun`]. Its operations do not panic, so the lock is
+/// poisoned only after a panic elsewhere in a task holding it; panicking again
+/// fails this task too, which [`join_task`] makes fatal.
+fn lock<T>(run: &Mutex<T>) -> MutexGuard<'_, T> {
+    run.lock().expect("ordered run lock poisoned")
+}
+
+/// Wait for one of a segment's tasks. A panic in it is a fatal error for the
+/// block, never a silent zero or a skipped check.
+async fn join_task<T>(task: JoinHandle<T>, name: &str) -> Result<T> {
+    task.await.with_context(|| format!("{name} task"))
 }
 
 /// A transform worker panicked. Always fatal: `--continue-on-error` skips rows
@@ -695,15 +738,43 @@ fn catch_worker_panic(transform: impl FnOnce() -> Result<Value>) -> Result<Value
         .unwrap_or_else(|payload| Err(WorkerPanic::from_payload(payload.as_ref()).into()))
 }
 
-/// The driver dispatches each sequence number once and keeps it inside the
-/// window, so a refusal means that bookkeeping broke: fail rather than drop or
-/// overwrite a row.
-fn reorder_refusal(seq: usize, refusal: InsertRefusal) -> anyhow::Error {
+/// Whether a row's error ends the run: always for a worker panic, otherwise
+/// unless `--continue-on-error` asked to skip failed rows.
+fn row_error_is_fatal(error: &anyhow::Error, continue_on_error: bool) -> bool {
+    !continue_on_error || error.is::<WorkerPanic>()
+}
+
+/// The dispatcher waits for a window permit before asking for a sequence
+/// number, so a refusal means the bookkeeping broke: fail rather than run
+/// past the window.
+fn dispatch_refusal(refusal: DispatchRefusal) -> anyhow::Error {
     match refusal {
-        InsertRefusal::SeqOverflow => {
+        DispatchRefusal::SeqOverflow => {
             anyhow::anyhow!("internal error: row sequence number overflowed usize")
         }
-        other => anyhow::anyhow!("internal error: reorder buffer refused row {seq}: {other:?}"),
+        DispatchRefusal::WindowFull => {
+            anyhow::anyhow!("internal error: a row was dispatched with the reorder window full")
+        }
+    }
+}
+
+/// Each worker reports the sequence number it was dispatched under, once, so a
+/// refusal means that bookkeeping broke: fail rather than drop or overwrite a
+/// row.
+fn complete_refusal(seq: usize, refusal: CompleteRefusal) -> anyhow::Error {
+    anyhow::anyhow!("internal error: reorder buffer refused row {seq}: {refusal:?}")
+}
+
+/// A block ended with rows read but not written.
+fn end_of_stream_error(error: EndOfStreamError, file: &Path) -> anyhow::Error {
+    match error {
+        EndOfStreamError::Unfinished { seq } => anyhow::anyhow!(
+            "internal error: row {seq} never finished, so later rows of the block were not written"
+        ),
+        EndOfStreamError::RowCountMismatch { read, finished } => anyhow::anyhow!(
+            "internal error: {read} rows read from {} but {finished} finished",
+            file.display()
+        ),
     }
 }
 
@@ -1012,16 +1083,87 @@ mod tests {
     }
 
     #[test]
+    fn a_worker_panic_is_fatal_even_when_continuing_on_error() {
+        let panicked = catch_worker_panic(|| panic!("row exploded")).unwrap_err();
+        assert!(row_error_is_fatal(&panicked, true));
+        assert!(row_error_is_fatal(&panicked, false));
+
+        // Context added for the report does not hide the panic.
+        let with_context = catch_worker_panic(|| panic!("row exploded"))
+            .unwrap_err()
+            .context("row 3");
+        assert!(row_error_is_fatal(&with_context, true));
+
+        let rejected = anyhow::anyhow!("not a number");
+        assert!(!row_error_is_fatal(&rejected, true));
+        assert!(row_error_is_fatal(&rejected, false));
+    }
+
+    #[tokio::test]
+    async fn a_panicking_task_is_a_fatal_error() {
+        let task = tokio::spawn(async { panic!("reader exploded") });
+        let err = join_task::<usize>(task, "reader").await.unwrap_err();
+        assert_eq!(err.to_string(), "reader task");
+        assert!(format!("{err:#}").contains("reader exploded"));
+
+        let fine = tokio::spawn(async { 7usize });
+        assert_eq!(join_task(fine, "reader").await.unwrap(), 7);
+    }
+
+    #[test]
+    fn a_poisoned_run_lock_panics_rather_than_continuing() {
+        let run = Arc::new(Mutex::new(OrderedRun::<()>::new(1)));
+        let poisoner = Arc::clone(&run);
+        let _ = std::thread::spawn(move || {
+            let _guard = poisoner.lock().unwrap();
+            panic!("poison the lock");
+        })
+        .join();
+        let locked = std::panic::catch_unwind(|| lock(&run).window());
+        assert!(locked.is_err());
+    }
+
+    #[test]
     fn reorder_refusals_are_internal_errors() {
-        let overflow = reorder_refusal(usize::MAX, InsertRefusal::SeqOverflow);
         assert_eq!(
-            overflow.to_string(),
+            dispatch_refusal(DispatchRefusal::SeqOverflow).to_string(),
             "internal error: row sequence number overflowed usize"
         );
-        let duplicate = reorder_refusal(3, InsertRefusal::Duplicate);
         assert_eq!(
-            duplicate.to_string(),
+            dispatch_refusal(DispatchRefusal::WindowFull).to_string(),
+            "internal error: a row was dispatched with the reorder window full"
+        );
+        assert_eq!(
+            complete_refusal(3, CompleteRefusal::Duplicate).to_string(),
             "internal error: reorder buffer refused row 3: Duplicate"
+        );
+        assert_eq!(
+            complete_refusal(2, CompleteRefusal::Stale).to_string(),
+            "internal error: reorder buffer refused row 2: Stale"
+        );
+        assert_eq!(
+            complete_refusal(9, CompleteRefusal::NotDispatched).to_string(),
+            "internal error: reorder buffer refused row 9: NotDispatched"
+        );
+    }
+
+    #[test]
+    fn rows_read_but_not_written_are_internal_errors() {
+        let file = Path::new("rows.tsv");
+        assert_eq!(
+            end_of_stream_error(EndOfStreamError::Unfinished { seq: 4 }, file).to_string(),
+            "internal error: row 4 never finished, so later rows of the block were not written"
+        );
+        assert_eq!(
+            end_of_stream_error(
+                EndOfStreamError::RowCountMismatch {
+                    read: 5,
+                    finished: 4
+                },
+                file
+            )
+            .to_string(),
+            "internal error: 5 rows read from rows.tsv but 4 finished"
         );
     }
 }

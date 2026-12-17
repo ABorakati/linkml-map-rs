@@ -9,8 +9,10 @@
    production table in `verification/README.md` (between the
    `production-claims` markers) cites in backticks must be referenced from
    `linkml-map-core` or `linkml-map-pipeline` source, test modules and comments
-   excluded. A proof about an unused kernel says nothing about the engine;
-   list such kernels under "Verified but not on the production path" instead.
+   excluded, or from the executable code of another verified module that
+   production uses (as `ordered_run.rs` uses `reorder_buffer.rs`). A proof
+   about an unused kernel says nothing about the engine; list such kernels
+   under "Verified but not on the production path" instead.
 
 Run from the repository root: `python3 verification/check_claims.py`.
 """
@@ -85,6 +87,39 @@ def without_tests(text: str) -> str:
     return "\n".join(kept)
 
 
+GHOST_BLOCK_RE = re.compile(
+    r"(?:crate::)?(?:verus_only|proof|proof_decl|proof_with)!\s*[{(]"
+    r"|#\[cfg_attr\(\s*verus_keep_ghost\b"
+)
+
+
+def exec_only(text: str) -> str:
+    """Drop ghost code: `verus_only!` / `proof!` blocks and Verus attributes.
+
+    Expects comments already stripped. What is left is the code Cargo
+    compiles, so a name in it is one the module really uses at run time.
+    """
+    out, i = [], 0
+    for match in GHOST_BLOCK_RE.finditer(text):
+        if match.start() < i:
+            continue  # inside a block already dropped
+        out.append(text[i:match.start()])
+        open_idx = match.end() - 1
+        if text[open_idx] not in "{(":  # `#[cfg_attr(...` ends with `(`
+            open_idx = text.index("(", match.start())
+        depth, j = 0, open_idx
+        while j < len(text):
+            depth += {"{": 1, "(": 1, "[": 1, "}": -1, ")": -1, "]": -1}.get(text[j], 0)
+            j += 1
+            if depth == 0:
+                break
+        if text.startswith("]", j):
+            j += 1  # close the attribute
+        i = j
+    out.append(text[i:])
+    return "".join(out)
+
+
 def check_forbidden() -> list[str]:
     errors = []
     files = [path for paths in PROOF_GLOBS for path in sorted(paths)]
@@ -98,15 +133,37 @@ def check_forbidden() -> list[str]:
 
 
 def check_claims() -> list[str]:
-    items = set()
+    items: dict[str, set[str]] = {}  # item name -> modules defining it
     for path in VERIFIED_SRC.glob("*.rs"):
-        items.update(PUB_ITEM_RE.findall(without_tests(path.read_text(encoding="utf-8"))))
+        for name in PUB_ITEM_RE.findall(without_tests(path.read_text(encoding="utf-8"))):
+            items.setdefault(name, set()).add(path.stem)
 
     production = "\n".join(
         without_tests(strip_comments(path.read_text(encoding="utf-8")))
         for root in PRODUCTION_DIRS
         for path in sorted(root.rglob("*.rs"))
     )
+
+    # Verified modules production reaches, directly or through one another
+    # (`module::` in production or in a reached module's executable code),
+    # with that executable code.
+    exec_code = {
+        path.stem: exec_only(without_tests(strip_comments(path.read_text(encoding="utf-8"))))
+        for path in sorted(VERIFIED_SRC.glob("*.rs"))
+        if path.stem != "lib"
+    }
+    reached: dict[str, str] = {}
+    frontier = production
+    while True:
+        new = {
+            stem: code
+            for stem, code in exec_code.items()
+            if stem not in reached and re.search(rf"\b{stem}::", frontier)
+        }
+        if not new:
+            break
+        reached.update(new)
+        frontier = "\n".join(new.values())
 
     readme = README.read_text(encoding="utf-8")
     if readme.count(START) != 1 or readme.count(END) != 1:
@@ -122,6 +179,14 @@ def check_claims() -> list[str]:
     def mentions(text: str, name: str) -> bool:
         return re.search(rf"\b{re.escape(name)}\b", text) is not None
 
+    def used(name: str) -> bool:
+        """Production, or a reached module other than one defining `name`, uses it."""
+        return mentions(production, name) or any(
+            mentions(code, name)
+            for stem, code in reached.items()
+            if stem not in items.get(name, set())
+        )
+
     verified = "\n".join(
         without_tests(strip_comments(path.read_text(encoding="utf-8")))
         for path in sorted(VERIFIED_SRC.glob("*.rs"))
@@ -134,7 +199,7 @@ def check_claims() -> list[str]:
     errors = [
         f"README claims verified `{name}`, but no production code references it"
         for name in cited
-        if not mentions(production, name)
+        if not used(name)
     ]
 
     # A stale claim names something that no longer exists anywhere: catch it
@@ -152,7 +217,7 @@ def check_claims() -> list[str]:
     errors += [
         f"`{name}` is verified but unused by production; list it under {OFF_PATH!r}"
         for name in sorted(items)
-        if not mentions(production, name)
+        if not used(name)
         and len(re.findall(rf"\b{re.escape(name)}\b", verified)) <= 1
         and not mentions(off_path, name)
     ]
