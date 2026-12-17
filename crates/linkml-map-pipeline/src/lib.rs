@@ -1057,7 +1057,7 @@ pub async fn run_pipeline_with_options(
     } else {
         // The driver feeds a bounded channel that the writer drains, so memory
         // stays bounded to the channel depth (+ the reorder window in ordered
-        // mode, itself bounded by the worker count).
+        // mode: at most workers + channel depth rows, see `stream_segment`).
         let (out_tx, out_rx) = mpsc::channel::<Result<Value>>(config.channel_depth);
         let driver = tokio::spawn(driver::drive(input, Sink::Values(out_tx)));
         let out_stream = futures::stream::unfold(out_rx, |mut rx| async move {

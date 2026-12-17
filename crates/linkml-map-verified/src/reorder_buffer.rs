@@ -1,237 +1,211 @@
-//! Verified ordered-output sequence reorder tracker and buffer for `linkml-map-pipeline::driver`.
+//! Verified reorder buffer for the ordered collector in `linkml-map-pipeline::driver`.
 //!
-//! Provides:
-//! - [`ReorderTracker`]: verified sequence cursor and pending-entry counter used
-//!   directly by the ordered collector in `linkml-map-pipeline::driver`. Proves
-//!   monotonic `next_seq`, checked arithmetic with zero overflow/underflow, and
-//!   returns the exact `emitted_seq` before advancing so callers never compute
-//!   `next_seq - 1`.
-//! - [`drain_ready_seqs`]: pure verified model of draining a strictly sorted
-//!   sequence-key set (such as `BTreeMap` keys), proving contiguous emission
-//!   `next_seq, next_seq + 1, ..., next_seq + k - 1` with zero gaps, zero
-//!   duplicates, and maximal draining.
-//! - [`ReorderVecBuffer`]: generic verified slot-indexed reorder buffer proving
-//!   contiguity, maximality, and no-drop/no-duplicate preservation.
-//! - [`reorder_permutation`]: streaming insert-and-drain proof that **any**
-//!   permutation of `0..n` inserted in any order emits `0, 1, ..., n - 1` in
-//!   exact ascending order with zero drops and zero duplicates.
+//! Workers finish rows out of order; the collector must write them in input
+//! order. [`ReorderBuffer`] holds each finished row under its sequence number
+//! until every earlier row has been emitted, then hands out the longest ready
+//! run. It is a ring of `capacity` slots: sequence number `s` lives in slot
+//! `s % capacity`, and only `next_seq .. next_seq + capacity` can be pending.
+//! The driver keeps every row it dispatches inside that window (see
+//! `stream_segment`), so the buffer never holds more than `capacity` rows.
+//!
+//! Verus proves, against the abstract view `spec_pending(s)` (the row pending
+//! under sequence number `s`):
+//! - [`ReorderBuffer::drain_ready`] emits `next_seq, next_seq + 1, ...` in
+//!   order, each with the row that was pending under it, and removes them; it
+//!   stops only at a missing row, so a row whose predecessors have all arrived
+//!   is emitted by the drain that follows its arrival.
+//! - `next_seq` starts at 0 and changes only by draining, one per emitted row,
+//!   so across a run the emitted sequence numbers are `0, 1, 2, ...` with no
+//!   gap and no repeat.
+//! - [`ReorderBuffer::insert`] never overwrites: a stale, duplicate,
+//!   out-of-window or overflowing sequence number is refused with its reason
+//!   and leaves the buffer unchanged.
+//! - [`ReorderBuffer::is_empty`] is exact, so a row stuck behind one that
+//!   never arrived is detected at the end of the stream.
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// Sequence cursor and pending-item counter for an ordered stream collector.
-///
-/// Paired with a `BTreeMap<usize, T>` (or any key-indexed buffer) in
-/// `linkml-map-pipeline::driver`: every accepted arrival increments
-/// `pending_count`, and every drained head item atomically returns the emitted
-/// sequence index (`old(self).next_seq`) while advancing `next_seq` by 1 and
-/// decrementing `pending_count` by 1.
+/// Why [`ReorderBuffer::insert`] refused a row. The buffer is unchanged.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub struct ReorderTracker {
+pub enum InsertRefusal {
+    /// `seq < next_seq`: that row has already been emitted.
+    Stale,
+    /// `seq == usize::MAX`: the sequence number after it does not exist.
+    SeqOverflow,
+    /// `seq >= next_seq + capacity`: the producer ran ahead of the window.
+    BeyondWindow,
+    /// A row is already pending under `seq`.
+    Duplicate,
+}
+
+/// Ordered-emission buffer of at most `capacity` pending rows of type `T`.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Debug, Clone)]
+pub struct ReorderBuffer<T> {
+    slots: Vec<Option<T>>,
     next_seq: usize,
-    pending_count: usize,
 }
 
 crate::verus_only! {
-    impl ReorderTracker {
-        pub closed spec fn spec_next_seq(&self) -> usize {
-            self.next_seq
-        }
-
-        pub closed spec fn spec_pending_count(&self) -> usize {
-            self.pending_count
-        }
-    }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-impl Default for ReorderTracker {
-    #[cfg_attr(verus_keep_ghost, verus_spec(res =>
+    /// `s % cap` picks a different slot for each `s` in a window of `cap`
+    /// consecutive sequence numbers.
+    proof fn lemma_window_slots_distinct(base: int, cap: int, s: int, t: int)
+        requires
+            0 <= base,
+            0 < cap,
+            base <= s < base + cap,
+            base <= t < base + cap,
+            s % cap == t % cap,
         ensures
-            res.spec_next_seq() == 0,
-            res.spec_pending_count() == 0,
-    ))]
-    fn default() -> Self {
-        Self::new()
+            s == t,
+    {
+        vstd::arithmetic::div_mod::lemma_fundamental_div_mod(s, cap);
+        vstd::arithmetic::div_mod::lemma_fundamental_div_mod(t, cap);
+        let (qs, qt) = (s / cap, t / cap);
+        assert(cap * (qs - qt) == s - t) by (nonlinear_arith)
+            requires s == cap * qs + s % cap, t == cap * qt + t % cap, s % cap == t % cap;
+        assert(qs == qt) by (nonlinear_arith)
+            requires cap * (qs - qt) == s - t, -cap < s - t < cap, 0 < cap;
     }
-}
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-impl ReorderTracker {
-    /// Create a fresh tracker starting at sequence index `0` with no pending items.
-    #[cfg_attr(verus_keep_ghost, verus_spec(res =>
+    /// Every slot `i` is the slot of some sequence number in the window
+    /// `base .. base + cap` (of exactly one, by `lemma_window_slots_distinct`).
+    proof fn lemma_window_slot_witness(base: int, cap: int, i: int) -> (s: int)
+        requires
+            0 <= base,
+            0 < cap,
+            0 <= i < cap,
         ensures
-            res.spec_next_seq() == 0,
-            res.spec_pending_count() == 0,
-    ))]
-    pub fn new() -> Self {
-        Self {
-            next_seq: 0,
-            pending_count: 0,
-        }
+            base <= s < base + cap,
+            s % cap == i,
+    {
+        vstd::arithmetic::div_mod::lemma_fundamental_div_mod(base, cap);
+        vstd::arithmetic::div_mod::lemma_mod_bound(base, cap);
+        let q = base / cap;
+        let r = base % cap;
+        assert(base == cap * q + r);
+        assert(0 <= r < cap);
+        let s = if i >= r { cap * q + i } else { cap * (q + 1) + i };
+        assert(s == cap * (if i >= r { q } else { q + 1 }) + i) by (nonlinear_arith)
+            requires s == if i >= r { cap * q + i } else { cap * (q + 1) + i };
+        assert(base <= s < base + cap) by (nonlinear_arith)
+            requires
+                base == cap * q + r,
+                0 <= r < cap,
+                0 <= i < cap,
+                s == if i >= r { cap * q + i } else { cap * (q + 1) + i };
+        vstd::arithmetic::div_mod::lemma_fundamental_div_mod_converse(
+            s, cap, if i >= r { q } else { q + 1 }, i);
+        s
     }
 
-    /// The next sequence index expected to be emitted.
-    #[cfg_attr(verus_keep_ghost, verus_spec(res =>
-        ensures res == self.spec_next_seq(),
-    ))]
-    pub fn next_seq(&self) -> usize {
-        self.next_seq
-    }
-
-    /// Number of buffered out-of-order entries currently tracked.
-    #[cfg_attr(verus_keep_ghost, verus_spec(res =>
-        ensures res == self.spec_pending_count(),
-    ))]
-    pub fn pending_count(&self) -> usize {
-        self.pending_count
-    }
-
-    /// True when no out-of-order entries are buffered.
-    #[cfg_attr(verus_keep_ghost, verus_spec(res =>
-        ensures res == (self.spec_pending_count() == 0),
-    ))]
-    pub fn is_empty(&self) -> bool {
-        self.pending_count == 0
-    }
-
-    /// True when `seq` is at or ahead of the emission cursor (`seq >= next_seq`).
-    #[cfg_attr(verus_keep_ghost, verus_spec(res =>
-        ensures res == (seq >= self.spec_next_seq()),
-    ))]
-    pub fn accepts(&self, seq: usize) -> bool {
-        seq >= self.next_seq
-    }
-
-    /// Record an incoming item with sequence index `seq`.
-    ///
-    /// Returns `true` and increments `pending_count` when `seq >= next_seq` and
-    /// `pending_count < usize::MAX`. Rejects stale sequence numbers (`seq < next_seq`)
-    /// or counter overflow without mutating state.
-    #[cfg_attr(verus_keep_ghost, verus_spec(res =>
+    /// Sliding the window by one: sequence number `base + cap` enters in the
+    /// slot that `base` leaves.
+    proof fn lemma_window_slot_reused(base: int, cap: int)
+        requires
+            0 <= base,
+            0 < cap,
         ensures
-            final(self).spec_next_seq() == old(self).spec_next_seq(),
-            res == (seq >= old(self).spec_next_seq() && old(self).spec_pending_count() < usize::MAX),
-            res ==> final(self).spec_pending_count() == old(self).spec_pending_count() + 1,
-            !res ==> final(self).spec_pending_count() == old(self).spec_pending_count(),
-    ))]
-    pub fn on_insert(&mut self, seq: usize) -> bool {
-        if seq >= self.next_seq && self.pending_count < usize::MAX {
-            self.pending_count += 1;
-            true
-        } else {
-            false
-        }
+            (base + cap) % cap == base % cap,
+    {
+        vstd::arithmetic::div_mod::lemma_mod_add_multiples_vanish(base, cap);
     }
 
-    /// Advance the emission cursor by one item when the backing buffer holds
-    /// `self.next_seq()` (`has_next == true`).
-    ///
-    /// Returns `Some(emitted_seq)` where `emitted_seq == old(self).next_seq` and
-    /// `final(self).next_seq == old(self).next_seq + 1`, eliminating any need for
-    /// callers to subtract `1` from `next_seq` (zero underflow risk).
-    #[cfg_attr(verus_keep_ghost, verus_spec(res =>
-        ensures
-            match res {
-                Some(emitted) => {
-                    has_next
-                        && old(self).spec_pending_count() > 0
-                        && old(self).spec_next_seq() < usize::MAX
-                        && emitted == old(self).spec_next_seq()
-                        && final(self).spec_next_seq() == old(self).spec_next_seq() + 1
-                        && final(self).spec_pending_count() == old(self).spec_pending_count() - 1
-                        && final(self).spec_next_seq() > old(self).spec_next_seq()
-                }
-                None => {
-                    (!has_next || old(self).spec_pending_count() == 0 || old(self).spec_next_seq() == usize::MAX)
-                        && final(self).spec_next_seq() == old(self).spec_next_seq()
-                        && final(self).spec_pending_count() == old(self).spec_pending_count()
-                }
-            },
-    ))]
-    pub fn try_pop_next(&mut self, has_next: bool) -> Option<usize> {
-        if has_next && self.pending_count > 0 && self.next_seq < usize::MAX {
-            let emitted = self.next_seq;
-            self.next_seq = emitted + 1;
-            self.pending_count -= 1;
-            Some(emitted)
+    /// The row held for sequence number `s` by a ring `slots` whose window
+    /// starts at `next`.
+    pub closed spec fn pending_in<T>(slots: Seq<Option<T>>, next: usize, s: int) -> Option<T> {
+        if next <= s < next + slots.len() {
+            slots[s % (slots.len() as int)]
         } else {
             None
         }
     }
+
+    impl<T> ReorderBuffer<T> {
+        /// The next sequence number to emit; every lower one has been emitted.
+        pub closed spec fn spec_next_seq(&self) -> usize {
+            self.next_seq
+        }
+
+        /// How many sequence numbers past `next_seq` may be pending.
+        pub closed spec fn spec_capacity(&self) -> nat {
+            self.slots@.len()
+        }
+
+        /// The raw ring; only the loop invariant of `drain_ready` reads it.
+        pub closed spec fn spec_slots(&self) -> Seq<Option<T>> {
+            self.slots@
+        }
+
+        /// The row pending under sequence number `s`, if any.
+        pub closed spec fn spec_pending(&self, s: int) -> Option<T> {
+            pending_in(self.slots@, self.next_seq, s)
+        }
+
+        /// Every sequence number from `next_seq` up to and including `s` has a
+        /// pending row.
+        pub open spec fn ready_through(&self, s: int) -> bool {
+            self.spec_next_seq() <= s
+                && forall|t: int| self.spec_next_seq() <= t <= s ==> (#[trigger] self.spec_pending(t)).is_some()
+        }
+
+        /// Invariant: at least one slot; nothing pending below `next_seq` (those
+        /// rows were emitted and cannot be emitted again); nothing pending at
+        /// `usize::MAX`, so emitting a pending row can always advance `next_seq`.
+        pub open spec fn inv(&self) -> bool {
+            self.spec_capacity() > 0
+                && forall|s: int| #[trigger] self.spec_pending(s).is_some()
+                    ==> self.spec_next_seq() <= s < usize::MAX
+        }
+    }
 }
 
 crate::verus_only! {
-    /// True when `s` is strictly increasing (no duplicates, sorted ascending).
-    pub open spec fn is_strictly_sorted(s: Seq<usize>) -> bool {
-        forall|i: int, j: int| 0 <= i < j < s.len() ==> s[i] < s[j]
+    pub open spec fn new_inv<T>(slots: Seq<Option<T>>, capacity: usize, i: usize) -> bool {
+        i <= capacity
+            && slots.len() == i as int
+            && forall|k: int| 0 <= k < i as int ==> (#[trigger] slots[k]).is_none()
     }
 
-    pub open spec fn drain_seqs_inv(next_seq: usize, sorted_pending: Seq<usize>, cur: usize, idx: usize) -> bool {
-        idx <= sorted_pending.len()
-            && cur == next_seq + idx
-            && next_seq as int + sorted_pending.len() <= usize::MAX as int
-            && is_strictly_sorted(sorted_pending)
-            && (forall|i: int| 0 <= i < sorted_pending.len() ==> sorted_pending[i] >= next_seq)
-            && (forall|i: int| 0 <= i < idx as int ==> sorted_pending[i] == next_seq + i)
+    /// `cur` and `out` after moving `drained` rows out of the buffer whose ring
+    /// was `start_slots` at `start_next`.
+    pub open spec fn drain_inv<T>(
+        start_slots: Seq<Option<T>>,
+        start_next: usize,
+        out_start: Seq<(usize, T)>,
+        cur: &ReorderBuffer<T>,
+        out: Seq<(usize, T)>,
+        drained: usize,
+    ) -> bool {
+        cur.inv()
+            && cur.spec_capacity() == start_slots.len()
+            && cur.spec_next_seq() == start_next + drained
+            && out.len() == out_start.len() + drained
+            && (forall|i: int| 0 <= i < out_start.len() ==> out[i] == out_start[i])
+            && (forall|k: int| 0 <= k < drained ==> {
+                let (seq, item) = #[trigger] out[out_start.len() + k];
+                seq == start_next + k && pending_in(start_slots, start_next, seq as int) == Some(item)
+            })
+            && (forall|s: int| s >= cur.spec_next_seq() ==>
+                #[trigger] cur.spec_pending(s) == pending_in(start_slots, start_next, s))
+    }
+
+    pub closed spec fn scan_empty_inv<T>(buf: &ReorderBuffer<T>, cap: usize, i: usize) -> bool {
+        buf.inv()
+            && cap == buf.spec_capacity()
+            && i <= cap
+            && forall|k: int| 0 <= k < i as int ==> (#[trigger] buf.slots@[k]).is_none()
     }
 }
 
-/// Given the current cursor `next_seq` and a strictly sorted slice of pending
-/// sequence numbers (all `>= next_seq`), compute `(new_next_seq, drained_count)`
-/// for the longest contiguous prefix `next_seq, next_seq + 1, ..., next_seq + k - 1`.
-#[cfg_attr(verus_keep_ghost, verus_spec(res =>
-    requires
-        is_strictly_sorted(sorted_pending@),
-        forall|i: int| 0 <= i < sorted_pending@.len() ==> sorted_pending@[i] >= next_seq,
-        next_seq as int + sorted_pending@.len() <= usize::MAX as int,
-    ensures
-        res.1 <= sorted_pending@.len(),
-        res.0 == next_seq + res.1,
-        forall|i: int| 0 <= i < res.1 as int ==> sorted_pending@[i] == next_seq + i,
-        res.1 == sorted_pending@.len() || sorted_pending@[res.1 as int] > res.0,
-))]
-pub fn drain_ready_seqs(next_seq: usize, sorted_pending: &[usize]) -> (usize, usize) {
-    let mut cur = next_seq;
-    let mut idx: usize = 0;
-
-    while idx < sorted_pending.len() && sorted_pending[idx] == cur {
-        #[cfg(verus_keep_ghost)]
-        invariant([drain_seqs_inv(next_seq, sorted_pending.view(), cur, idx)]);
-        #[cfg(verus_keep_ghost)]
-        decreases(sorted_pending.len() - idx);
-
-        cur += 1;
-        idx += 1;
-    }
-
-    #[cfg(verus_keep_ghost)]
-    proof! {
-        if idx < sorted_pending@.len() {
-            if idx == 0 {
-                assert(sorted_pending@[0] >= next_seq);
-                assert(sorted_pending@[0] != cur);
-                assert(sorted_pending@[0] > cur);
-            } else {
-                assert(sorted_pending@[(idx - 1) as int] == next_seq + (idx - 1));
-                assert(sorted_pending@[(idx - 1) as int] < sorted_pending@[idx as int]);
-                assert(sorted_pending@[idx as int] != cur);
-                assert(sorted_pending@[idx as int] > cur);
-            }
-        }
-    }
-
-    (cur, idx)
-}
-
-/// Dual-compilation helper: swap `val` into `v[idx]`, returning the previous element.
+/// Swap `val` into `v[idx]` and return the previous element.
 #[allow(clippy::ptr_arg)]
 #[cfg_attr(verus_keep_ghost, verus_spec(res =>
     requires
         idx < old(v).len(),
     ensures
-        final(v)@.len() == old(v)@.len(),
         final(v)@ == old(v)@.update(idx as int, val),
         res == old(v)@[idx as int],
 ))]
@@ -248,101 +222,34 @@ fn swap_slot<T>(v: &mut Vec<Option<T>>, idx: usize, val: Option<T>) -> Option<T>
     }
 }
 
-/// Verified slot-indexed reorder buffer for a bounded sequence window `0..capacity`.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[derive(Debug, Clone)]
-pub struct ReorderVecBuffer<T> {
-    slots: Vec<Option<T>>,
-    next_seq: usize,
-}
-
-crate::verus_only! {
-    impl<T> ReorderVecBuffer<T> {
-        pub closed spec fn spec_slots(&self) -> Seq<Option<T>> {
-            self.slots@
-        }
-
-        pub closed spec fn spec_capacity(&self) -> int {
-            self.slots@.len() as int
-        }
-
-        pub closed spec fn spec_next_seq(&self) -> usize {
-            self.next_seq
-        }
-
-        /// Buffer invariant:
-        /// - `next_seq <= slots.len()`
-        /// - every already-emitted slot `i < next_seq` is empty (`None`).
-        pub open spec fn inv(&self) -> bool {
-            self.spec_next_seq() as int <= self.spec_capacity()
-                && forall|i: int| 0 <= i < self.spec_next_seq() as int ==>
-                    self.spec_slots()[i].is_none()
-        }
-    }
-
-    pub open spec fn vec_new_inv<T>(slots: Seq<Option<T>>, capacity: usize, i: usize) -> bool {
-        i <= capacity
-            && slots.len() == i as int
-            && forall|k: int| 0 <= k < i as int ==> slots[k].is_none()
-    }
-
-    pub open spec fn drain_ready_inv<T>(
-        orig_slots: Seq<Option<T>>,
-        orig_next: usize,
-        orig_out: Seq<(usize, T)>,
-        buf: &ReorderVecBuffer<T>,
-        out: Seq<(usize, T)>,
-        drained: usize,
-    ) -> bool {
-        buf.inv()
-            && buf.spec_capacity() == orig_slots.len()
-            && buf.spec_next_seq() == orig_next + drained
-            && out.len() == orig_out.len() + drained
-            && (forall|i: int| 0 <= i < orig_out.len() ==> out[i] == orig_out[i])
-            && (forall|k: int| 0 <= k < drained as int ==>
-                (#[trigger] out[orig_out.len() + k]).0 == orig_next + k
-                    && Some(out[orig_out.len() + k].1) == orig_slots[orig_next + k])
-            && (forall|s: int| buf.spec_next_seq() as int <= s < buf.spec_capacity() ==>
-                (#[trigger] buf.spec_slots()[s]) == orig_slots[s])
-    }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-impl<T> ReorderVecBuffer<T> {
-    /// Allocate a reorder buffer for sequence indices `0..capacity`.
+impl<T> ReorderBuffer<T> {
+    /// An empty buffer expecting sequence number 0, with room for `capacity`
+    /// pending rows (at least one).
     #[cfg_attr(verus_keep_ghost, verus_spec(res =>
         ensures
             res.inv(),
-            res.spec_capacity() == capacity as int,
             res.spec_next_seq() == 0,
-            forall|i: int| 0 <= i < capacity as int ==> res.spec_slots()[i].is_none(),
+            res.spec_capacity() == if capacity == 0 { 1 } else { capacity as nat },
+            forall|s: int| (#[trigger] res.spec_pending(s)).is_none(),
     ))]
     pub fn new(capacity: usize) -> Self {
+        let capacity = if capacity == 0 { 1 } else { capacity };
         let mut slots: Vec<Option<T>> = Vec::with_capacity(capacity);
         let mut i: usize = 0;
-
         while i < capacity {
             #[cfg(verus_keep_ghost)]
-            invariant([vec_new_inv(slots.view(), capacity, i)]);
+            invariant([new_inv(slots.view(), capacity, i)]);
             #[cfg(verus_keep_ghost)]
             decreases(capacity - i);
 
             slots.push(None);
             i += 1;
         }
-
         Self { slots, next_seq: 0 }
     }
 
-    /// Total slot capacity of the buffer.
-    #[cfg_attr(verus_keep_ghost, verus_spec(res =>
-        ensures res as int == self.spec_capacity(),
-    ))]
-    pub fn capacity(&self) -> usize {
-        self.slots.len()
-    }
-
-    /// Next sequence index expected to be emitted.
+    /// The next sequence number to emit.
     #[cfg_attr(verus_keep_ghost, verus_spec(res =>
         ensures res == self.spec_next_seq(),
     ))]
@@ -350,34 +257,83 @@ impl<T> ReorderVecBuffer<T> {
         self.next_seq
     }
 
-    /// Insert `item` at sequence index `seq`.
-    ///
-    /// Succeeds (returns `true`) iff `next_seq <= seq < capacity` and slot `seq`
-    /// is currently empty. Out-of-range, stale, or duplicate inserts return
-    /// `false` without mutating the buffer.
+    /// The window size: rows `next_seq .. next_seq + capacity` may be pending.
+    #[cfg_attr(verus_keep_ghost, verus_spec(res =>
+        ensures res as nat == self.spec_capacity(),
+    ))]
+    pub fn capacity(&self) -> usize {
+        self.slots.len()
+    }
+
+    /// Store `item` under sequence number `seq`, or refuse without changing
+    /// anything. A row is never overwritten.
     #[cfg_attr(verus_keep_ghost, verus_spec(res =>
         requires
             old(self).inv(),
         ensures
             final(self).inv(),
-            final(self).spec_capacity() == old(self).spec_capacity(),
             final(self).spec_next_seq() == old(self).spec_next_seq(),
-            res == (old(self).spec_next_seq() <= seq
-                && (seq as int) < old(self).spec_capacity()
-                && old(self).spec_slots()[seq as int].is_none()),
-            res ==> final(self).spec_slots() == old(self).spec_slots().update(seq as int, Some(item)),
-            !res ==> final(self).spec_slots() == old(self).spec_slots(),
+            final(self).spec_capacity() == old(self).spec_capacity(),
+            (res == Err::<(), InsertRefusal>(InsertRefusal::Stale))
+                <==> seq < old(self).spec_next_seq(),
+            (res == Err::<(), InsertRefusal>(InsertRefusal::SeqOverflow))
+                <==> seq == usize::MAX,
+            (res == Err::<(), InsertRefusal>(InsertRefusal::BeyondWindow))
+                <==> (old(self).spec_next_seq() <= seq < usize::MAX
+                    && seq - old(self).spec_next_seq() >= old(self).spec_capacity()),
+            (res == Err::<(), InsertRefusal>(InsertRefusal::Duplicate))
+                <==> (seq < usize::MAX && old(self).spec_pending(seq as int).is_some()),
+            res.is_ok() <==> (old(self).spec_next_seq() <= seq < usize::MAX
+                && seq - old(self).spec_next_seq() < old(self).spec_capacity()
+                && old(self).spec_pending(seq as int).is_none()),
+            res.is_ok() ==> forall|s: int| #[trigger] final(self).spec_pending(s)
+                == if s == seq as int { Some(item) } else { old(self).spec_pending(s) },
+            res.is_err() ==> forall|s: int| #[trigger] final(self).spec_pending(s)
+                == old(self).spec_pending(s),
     ))]
-    pub fn insert(&mut self, seq: usize, item: T) -> bool {
-        if seq >= self.next_seq && seq < self.slots.len() && self.slots[seq].is_none() {
-            let _ = swap_slot(&mut self.slots, seq, Some(item));
-            true
-        } else {
-            false
+    pub fn insert(&mut self, seq: usize, item: T) -> Result<(), InsertRefusal> {
+        if seq < self.next_seq {
+            return Err(InsertRefusal::Stale);
         }
+        if seq == usize::MAX {
+            return Err(InsertRefusal::SeqOverflow);
+        }
+        let cap = self.slots.len();
+        if seq - self.next_seq >= cap {
+            return Err(InsertRefusal::BeyondWindow);
+        }
+        let idx = seq % cap;
+        if self.slots[idx].is_some() {
+            return Err(InsertRefusal::Duplicate);
+        }
+        let _ = swap_slot(&mut self.slots, idx, Some(item));
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|s: int| #[trigger] self.spec_pending(s)
+                == if s == seq as int { Some(item) } else { old(self).spec_pending(s) } by {
+                if self.next_seq <= s < self.next_seq + cap && s != seq as int {
+                    if s % (cap as int) == seq as int % (cap as int) {
+                        lemma_window_slots_distinct(self.next_seq as int, cap as int, s, seq as int);
+                    }
+                }
+            };
+        }
+        Ok(())
     }
 
-    /// Pop the next in-order item if present at `self.next_seq()`.
+    /// True when a row is pending under `next_seq`.
+    #[cfg_attr(verus_keep_ghost, verus_spec(res =>
+        requires
+            self.inv(),
+        ensures
+            res == self.spec_pending(self.spec_next_seq() as int).is_some(),
+    ))]
+    fn head_ready(&self) -> bool {
+        self.slots[self.next_seq % self.slots.len()].is_some()
+    }
+
+    /// Remove and return the row pending under `next_seq`, advancing
+    /// `next_seq` by one; `None` (and no change) when that row has not arrived.
     #[cfg_attr(verus_keep_ghost, verus_spec(res =>
         requires
             old(self).inv(),
@@ -385,38 +341,58 @@ impl<T> ReorderVecBuffer<T> {
             final(self).inv(),
             final(self).spec_capacity() == old(self).spec_capacity(),
             match res {
-                Some((emitted_seq, item)) => {
-                    (old(self).spec_next_seq() as int) < old(self).spec_capacity()
-                        && old(self).spec_slots()[old(self).spec_next_seq() as int] == Some(item)
-                        && emitted_seq == old(self).spec_next_seq()
-                        && final(self).spec_next_seq() == old(self).spec_next_seq() + 1
-                        && final(self).spec_slots() == old(self).spec_slots().update(emitted_seq as int, None)
+                Some((seq, item)) => {
+                    seq == old(self).spec_next_seq()
+                        && old(self).spec_pending(seq as int) == Some(item)
+                        && final(self).spec_next_seq() == seq + 1
+                        && forall|s: int| #[trigger] final(self).spec_pending(s)
+                            == if s == seq as int { None } else { old(self).spec_pending(s) }
                 }
                 None => {
-                    (old(self).spec_next_seq() as int == old(self).spec_capacity()
-                        || old(self).spec_slots()[old(self).spec_next_seq() as int].is_none())
+                    old(self).spec_pending(old(self).spec_next_seq() as int).is_none()
                         && final(self).spec_next_seq() == old(self).spec_next_seq()
-                        && final(self).spec_slots() == old(self).spec_slots()
+                        && forall|s: int| #[trigger] final(self).spec_pending(s)
+                            == old(self).spec_pending(s)
                 }
             },
     ))]
-    pub fn pop_next(&mut self) -> Option<(usize, T)> {
-        if self.next_seq < self.slots.len() && self.slots[self.next_seq].is_some() {
-            let emitted = self.next_seq;
-            let taken = swap_slot(&mut self.slots, emitted, None);
-            self.next_seq = emitted + 1;
-            #[allow(clippy::manual_map)]
-            match taken {
-                Some(item) => Some((emitted, item)),
-                None => None,
+    fn pop_ready(&mut self) -> Option<(usize, T)> {
+        let cap = self.slots.len();
+        let seq = self.next_seq;
+        let idx = seq % cap;
+        // Leaves an empty slot as it is.
+        let taken = swap_slot(&mut self.slots, idx, None);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            if taken.is_none() {
+                assert(self.slots@ =~= old(self).slots@);
+                assert forall|s: int| #[trigger] self.spec_pending(s) == old(self).spec_pending(s) by {};
             }
-        } else {
-            None
         }
+        let item = taken?;
+        self.next_seq = seq + 1;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            lemma_window_slot_reused(seq as int, cap as int);
+            assert forall|s: int| #[trigger] self.spec_pending(s)
+                == if s == seq as int { None } else { old(self).spec_pending(s) } by {
+                if seq < s < seq + cap {
+                    if s % (cap as int) == seq as int % (cap as int) {
+                        lemma_window_slots_distinct(seq as int, cap as int, s, seq as int);
+                    }
+                }
+            };
+        }
+        Some((seq, item))
     }
 
-    /// Drain all contiguous ready items starting from `self.next_seq()` into `out`,
-    /// returning the number of items drained.
+    /// Move every row that is now in order to the end of `out`, as
+    /// `(seq, row)` pairs, and return how many were moved.
+    ///
+    /// The moved rows are `next_seq, next_seq + 1, ...` in that order, each the
+    /// row that was pending under its sequence number; the drain stops only at
+    /// a sequence number with no row, so any row whose predecessors are all
+    /// present is moved.
     #[cfg_attr(verus_keep_ghost, verus_spec(drained =>
         requires
             old(self).inv(),
@@ -426,20 +402,21 @@ impl<T> ReorderVecBuffer<T> {
             final(self).spec_next_seq() == old(self).spec_next_seq() + drained,
             final(out)@.len() == old(out)@.len() + drained,
             forall|i: int| 0 <= i < old(out)@.len() ==> final(out)@[i] == old(out)@[i],
-            forall|k: int| 0 <= k < drained as int ==>
-                (#[trigger] final(out)@[old(out)@.len() + k]).0 == old(self).spec_next_seq() + k
-                    && Some(final(out)@[old(out)@.len() + k].1) == old(self).spec_slots()[old(self).spec_next_seq() + k],
-            forall|s: int| final(self).spec_next_seq() as int <= s < final(self).spec_capacity() ==>
-                (#[trigger] final(self).spec_slots()[s]) == old(self).spec_slots()[s],
-            final(self).spec_next_seq() as int == final(self).spec_capacity()
-                || final(self).spec_slots()[final(self).spec_next_seq() as int].is_none(),
+            forall|k: int| 0 <= k < drained ==> {
+                let (seq, item) = #[trigger] final(out)@[old(out)@.len() + k];
+                seq == old(self).spec_next_seq() + k
+                    && old(self).spec_pending(seq as int) == Some(item)
+            },
+            forall|s: int| s >= final(self).spec_next_seq() ==>
+                #[trigger] final(self).spec_pending(s) == old(self).spec_pending(s),
+            final(self).spec_pending(final(self).spec_next_seq() as int).is_none(),
+            forall|s: int| #[trigger] old(self).ready_through(s) ==> s < final(self).spec_next_seq(),
     ))]
     pub fn drain_ready(&mut self, out: &mut Vec<(usize, T)>) -> usize {
         let mut drained: usize = 0;
-
-        while self.next_seq < self.slots.len() && self.slots[self.next_seq].is_some() {
+        while self.head_ready() {
             #[cfg(verus_keep_ghost)]
-            invariant([drain_ready_inv(
+            invariant([drain_inv(
                 old(self).spec_slots(),
                 old(self).spec_next_seq(),
                 old(out).view(),
@@ -448,267 +425,128 @@ impl<T> ReorderVecBuffer<T> {
                 drained,
             )]);
             #[cfg(verus_keep_ghost)]
-            decreases(self.slots.len() - self.next_seq);
+            decreases(usize::MAX - self.next_seq);
 
-            if let Some(pair) = self.pop_next() {
+            if let Some(pair) = self.pop_ready() {
                 out.push(pair);
                 drained += 1;
             }
         }
-
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let next = self.spec_next_seq() as int;
+            assert forall|s: int| #[trigger] old(self).ready_through(s) implies s < next by {
+                if s >= next {
+                    assert(old(self).spec_pending(next).is_some());
+                    assert(self.spec_pending(next) == old(self).spec_pending(next));
+                }
+            };
+        }
         drained
+    }
+
+    /// True when no row is pending.
+    #[cfg_attr(verus_keep_ghost, verus_spec(res =>
+        requires
+            self.inv(),
+        ensures
+            res == forall|s: int| (#[trigger] self.spec_pending(s)).is_none(),
+    ))]
+    pub fn is_empty(&self) -> bool {
+        let cap = self.slots.len();
+        let mut i: usize = 0;
+        while i < cap {
+            #[cfg(verus_keep_ghost)]
+            invariant([scan_empty_inv(self, cap, i)]);
+            #[cfg(verus_keep_ghost)]
+            decreases(cap - i);
+
+            if self.slots[i].is_some() {
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    let s = lemma_window_slot_witness(self.next_seq as int, cap as int, i as int);
+                    assert(self.spec_pending(s).is_some());
+                }
+                return false;
+            }
+            i += 1;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|s: int| (#[trigger] self.spec_pending(s)).is_none() by {
+                if self.next_seq <= s < self.next_seq + cap {
+                    vstd::arithmetic::div_mod::lemma_mod_bound(s, cap as int);
+                }
+            };
+        }
+        true
     }
 }
 
 crate::verus_only! {
-    /// True when `seqs` is a permutation of `0..n`: length `n`, every element in
-    /// `0..n`, and all elements pairwise distinct.
-    pub open spec fn is_permutation_of_range(seqs: Seq<usize>, n: int) -> bool {
-        seqs.len() == n
-            && (forall|i: int| 0 <= i < n ==> (seqs[i] as int) < n)
-            && (forall|i: int, j: int| 0 <= i < j < n ==> seqs[i] != seqs[j])
-    }
+    /// Rows 2, 0, 1 arrive in that order into a three-slot window. The specs
+    /// alone fix what each call returns: nothing is emitted until row 0
+    /// arrives, a resent or out-of-window row is refused, and the run ends
+    /// with rows 0, 1, 2 in order and nothing pending.
+    fn example_out_of_order_arrivals() {
+        let mut buf: ReorderBuffer<u8> = ReorderBuffer::new(3);
+        let mut out: Vec<(usize, u8)> = Vec::new();
 
-    /// True when `val` appears in `seqs[0..len]`.
-    pub open spec fn appears_in_prefix(seqs: Seq<usize>, len: int, val: int) -> bool {
-        exists|j: int| 0 <= j < len && seqs[j] as int == val
-    }
-
-    pub open spec fn perm_loop_inv(
-        seqs: Seq<usize>,
-        n: usize,
-        i: usize,
-        buf: &ReorderVecBuffer<usize>,
-        emitted: Seq<(usize, usize)>,
-    ) -> bool {
-        i <= n
-            && n == seqs.len()
-            && is_permutation_of_range(seqs, n as int)
-            && buf.inv()
-            && buf.spec_capacity() == n as int
-            && emitted.len() == buf.spec_next_seq() as int
-            && (forall|k: int| 0 <= k < emitted.len() ==>
-                (#[trigger] emitted[k]).0 == k as usize && emitted[k].1 == k as usize)
-            && (forall|s: int| 0 <= s < buf.spec_next_seq() as int ==>
-                #[trigger] appears_in_prefix(seqs, i as int, s))
-            && (forall|s: int| buf.spec_next_seq() as int <= s < n as int ==>
-                ((#[trigger] buf.spec_slots()[s]).is_some() <==> appears_in_prefix(seqs, i as int, s)))
-            && (forall|s: int| buf.spec_next_seq() as int <= s < n as int && (#[trigger] buf.spec_slots()[s]).is_some() ==>
-                buf.spec_slots()[s] == Some(s as usize))
-            && (buf.spec_next_seq() as int == n as int
-                || buf.spec_slots()[buf.spec_next_seq() as int].is_none())
-    }
-
-    pub open spec fn extract_loop_inv(
-        n: usize,
-        emitted: Seq<(usize, usize)>,
-        out: Seq<usize>,
-        k: usize,
-    ) -> bool {
-        k <= emitted.len()
-            && emitted.len() == n as int
-            && out.len() == k as int
-            && (forall|j: int| 0 <= j < emitted.len() ==> (#[trigger] emitted[j]).0 == j as usize)
-            && (forall|j: int| 0 <= j < k as int ==> out[j] == j as usize)
-    }
-
-    /// Pigeonhole lemma: any injective sequence of `n` elements in `0..n` is
-    /// surjective onto `0..n` (every `target` in `0..n` appears in `seqs`).
-    pub proof fn lemma_permutation_surjective(seqs: Seq<usize>, n: int, target: int)
-        requires
-            is_permutation_of_range(seqs, n),
-            0 <= target < n,
-        ensures
-            appears_in_prefix(seqs, n, target),
-        decreases n,
-    {
-        if n == 1 {
-            assert(seqs[0] as int == 0);
-            assert(target == 0);
-            assert(0 <= 0 < n && seqs[0] as int == target);
-        } else {
-            let last = seqs[n - 1] as int;
-            if last == target {
-                assert(0 <= n - 1 < n && seqs[n - 1] as int == target);
-            } else {
-                // Build a permutation of `0..(n - 1)` by remapping any occurrence
-                // of `n - 1` to `last`, then apply induction.
-                let prefix = seqs.subrange(0, n - 1);
-                let remapped = Seq::new((n - 1) as nat, |i: int|
-                    if prefix[i] as int == n - 1 {
-                        seqs[n - 1]
-                    } else {
-                        prefix[i]
-                    }
-                );
-
-                assert(is_permutation_of_range(remapped, n - 1)) by {
-                    assert(remapped.len() == n - 1);
-                    assert forall|i: int| 0 <= i < n - 1 implies (remapped[i] as int) < n - 1 by {
-                        assert(prefix[i] == seqs[i]);
-                        assert(seqs[i] != seqs[n - 1]);
-                        if prefix[i] as int == n - 1 {
-                            assert(last < n);
-                            assert(last != n - 1);
-                        }
-                    };
-                    assert forall|i: int, j: int| 0 <= i < j < n - 1 implies remapped[i] != remapped[j] by {
-                        assert(prefix[i] == seqs[i]);
-                        assert(prefix[j] == seqs[j]);
-                        assert(seqs[i] != seqs[j]);
-                        assert(seqs[i] != seqs[n - 1]);
-                        assert(seqs[j] != seqs[n - 1]);
-                    };
-                };
-
-                let mapped_target = if target == n - 1 { last } else { target };
-                assert(0 <= mapped_target < n - 1) by {
-                    if target == n - 1 {
-                        assert(last != n - 1);
-                    }
-                };
-
-                lemma_permutation_surjective(remapped, n - 1, mapped_target);
-                let j = choose|j: int| 0 <= j < n - 1 && remapped[j] as int == mapped_target;
-                assert(prefix[j] == seqs[j]);
-                if target == n - 1 {
-                    // `remapped[j] == last`, and since `seqs[j] != last`, we must have `prefix[j] == n - 1`.
-                    assert(seqs[j] != seqs[n - 1]);
-                    assert(seqs[j] as int == n - 1);
-                    assert(0 <= j < n && seqs[j] as int == target);
-                } else {
-                    // `mapped_target == target != last`, so `remapped[j] != last`, hence `prefix[j] != n - 1`.
-                    assert(remapped[j] as int != last);
-                    assert(prefix[j] as int != n - 1);
-                    assert(seqs[j] as int == target);
-                    assert(0 <= j < n && seqs[j] as int == target);
-                }
+        // Row 2 arrives first: it is held, and nothing can be emitted.
+        let r = buf.insert(2, 20);
+        assert(r is Ok);
+        let ghost before = buf;
+        assert(before.spec_pending(0) is None);
+        let n = buf.drain_ready(&mut out);
+        assert(n == 0) by {
+            if n > 0 {
+                assert(out@[0 + 0int].0 == 0);
             }
-        }
+        };
+
+        // Row 0 arrives: it alone is emitted, because row 1 is still missing.
+        let r = buf.insert(0, 0);
+        assert(r is Ok);
+        let ghost before = buf;
+        assert(before.spec_pending(0) == Some(0u8));
+        assert(before.spec_pending(1) is None);
+        let n = buf.drain_ready(&mut out);
+        assert(n == 1) by {
+            assert(before.ready_through(0));
+            if n > 1 {
+                assert(out@[0 + 1int].0 == 1);
+            }
+        };
+        assert(out@[0] == (0usize, 0u8));
+
+        // A resent row, a second copy of a held row and a row too far ahead
+        // are all refused.
+        let r = buf.insert(0, 99);
+        assert(r == Err::<(), InsertRefusal>(InsertRefusal::Stale));
+        let r = buf.insert(2, 21);
+        assert(r == Err::<(), InsertRefusal>(InsertRefusal::Duplicate));
+        let r = buf.insert(4, 40);
+        assert(r == Err::<(), InsertRefusal>(InsertRefusal::BeyondWindow));
+
+        // Row 1 arrives: rows 1 and 2 follow row 0, and nothing is left.
+        let r = buf.insert(1, 10);
+        assert(r is Ok);
+        let ghost before = buf;
+        assert(before.spec_pending(1) == Some(10u8));
+        assert(before.spec_pending(2) == Some(20u8));
+        assert(before.spec_pending(3) is None);
+        let n = buf.drain_ready(&mut out);
+        assert(n == 2) by {
+            assert(before.ready_through(2));
+            if n > 2 {
+                assert(out@[1 + 2int].0 == 3);
+            }
+        };
+        assert(out@[1 + 0int] == (1usize, 10u8));
+        assert(out@[1 + 1int] == (2usize, 20u8));
+        let empty = buf.is_empty();
+        assert(empty);
     }
-}
-
-/// Stream any permutation of `0..n` through [`ReorderVecBuffer`] (inserting each
-/// element and draining ready contiguous items immediately) and return the
-/// emitted sequence.
-///
-/// Formally proven to emit `[0, 1, ..., n - 1]` in exact ascending order with
-/// zero drops and zero duplicates.
-#[cfg_attr(verus_keep_ghost, verus_spec(res =>
-    requires
-        is_permutation_of_range(seqs@, seqs@.len() as int),
-    ensures
-        res@.len() == seqs@.len(),
-        forall|k: int| 0 <= k < res@.len() ==> res@[k] == k as usize,
-))]
-pub fn reorder_permutation(seqs: &[usize]) -> Vec<usize> {
-    let n = seqs.len();
-    let mut buf: ReorderVecBuffer<usize> = ReorderVecBuffer::new(n);
-    let mut emitted: Vec<(usize, usize)> = Vec::with_capacity(n);
-    let mut i: usize = 0;
-
-    while i < n {
-        #[cfg(verus_keep_ghost)]
-        invariant([perm_loop_inv(seqs.view(), n, i, &buf, emitted.view())]);
-        #[cfg(verus_keep_ghost)]
-        decreases(n - i);
-
-        let s = seqs[i];
-        let pre_next = buf.next_seq();
-
-        #[cfg(verus_keep_ghost)]
-        proof! {
-            // Because `seqs` has distinct elements, `s` has not appeared in `seqs[0..i]`.
-            assert(!appears_in_prefix(seqs@, i as int, s as int)) by {
-                if appears_in_prefix(seqs@, i as int, s as int) {
-                    let j = choose|j: int| 0 <= j < i as int && seqs@[j] as int == s as int;
-                    assert(seqs@[j] != seqs@[i as int]);
-                }
-            };
-            // Therefore `s >= buf.spec_next_seq()` and `buf.spec_slots()[s]` is `None`.
-            assert(s >= buf.spec_next_seq());
-            assert(buf.spec_slots()[s as int].is_none());
-        }
-
-        let _inserted = buf.insert(s, s);
-
-        #[cfg(verus_keep_ghost)]
-        proof! {
-            assert(_inserted);
-            assert forall|x: int| pre_next as int <= x < n as int implies
-                (buf.spec_slots()[x].is_some() <==> appears_in_prefix(seqs@, (i + 1) as int, x)) by {
-                if x == s as int {
-                    assert(buf.spec_slots()[x].is_some());
-                    assert(0 <= (i as int) < ((i + 1) as int) && seqs@[i as int] as int == x);
-                } else {
-                    assert(buf.spec_slots()[x].is_some() <==> appears_in_prefix(seqs@, i as int, x));
-                    if appears_in_prefix(seqs@, i as int, x) {
-                        let j = choose|j: int| 0 <= j < i as int && seqs@[j] as int == x;
-                        assert(0 <= j < ((i + 1) as int) && seqs@[j] as int == x);
-                    }
-                    if appears_in_prefix(seqs@, (i + 1) as int, x) {
-                        let j = choose|j: int| 0 <= j < (i + 1) as int && seqs@[j] as int == x;
-                        assert(j != i as int);
-                        assert(0 <= j < (i as int) && seqs@[j] as int == x);
-                    }
-                }
-            };
-        }
-
-        let _drained = buf.drain_ready(&mut emitted);
-
-        #[cfg(verus_keep_ghost)]
-        proof! {
-            assert forall|k: int| 0 <= k < emitted@.len() implies
-                (#[trigger] emitted@[k]).0 == k as usize && emitted@[k].1 == k as usize by {
-                if k >= pre_next as int {
-                    let off = k - pre_next as int;
-                    assert(0 <= off < _drained as int);
-                    assert(emitted@[pre_next as int + off].0 == pre_next + off);
-                    assert(emitted@[k].0 == k as usize);
-                }
-            };
-            assert forall|x: int| 0 <= x < buf.spec_next_seq() as int implies
-                #[trigger] appears_in_prefix(seqs@, (i + 1) as int, x) by {
-                if x < pre_next as int {
-                    assert(appears_in_prefix(seqs@, i as int, x));
-                    let j = choose|j: int| 0 <= j < i as int && seqs@[j] as int == x;
-                    assert(0 <= j < ((i + 1) as int) && seqs@[j] as int == x);
-                } else {
-                    let off = x - pre_next as int;
-                    assert(0 <= off < _drained as int);
-                    assert(emitted@[pre_next as int + off].0 == pre_next + off);
-                }
-            };
-        }
-
-        let _ = pre_next;
-        i += 1;
-    }
-
-    #[cfg(verus_keep_ghost)]
-    proof! {
-        if buf.spec_next_seq() < n {
-            lemma_permutation_surjective(seqs@, n as int, buf.spec_next_seq() as int);
-            assert(appears_in_prefix(seqs@, n as int, buf.spec_next_seq() as int));
-            assert(buf.spec_slots()[buf.spec_next_seq() as int].is_some());
-        }
-    }
-
-    let mut out: Vec<usize> = Vec::with_capacity(emitted.len());
-    let mut k: usize = 0;
-
-    while k < emitted.len() {
-        #[cfg(verus_keep_ghost)]
-        invariant([extract_loop_inv(n, emitted.view(), out.view(), k)]);
-        #[cfg(verus_keep_ghost)]
-        decreases(emitted.len() - k);
-
-        out.push(emitted[k].0);
-        k += 1;
-    }
-
-    out
 }
 
 #[cfg(test)]
@@ -716,76 +554,47 @@ mod tests {
     use super::*;
 
     #[test]
-    fn tracker_in_order_and_out_of_order() {
-        let mut t = ReorderTracker::new();
-        assert_eq!(t.next_seq(), 0);
-        assert_eq!(t.pending_count(), 0);
-        assert!(t.is_empty());
-
-        // Arrive 2, then 0, then 1.
-        assert!(t.on_insert(2));
-        assert_eq!(t.pending_count(), 1);
-        assert_eq!(t.try_pop_next(false), None);
-
-        assert!(t.on_insert(0));
-        assert_eq!(t.pending_count(), 2);
-        assert_eq!(t.try_pop_next(true), Some(0));
-        assert_eq!(t.next_seq(), 1);
-        assert_eq!(t.pending_count(), 1);
-
-        // Stale sequence 0 is rejected.
-        assert!(!t.accepts(0));
-        assert!(!t.on_insert(0));
-        assert_eq!(t.pending_count(), 1);
-
-        assert!(t.on_insert(1));
-        assert_eq!(t.try_pop_next(true), Some(1));
-        assert_eq!(t.try_pop_next(true), Some(2));
-        assert_eq!(t.try_pop_next(false), None);
-        assert_eq!(t.next_seq(), 3);
-        assert!(t.is_empty());
-    }
-
-    #[test]
-    fn tracker_overflow_and_underflow_guards() {
-        let mut t = ReorderTracker::new();
-        // Popping when pending_count == 0 never underflows.
-        assert_eq!(t.try_pop_next(true), None);
-        assert_eq!(t.next_seq(), 0);
-        assert_eq!(t.pending_count(), 0);
-    }
-
-    #[test]
-    fn drain_ready_seqs_contiguous_and_gaps() {
-        assert_eq!(drain_ready_seqs(0, &[]), (0, 0));
-        assert_eq!(drain_ready_seqs(0, &[1, 2, 3]), (0, 0));
-        assert_eq!(drain_ready_seqs(0, &[0, 1, 2, 5, 6]), (3, 3));
-        assert_eq!(drain_ready_seqs(5, &[5, 6, 7]), (8, 3));
-    }
-
-    #[test]
-    fn reorder_vec_buffer_and_permutations() {
-        let mut buf = ReorderVecBuffer::new(4);
-        assert!(buf.insert(3, "d"));
-        assert!(buf.insert(1, "b"));
+    fn emits_in_order_after_out_of_order_arrivals() {
+        let mut buf = ReorderBuffer::new(3);
         let mut out = Vec::new();
+        assert_eq!(buf.insert(2, "c"), Ok(()));
         assert_eq!(buf.drain_ready(&mut out), 0);
-        assert!(buf.insert(0, "a"));
+        assert_eq!(buf.insert(0, "a"), Ok(()));
+        assert_eq!(buf.drain_ready(&mut out), 1);
+        assert_eq!(buf.insert(0, "a again"), Err(InsertRefusal::Stale));
+        assert_eq!(buf.insert(2, "c again"), Err(InsertRefusal::Duplicate));
+        assert_eq!(buf.insert(4, "e"), Err(InsertRefusal::BeyondWindow));
+        assert!(!buf.is_empty());
+        assert_eq!(buf.insert(1, "b"), Ok(()));
         assert_eq!(buf.drain_ready(&mut out), 2);
-        assert_eq!(out, vec![(0, "a"), (1, "b")]);
-        // Duplicate/stale insert rejected.
-        assert!(!buf.insert(0, "dup"));
-        assert!(!buf.insert(3, "dup"));
-        assert!(buf.insert(2, "c"));
-        assert_eq!(buf.drain_ready(&mut out), 2);
-        assert_eq!(out, vec![(0, "a"), (1, "b"), (2, "c"), (3, "d")]);
+        assert_eq!(out, vec![(0, "a"), (1, "b"), (2, "c")]);
+        assert!(buf.is_empty());
+        assert_eq!(buf.next_seq(), 3);
     }
 
     #[test]
-    fn reorder_permutation_exhaustive_small() {
-        assert_eq!(reorder_permutation(&[]), Vec::<usize>::new());
-        assert_eq!(reorder_permutation(&[0]), vec![0]);
-        assert_eq!(reorder_permutation(&[2, 0, 1]), vec![0, 1, 2]);
-        assert_eq!(reorder_permutation(&[4, 2, 0, 3, 1]), vec![0, 1, 2, 3, 4]);
+    fn ring_reuses_slots_across_many_windows() {
+        let cap = 4;
+        let mut buf = ReorderBuffer::new(cap);
+        let mut out = Vec::new();
+        // Each window of four arrives reversed.
+        for base in (0..40).step_by(cap) {
+            for seq in (base..base + cap).rev() {
+                assert_eq!(buf.insert(seq, seq * 10), Ok(()));
+                buf.drain_ready(&mut out);
+            }
+        }
+        let expected: Vec<_> = (0..40).map(|s| (s, s * 10)).collect();
+        assert_eq!(out, expected);
+        assert!(buf.is_empty());
+    }
+
+    #[test]
+    fn refuses_the_last_sequence_number_and_clamps_zero_capacity() {
+        let mut buf = ReorderBuffer::new(0);
+        assert_eq!(buf.capacity(), 1);
+        assert_eq!(buf.insert(usize::MAX, ()), Err(InsertRefusal::SeqOverflow));
+        assert_eq!(buf.insert(1, ()), Err(InsertRefusal::BeyondWindow));
+        assert!(buf.is_empty());
     }
 }

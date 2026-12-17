@@ -41,8 +41,8 @@ use linkml_map_io::{
     Format, jsonl_line, load_all_single_object, load_all_with_numeric_hints,
     load_stream_single_object, load_stream_with_numeric_hints, parse_numeric,
 };
-use linkml_map_verified::reorder_buffer::ReorderTracker;
-use tokio::sync::mpsc;
+use linkml_map_verified::reorder_buffer::{InsertRefusal, ReorderBuffer};
+use tokio::sync::{Semaphore, mpsc};
 
 use crate::{CompiledPlan, DataLoader, join_order::JoinEngine, join_rows};
 
@@ -458,8 +458,13 @@ pub(crate) async fn drive(mut input: DriveInput, mut sink: Sink) -> Result<Drive
 ///
 /// Reader → bounded channel → `spawn_blocking` workers (capped by a semaphore)
 /// → results channel → collector, which restores input order when `ordered` and
-/// forwards to `out_tx`. Memory stays bounded by the channel depth plus the
-/// reorder window (at most one entry per in-flight worker).
+/// forwards to `out_tx`. When `ordered`, a second semaphore caps the rows that
+/// are dispatched but not yet emitted at the [`ReorderBuffer`] capacity, so a
+/// slow row holds back at most that many finished rows.
+///
+/// Every row read is accounted for: a worker that panics is reported as a fatal
+/// error for its row (`--continue-on-error` covers row errors, not bugs), and the
+/// segment fails if any row read was neither emitted nor reported.
 async fn stream_segment(
     input: &DriveInput,
     seg: &Arc<RowSegment>,
@@ -519,17 +524,36 @@ async fn stream_segment(
             .map(|n| n.get())
             .unwrap_or(8)
     };
-    let sem = Arc::new(tokio::sync::Semaphore::new(max_inflight));
+    let sem = Arc::new(Semaphore::new(max_inflight));
+    // Ordered output: rows dispatched but not yet emitted never exceed the
+    // reorder buffer's capacity. The dispatcher takes one window permit per row
+    // and the collector returns it once the row leaves the buffer, so every
+    // arriving row fits the buffer's window.
+    let ordered = input.ordered;
+    let reorder_capacity = max_inflight
+        .saturating_add(input.channel_depth)
+        .min(Semaphore::MAX_PERMITS);
+    let window = Arc::new(Semaphore::new(reorder_capacity));
+    let window_d = Arc::clone(&window);
     let dispatcher_handle = tokio::spawn(async move {
         while let Some((seq, row)) = work_rx.recv().await {
             let plan3 = Arc::clone(&plan2);
             let seg3 = Arc::clone(&seg2);
             let lookup3 = lookup.clone();
             let res_tx3 = res_tx2.clone();
+            if ordered {
+                // The collector closes the window when it stops; rows read after
+                // that are transformed and dropped, as before the window existed.
+                if let Ok(reserved) = window_d.acquire().await {
+                    reserved.forget();
+                }
+            }
             // Back-pressure the dispatcher when all worker slots are busy.
             let permit = Arc::clone(&sem).acquire_owned().await.unwrap();
             tokio::task::spawn_blocking(move || {
-                let result = plan3.transform_segment(&seg3, row, lookup3.as_ref(), prejoined);
+                let result = catch_worker_panic(|| {
+                    plan3.transform_segment(&seg3, row, lookup3.as_ref(), prejoined)
+                });
                 // Best-effort send; if the receiver dropped, ignore.
                 let _ = res_tx3.blocking_send((seq, result));
                 drop(permit); // free the slot when this row is done
@@ -541,7 +565,6 @@ async fn stream_segment(
 
     // Collector: reports row errors against this block's row index and forwards
     // finished rows. Without `--continue-on-error` the first error is fatal.
-    let ordered = input.ordered;
     let continue_on_error = input.continue_on_error;
     let out_tx = out_tx.clone();
     let seg_c = Arc::clone(seg);
@@ -550,23 +573,21 @@ async fn stream_segment(
         let mut count = 0usize;
         let mut fatal = None;
         let mut closed = false;
+        // Rows emitted or reported, in either mode.
+        let mut finished = 0usize;
         if ordered {
-            let mut pending: BTreeMap<usize, Result<Value>> = BTreeMap::new();
-            let mut tracker = ReorderTracker::new();
+            let mut pending = ReorderBuffer::new(reorder_capacity);
+            let mut ready = Vec::new();
             'recv: while let Some((seq, result)) = res_rx.recv().await {
-                if tracker.on_insert(seq) {
-                    pending.insert(seq, result);
+                if let Err(refusal) = pending.insert(seq, result) {
+                    fatal = Some(reorder_refusal(seq, refusal));
+                    break;
                 }
-                // Drain consecutive completed rows (errors advance past gaps).
-                while let Some(result) = pending.remove(&tracker.next_seq()) {
-                    // `on_insert` counted this row, so only `next_seq == usize::MAX`
-                    // can refuse it. Fail loudly rather than drop the remaining rows.
-                    let Some(emitted_seq) = tracker.try_pop_next(true) else {
-                        fatal = Some(anyhow::anyhow!(
-                            "internal error: row sequence number overflowed usize"
-                        ));
-                        break 'recv;
-                    };
+                // Every row now in order, lowest first (errors advance past gaps).
+                let drained = pending.drain_ready(&mut ready);
+                window.add_permits(drained);
+                for (emitted_seq, result) in ready.drain(..) {
+                    finished += 1;
                     match result {
                         Ok(v) => {
                             if out_tx.send(Ok(v)).await.is_err() {
@@ -577,7 +598,7 @@ async fn stream_segment(
                         }
                         Err(e) => {
                             let ctx = seg_c.error_context(&plan_c, emitted_seq);
-                            if continue_on_error {
+                            if continue_on_error && !e.is::<WorkerPanic>() {
                                 eprintln!("{ctx}: {e:#}");
                             } else {
                                 fatal = Some(e.context(ctx));
@@ -587,9 +608,18 @@ async fn stream_segment(
                     }
                 }
             }
+            // Rows read after this point are dropped, so let the dispatcher run on.
+            window.close();
+            if fatal.is_none() && !closed && !pending.is_empty() {
+                fatal = Some(anyhow::anyhow!(
+                    "internal error: row {} never finished, so later rows of the block were not written",
+                    pending.next_seq()
+                ));
+            }
         } else {
             // Unordered: forward as they arrive (maximum throughput).
             while let Some((seq, result)) = res_rx.recv().await {
+                finished += 1;
                 match result {
                     Ok(v) => {
                         if out_tx.send(Ok(v)).await.is_err() {
@@ -600,7 +630,7 @@ async fn stream_segment(
                     }
                     Err(e) => {
                         let ctx = seg_c.error_context(&plan_c, seq);
-                        if continue_on_error {
+                        if continue_on_error && !e.is::<WorkerPanic>() {
                             eprintln!("{ctx}: {e:#}");
                         } else {
                             fatal = Some(e.context(ctx));
@@ -610,10 +640,10 @@ async fn stream_segment(
                 }
             }
         }
-        (count, fatal, closed)
+        (count, finished, fatal, closed)
     });
 
-    let (rows_out, fatal, closed) = collector.await.context("collector task")?;
+    let (rows_out, finished, fatal, closed) = collector.await.context("collector task")?;
     if let Some(e) = fatal {
         reader_handle.abort();
         dispatcher_handle.abort();
@@ -621,11 +651,60 @@ async fn stream_segment(
     }
     let rows_in = reader_handle.await.unwrap_or(0);
     let _ = dispatcher_handle.await;
+    if !closed && finished != rows_in {
+        anyhow::bail!(
+            "internal error: {rows_in} rows read from {} but {finished} finished",
+            seg.file.display()
+        );
+    }
     Ok(SegmentStats {
         rows_in,
         rows_out,
         closed,
     })
+}
+
+/// A transform worker panicked. Always fatal: `--continue-on-error` skips rows
+/// the engine rejects, not engine bugs.
+#[derive(Debug)]
+struct WorkerPanic(String);
+
+impl WorkerPanic {
+    fn from_payload(payload: &(dyn std::any::Any + Send)) -> Self {
+        let message = payload
+            .downcast_ref::<&str>()
+            .map(|s| (*s).to_owned())
+            .or_else(|| payload.downcast_ref::<String>().cloned())
+            .unwrap_or_else(|| "non-string panic payload".to_owned());
+        Self(message)
+    }
+}
+
+impl std::fmt::Display for WorkerPanic {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "transform worker panicked: {}", self.0)
+    }
+}
+
+impl std::error::Error for WorkerPanic {}
+
+/// Run one row's transform, turning a panic into a [`WorkerPanic`] error so the
+/// row still reaches the collector instead of leaving a gap.
+fn catch_worker_panic(transform: impl FnOnce() -> Result<Value>) -> Result<Value> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(transform))
+        .unwrap_or_else(|payload| Err(WorkerPanic::from_payload(payload.as_ref()).into()))
+}
+
+/// The driver dispatches each sequence number once and keeps it inside the
+/// window, so a refusal means that bookkeeping broke: fail rather than drop or
+/// overwrite a row.
+fn reorder_refusal(seq: usize, refusal: InsertRefusal) -> anyhow::Error {
+    match refusal {
+        InsertRefusal::SeqOverflow => {
+            anyhow::anyhow!("internal error: row sequence number overflowed usize")
+        }
+        other => anyhow::anyhow!("internal error: reorder buffer refused row {seq}: {other:?}"),
+    }
 }
 
 // ── Strategy: FK (buffer every row, one shared ObjectIndex) ──────────────────
@@ -912,5 +991,37 @@ fn parse_transform_serialize(
             eprintln!("{}: {e:#}", seg.error_context(plan, row));
             None
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn worker_panic_becomes_a_recognisable_error() {
+        let err = catch_worker_panic(|| panic!("row exploded")).unwrap_err();
+        assert!(err.is::<WorkerPanic>());
+        assert_eq!(err.to_string(), "transform worker panicked: row exploded");
+
+        let formatted = catch_worker_panic(|| panic!("row {}", 7)).unwrap_err();
+        assert_eq!(formatted.to_string(), "transform worker panicked: row 7");
+
+        let ok = catch_worker_panic(|| Ok(Value::Null)).unwrap();
+        assert_eq!(ok, Value::Null);
+    }
+
+    #[test]
+    fn reorder_refusals_are_internal_errors() {
+        let overflow = reorder_refusal(usize::MAX, InsertRefusal::SeqOverflow);
+        assert_eq!(
+            overflow.to_string(),
+            "internal error: row sequence number overflowed usize"
+        );
+        let duplicate = reorder_refusal(3, InsertRefusal::Duplicate);
+        assert_eq!(
+            duplicate.to_string(),
+            "internal error: reorder buffer refused row 3: Duplicate"
+        );
     }
 }
