@@ -16,6 +16,8 @@
 
 use std::borrow::Cow;
 
+use unicode_normalization::UnicodeNormalization;
+
 use super::error::{ExprError, ExprResult, UNREPRESENTABLE_PREFIX};
 use super::pymethods::{is_identifier_continue, is_identifier_start};
 use crate::pynum::{self, BigInt};
@@ -314,12 +316,12 @@ impl Lexer<'_> {
             return self.string(prefix, len);
         }
         if is_identifier_start(c) {
-            return Ok(self.word());
+            return self.word();
         }
         self.operator(c)
     }
 
-    fn word(&mut self) -> Token {
+    fn word(&mut self) -> ExprResult<Token> {
         let start = self.pos;
         for ch in self.src[start..].chars() {
             if is_identifier_continue(ch) {
@@ -328,7 +330,9 @@ impl Lexer<'_> {
                 break;
             }
         }
-        match &self.src[start..self.pos] {
+        // Keywords match the raw text: CPython's tokenizer recognises them
+        // before it normalises identifiers.
+        Ok(match &self.src[start..self.pos] {
             "True" => Token::True,
             "False" => Token::False,
             "None" => Token::None,
@@ -338,8 +342,24 @@ impl Lexer<'_> {
             "in" => Token::In,
             "is" => Token::Is,
             "lambda" => Token::Lambda,
-            word => Token::Name(word.to_owned()),
-        }
+            word if word.is_ascii() => Token::Name(word.to_owned()),
+            // PARITY: CPython stores every non-ASCII identifier under its NFKC
+            // form (`ﬁle` is `file`, `µ` is `μ`), so `ast.parse` gives the
+            // name upstream's evaluator looks up. A spelling that normalises
+            // to `True`, `False` or `None` makes `ast.parse` raise
+            // `ValueError("identifier field can't represent 'True' constant")`,
+            // which `_eval_expr` catches like any `ValueError`. A spelling that
+            // normalises to another keyword stays a plain name, as in CPython.
+            word => {
+                let name: String = word.nfkc().collect();
+                if matches!(name.as_str(), "True" | "False" | "None") {
+                    return Err(ExprError::Eval(format!(
+                        "identifier field can't represent '{name}' constant"
+                    )));
+                }
+                Token::Name(name)
+            }
+        })
     }
 
     fn operator(&mut self, c: char) -> ExprResult<Token> {

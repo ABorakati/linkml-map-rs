@@ -38,6 +38,10 @@ pub(crate) struct StrTok {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Tok {
     Name(String),
+    /// A non-ASCII identifier whose NFKC form is a hard keyword (`𝐚𝐧𝐝`).
+    /// CPython matches keywords on the raw text, so this is the plain name
+    /// `and`, never the keyword: asteval reports `name 'and' is not defined`.
+    KwName(String),
     Number(Num),
     Str(StrTok),
     Op(&'static str),
@@ -328,12 +332,26 @@ impl Lexer {
                         }
                     }
                     self.i = end;
-                    let name = if word.is_ascii() {
-                        word
+                    let tok = if word.is_ascii() {
+                        Tok::Name(word)
                     } else {
-                        word.nfkc().collect()
+                        // PARITY: CPython stores a non-ASCII identifier under its
+                        // NFKC form. One that normalises to `True`, `False` or
+                        // `None` makes `ast.parse` raise `ValueError`, which
+                        // asteval reports as a parse failure.
+                        let name: String = word.nfkc().collect();
+                        if matches!(name.as_str(), "True" | "False" | "None") {
+                            return Err(format!(
+                                "identifier field can't represent '{name}' constant"
+                            ));
+                        }
+                        if super::parse::is_keyword(&name) {
+                            Tok::KwName(name)
+                        } else {
+                            Tok::Name(name)
+                        }
                     };
-                    self.push(Tok::Name(name), start_i, line, lo);
+                    self.push(tok, start_i, line, lo);
                     line_has_tokens = true;
                 }
                 _ => {

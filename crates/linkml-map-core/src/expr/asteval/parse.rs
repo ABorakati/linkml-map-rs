@@ -153,8 +153,18 @@ const KEYWORDS: [&str; 35] = [
     "with", "yield",
 ];
 
-fn is_keyword(s: &str) -> bool {
+pub(super) fn is_keyword(s: &str) -> bool {
     KEYWORDS.contains(&s)
+}
+
+/// The identifier `tok` spells, if any: a name that is not a hard keyword, or
+/// a [`Tok::KwName`] (a non-ASCII spelling of one, which is still a name).
+fn ident(tok: &Tok) -> Option<&str> {
+    match tok {
+        Tok::Name(n) if !is_keyword(n) => Some(n),
+        Tok::KwName(n) => Some(n),
+        _ => None,
+    }
 }
 
 fn err<T>(msg: &str) -> PResult<T> {
@@ -239,13 +249,13 @@ impl Parser {
 
     /// An identifier that is not a hard keyword.
     fn name(&mut self) -> PResult<String> {
-        match self.peek() {
-            Tok::Name(n) if !is_keyword(n) => {
-                let n = n.clone();
+        match ident(self.peek()) {
+            Some(n) => {
+                let n = n.to_owned();
                 self.advance();
                 Ok(n)
             }
-            _ => err("invalid syntax: expected a name"),
+            None => err("invalid syntax: expected a name"),
         }
     }
 
@@ -497,7 +507,7 @@ impl Parser {
                 }
                 "type"
                     // `type X = ...` / `type X[T] = ...` (soft keyword).
-                    if matches!(self.peek_at(1), Tok::Name(m) if !is_keyword(m))
+                    if ident(self.peek_at(1)).is_some()
                         && (self.is_op_at(2, "=") || self.is_op_at(2, "["))
                     => {
                         self.advance();
@@ -1020,7 +1030,7 @@ impl Parser {
                 seen_star = true;
                 if self.is_op(",") {
                     // bare `*`: a named parameter must follow.
-                    let next_is_name = matches!(self.peek_at(1), Tok::Name(n) if !is_keyword(n));
+                    let next_is_name = ident(self.peek_at(1)).is_some();
                     if !next_is_name {
                         return err("named arguments must follow bare *");
                     }
@@ -1218,7 +1228,9 @@ impl Parser {
                         if self.is_op(")") {
                             break;
                         }
-                        if matches!(self.peek(), Tok::Name(_)) && self.is_op_at(1, "=") {
+                        if matches!(self.peek(), Tok::Name(_) | Tok::KwName(_))
+                            && self.is_op_at(1, "=")
+                        {
                             self.advance();
                             self.advance();
                         }
@@ -1258,7 +1270,7 @@ impl Parser {
                     } else {
                         match self.peek().clone() {
                             Tok::Number(_) | Tok::Str(_) | Tok::Op("-") => self.closed_pattern()?,
-                            Tok::Name(_) => {
+                            Tok::Name(_) | Tok::KwName(_) => {
                                 self.advance();
                                 while self.eat_op(".") {
                                     self.name()?;
@@ -1324,6 +1336,7 @@ impl Parser {
     /// Whether the next token can start an expression (used after a comma).
     fn starts_expression(&self) -> bool {
         match self.peek() {
+            Tok::KwName(_) => true,
             Tok::Name(n) => {
                 !is_keyword(n)
                     || matches!(
@@ -1363,7 +1376,7 @@ impl Parser {
     }
 
     fn named_expression(&mut self) -> PResult<Expr> {
-        if matches!(self.peek(), Tok::Name(n) if !is_keyword(n)) && self.is_op_at(1, ":=") {
+        if ident(self.peek()).is_some() && self.is_op_at(1, ":=") {
             self.advance();
             self.advance();
             self.expression()?;
@@ -1708,9 +1721,8 @@ impl Parser {
                 }
                 self.expression()?;
                 args.push(Expr::Starred(Box::new(Expr::Constant(Const::None))));
-            } else if matches!(self.peek(), Tok::Name(n) if !is_keyword(n)) && self.is_op_at(1, "=")
-            {
-                let Tok::Name(n) = self.peek().clone() else {
+            } else if ident(self.peek()).is_some() && self.is_op_at(1, "=") {
+                let Some(n) = ident(self.peek()).map(str::to_owned) else {
                     unreachable!()
                 };
                 self.advance();
@@ -1780,7 +1792,7 @@ impl Parser {
     }
 
     fn disjunction_or_named(&mut self) -> PResult<Expr> {
-        if matches!(self.peek(), Tok::Name(n) if !is_keyword(n)) && self.is_op_at(1, ":=") {
+        if ident(self.peek()).is_some() && self.is_op_at(1, ":=") {
             self.advance();
             self.advance();
             self.disjunction()?;
@@ -1825,6 +1837,17 @@ impl Parser {
                     ))
                 }
             },
+            Tok::KwName(n) => {
+                self.advance();
+                Ok(Expr::Name(
+                    n.clone(),
+                    Pos {
+                        line: tok.line,
+                        end_line: tok.end_line,
+                        col: tok.col,
+                    },
+                ))
+            }
             Tok::Number(num) => {
                 self.advance();
                 Ok(Expr::Constant(match num {

@@ -193,3 +193,45 @@ fn deeply_nested_lambdas_are_refused_not_overflowed() {
     // Parsed lazily: the text is refused when it is evaluated.
     assert!(parse_expr(&src).is_ok_and(|p| p.eval(&Bindings::new()).is_err()));
 }
+
+#[test]
+fn non_ascii_identifiers_are_nfkc_normalised_as_cpython_does() {
+    // `ast.parse('ﬁle')` gives `Name(id='file')`; `µ` (micro sign) becomes `μ`.
+    expect("\u{fb01}le", json!({"file": 1}), json!(1));
+    expect("\u{b5} + 1", json!({"\u{3bc}": 2}), json!(3));
+    expect("\u{ff41}", json!({"a": "x"}), json!("x"));
+    // A spelling that normalises to a constant is a `ValueError` from
+    // `ast.parse`, which upstream's `_eval_expr` catches.
+    for (src, name) in [
+        ("\u{1d413}rue", "True"),
+        ("\u{1d405}alse", "False"),
+        ("\u{1d40d}one", "None"),
+    ] {
+        let e = eval(src, json!({})).unwrap_err();
+        assert!(e.is_restricted_rejection(), "{src}: {e:?}");
+        assert_eq!(
+            e.to_string(),
+            format!("eval error: identifier field can't represent '{name}' constant")
+        );
+    }
+    // Keywords match the raw text: `𝐢f` is the name `if`, not a keyword, so
+    // `x if 𝐝 else y` is a conditional on the name `d`.
+    expect(
+        "x if \u{1d41d} else y",
+        json!({"x": 1, "y": 2, "d": false}),
+        json!(2),
+    );
+}
+
+#[test]
+fn a_character_valid_only_after_normalisation_is_still_refused() {
+    // CPython checks each character before normalising: `＿` (U+FF3F) maps to
+    // `_` under NFKC but is not an identifier character, so `s.＿x` is a
+    // `SyntaxError` ("invalid character"), never the private attribute `_x`.
+    assert!(matches!(
+        eval("s.\u{ff3f}x", json!({"s": "a"})),
+        Err(ExprError::Lex(_))
+    ));
+    // `Ⅰ` (U+2160) is an identifier character and normalises to `I`.
+    expect("\u{2160}", json!({"I": 1}), json!(1));
+}

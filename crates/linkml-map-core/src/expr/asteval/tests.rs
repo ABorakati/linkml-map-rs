@@ -394,3 +394,26 @@ fn dates_from_the_source_stay_dates() {
         Value::Bool(true)
     );
 }
+
+#[test]
+fn non_ascii_identifiers_follow_cpython_normalisation() {
+    // Checked against asteval 1.0.10 on CPython 3.13.
+    // `src.ﬁle` reads the attribute `file`.
+    let mut src = IndexMap::new();
+    src.insert("file".to_owned(), int(7));
+    assert_eq!(run_with("target = src.\u{fb01}le", src).unwrap(), int(7));
+    // `𝐓rue` normalises to `True`: `ast.parse` raises, asteval records a
+    // parse failure, and upstream swallows it.
+    assert_eq!(run("target = \u{1d413}rue").unwrap(), Value::Null);
+    // `𝐚𝐧𝐝` is the plain name `and`, not the keyword: asteval reports
+    // `NameError: name 'and' is not defined`...
+    assert!(matches!(
+        run("target = \u{1d41a}\u{1d427}\u{1d41d}"),
+        Err(ExecError::Undefined { .. })
+    ));
+    // ...so between two operands it is a syntax error, not `1 and 2`.
+    assert_eq!(
+        run("target = 1 \u{1d41a}\u{1d427}\u{1d41d} 2").unwrap(),
+        Value::Null
+    );
+}
