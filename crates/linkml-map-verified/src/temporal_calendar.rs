@@ -20,10 +20,6 @@ pub const MAX_YEAR: i32 = 9999;
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const MAX_MICROSECOND: u32 = 999_999;
 
-/// Maximum valid UTC offset magnitude in seconds (`86_399`, strictly less than 24 hours).
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-pub const MAX_TZ_OFFSET_SECS: i32 = 86_399;
-
 /// Maximum valid UTC offset magnitude in minutes (`1_439`, strictly less than 24 hours).
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const MAX_TZ_OFFSET_MINUTES: i32 = 1_439;
@@ -331,10 +327,10 @@ pub fn days_in_month(year: i32, month: u8) -> u8 {
         ret == spec_is_valid_date(year as int, month as int, day as int),
 ))]
 pub fn is_valid_date(year: i32, month: u8, day: u8) -> bool {
-    if year < MIN_YEAR || year > MAX_YEAR {
+    if !(MIN_YEAR..=MAX_YEAR).contains(&year) {
         return false;
     }
-    if month < 1 || month > 12 {
+    if !(1..=12).contains(&month) {
         return false;
     }
     day >= 1 && day <= days_in_month(year, month)
@@ -350,16 +346,6 @@ pub fn is_valid_time(hour: u8, minute: u8, second: u8, microsecond: u32) -> bool
     hour <= 23 && minute <= 59 && second <= 59 && microsecond <= MAX_MICROSECOND
 }
 
-/// Validate a UTC offset in seconds against Python `datetime.timezone` bounds
-/// (strictly between `-86_400` and `+86_400`).
-#[cfg_attr(verus_keep_ghost, verus_spec(ret =>
-    ensures
-        ret == spec_is_valid_tz_offset_secs(offset_secs as int),
-))]
-pub fn is_valid_tz_offset_secs(offset_secs: i32) -> bool {
-    offset_secs >= -MAX_TZ_OFFSET_SECS && offset_secs <= MAX_TZ_OFFSET_SECS
-}
-
 /// Validate a UTC offset in minutes against Python `datetime.timezone` bounds
 /// (strictly between `-1_440` and `+1_440`).
 #[cfg_attr(verus_keep_ghost, verus_spec(ret =>
@@ -368,7 +354,7 @@ pub fn is_valid_tz_offset_secs(offset_secs: i32) -> bool {
         ret <==> spec_is_valid_tz_offset_secs((offset_minutes as int) * 60),
 ))]
 pub fn is_valid_tz_offset_minutes(offset_minutes: i32) -> bool {
-    offset_minutes >= -MAX_TZ_OFFSET_MINUTES && offset_minutes <= MAX_TZ_OFFSET_MINUTES
+    (-MAX_TZ_OFFSET_MINUTES..=MAX_TZ_OFFSET_MINUTES).contains(&offset_minutes)
 }
 
 /// Chronological comparison of `(year, month, day)` triples.
@@ -483,14 +469,6 @@ mod tests {
         assert!(!is_valid_time(0, 60, 0, 0));
         assert!(!is_valid_time(0, 0, 60, 0));
         assert!(!is_valid_time(0, 0, 0, 1_000_000));
-
-        assert!(is_valid_tz_offset_secs(0));
-        assert!(is_valid_tz_offset_secs(86_399));
-        assert!(is_valid_tz_offset_secs(-86_399));
-        assert!(!is_valid_tz_offset_secs(86_400));
-        assert!(!is_valid_tz_offset_secs(-86_400));
-        assert!(!is_valid_tz_offset_secs(i32::MIN));
-        assert!(!is_valid_tz_offset_secs(i32::MAX));
 
         assert!(is_valid_tz_offset_minutes(1_439));
         assert!(is_valid_tz_offset_minutes(-1_439));

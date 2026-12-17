@@ -4,8 +4,6 @@
 //! - Under `cargo`, they compile to zero-dependency Rust directly into `linkml-map-core`.
 //! - Under Verus, every function and algebraic law is formally verified against
 //!   exact mathematical specifications:
-//!   - `dims_compatible` is an equivalence relation (reflexive, symmetric, transitive).
-//!   - `check_conversion_compatible` accepts iff dimensions match and rejects all mismatches.
 //!   - `scalar_dim_of` / `from_scalar_dim` form a verified round-trip bijection on ratio-eligible
 //!     dimensions while excluding affine/composite dimensions (`Temperature`, `Pressure`, `Ratio`).
 //!   - `classify_bridge` and `check_conversion_with_bridge` verify substance-bridge soundness
@@ -218,30 +216,6 @@ crate::verus_only! {
         }
     }
 
-    /// Proof: dimensional compatibility is reflexive.
-    pub proof fn lemma_dims_compatible_reflexive(a: Dimension)
-        ensures
-            spec_dims_compatible(a, a),
-    {
-    }
-
-    /// Proof: dimensional compatibility is symmetric.
-    pub proof fn lemma_dims_compatible_symmetric(a: Dimension, b: Dimension)
-        ensures
-            spec_dims_compatible(a, b) == spec_dims_compatible(b, a),
-    {
-    }
-
-    /// Proof: dimensional compatibility is transitive.
-    pub proof fn lemma_dims_compatible_transitive(a: Dimension, b: Dimension, c: Dimension)
-        requires
-            spec_dims_compatible(a, b),
-            spec_dims_compatible(b, c),
-        ensures
-            spec_dims_compatible(a, c),
-    {
-    }
-
     /// Proof: `scalar_dim_of` is a left inverse of `from_scalar_dim`.
     pub proof fn lemma_scalar_dim_roundtrip(s: ScalarDim)
         ensures
@@ -364,15 +338,14 @@ pub fn ratio_dim_eq(a: RatioDim, b: RatioDim) -> bool {
     scalar_dim_eq(a.num, b.num) && scalar_dim_eq(a.den, b.den)
 }
 
-/// Check whether two physical dimensions are directly compatible.
-///
-/// Proved to be an equivalence relation (reflexive, symmetric, transitive)
-/// matching exact structural equality on [`Dimension`].
+/// Check whether two physical dimensions are directly compatible
+/// (exact structural equality on [`Dimension`]). Private helper of
+/// [`check_conversion_with_bridge`].
 #[cfg_attr(verus_keep_ghost, verus_spec(ret =>
     ensures
         ret == spec_dims_compatible(a, b),
 ))]
-pub fn dims_compatible(a: Dimension, b: Dimension) -> bool {
+fn dims_compatible(a: Dimension, b: Dimension) -> bool {
     match (a, b) {
         (Dimension::Length, Dimension::Length) => true,
         (Dimension::Mass, Dimension::Mass) => true,
@@ -438,45 +411,12 @@ pub fn from_scalar_dim(s: ScalarDim) -> Dimension {
         ret == spec_make_ratio_dim(num, den),
 ))]
 pub fn make_ratio_dim(num: Dimension, den: Dimension) -> Option<Dimension> {
-    let num_dim = match scalar_dim_of(num) {
-        Some(n) => n,
-        None => return None,
-    };
-    let den_dim = match scalar_dim_of(den) {
-        Some(d) => d,
-        None => return None,
-    };
+    let num_dim = scalar_dim_of(num)?;
+    let den_dim = scalar_dim_of(den)?;
     Some(Dimension::Ratio(RatioDim {
         num: num_dim,
         den: den_dim,
     }))
-}
-
-/// Check direct conversion compatibility between `src_dim` and `tgt_dim`.
-///
-/// Proves that incompatible dimensions are ALWAYS rejected with [`DimMismatch`]
-/// and identical dimensions are ALWAYS accepted with `Ok(())`.
-#[cfg_attr(verus_keep_ghost, verus_spec(ret =>
-    ensures
-        match ret {
-            Ok(()) => spec_dims_compatible(src_dim, tgt_dim),
-            Err(e) => !spec_dims_compatible(src_dim, tgt_dim)
-                && e.src == src_dim
-                && e.tgt == tgt_dim,
-        }
-))]
-pub fn check_conversion_compatible(
-    src_dim: Dimension,
-    tgt_dim: Dimension,
-) -> Result<(), DimMismatch> {
-    if dims_compatible(src_dim, tgt_dim) {
-        Ok(())
-    } else {
-        Err(DimMismatch {
-            src: src_dim,
-            tgt: tgt_dim,
-        })
-    }
 }
 
 /// Extract `(numerator_dim, optional_denominator_dim)` for dimensions eligible
@@ -522,14 +462,8 @@ pub fn classify_bridge(
     has_mw: bool,
     has_valence: bool,
 ) -> Option<BridgeKind> {
-    let (f_num, f_den) = match bridge_parts(from) {
-        Some(p) => p,
-        None => return None,
-    };
-    let (t_num, t_den) = match bridge_parts(to) {
-        Some(p) => p,
-        None => return None,
-    };
+    let (f_num, f_den) = bridge_parts(from)?;
+    let (t_num, t_den) = bridge_parts(to)?;
     if !opt_scalar_dim_eq(f_den, t_den) {
         return None;
     }
@@ -632,20 +566,15 @@ mod tests {
     }
 
     #[test]
-    fn dims_compatible_is_equivalence_relation() {
+    fn dims_compatible_is_structural_equality() {
         let dims = sample_dimensions();
         for &a in &dims {
-            assert!(dims_compatible(a, a));
-            assert_eq!(check_conversion_compatible(a, a), Ok(()));
             for &b in &dims {
-                assert_eq!(dims_compatible(a, b), dims_compatible(b, a));
                 assert_eq!(dims_compatible(a, b), a == b);
-                if a != b {
-                    assert_eq!(
-                        check_conversion_compatible(a, b),
-                        Err(DimMismatch { src: a, tgt: b })
-                    );
-                }
+                assert_eq!(
+                    check_conversion_with_bridge(a, b, false, false).is_ok(),
+                    a == b
+                );
             }
         }
     }

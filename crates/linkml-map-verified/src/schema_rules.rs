@@ -170,10 +170,9 @@ crate::verus_only! {
         }
     }
 
-    /// Totality, determinism, and cardinality soundness of `expected_slot_cardinality`.
+    /// Cardinality soundness of `expected_slot_cardinality`.
     pub proof fn lemma_slot_cardinality_soundness(cast: Option<CollectionCastKind>)
         ensures
-            expected_slot_cardinality(cast) == expected_slot_cardinality(cast),
             cast == Some(CollectionCastKind::SingleValued)
                 ==> expected_slot_cardinality(cast).multivalued == Some(false),
             (cast == Some(CollectionCastKind::MultiValued)
@@ -196,6 +195,8 @@ crate::verus_only! {
         final(v).len() == old(v).len(),
         final(v)@ == old(v)@.update(idx as int, val),
 ))]
+// Verus's `Vec::set` needs a `Vec`, not a slice.
+#[allow(clippy::ptr_arg)]
 fn set_bool(v: &mut Vec<bool>, idx: usize, val: bool) {
     #[cfg(verus_keep_ghost)]
     v.set(idx, val);
@@ -205,137 +206,8 @@ fn set_bool(v: &mut Vec<bool>, idx: usize, val: bool) {
     }
 }
 
-/// Apply a `CopyDirective`'s 4-phase membership rule in-place:
-/// `copy_all` -> `exclude` -> `exclude_all` -> `include`.
-///
-/// Out-of-bounds indices in `exclude` or `include` are ignored without panicking.
-#[cfg_attr(verus_keep_ghost, verus_spec(
-    ensures
-        // 1. Length preservation
-        final(present)@.len() == old(present)@.len(),
-        // 2. Exact element-wise characterization
-        forall|k: int| 0 <= k < final(present)@.len() ==>
-            (#[trigger] final(present)@[k]) == expected_present_elem(
-                old(present)@[k], k, copy_all, exclude@, exclude_all, include@,
-            ),
-        // 3. `exclude_all` with empty `include` clears every element to `false`
-        (exclude_all && include@.len() == 0) ==>
-            forall|k: int| 0 <= k < final(present)@.len() ==> !final(present)@[k],
-        // 4. Every valid index in `include` ends up `true`
-        forall|j: int| 0 <= j < include@.len() && ((#[trigger] include@[j]) as int) < final(present)@.len() ==>
-            final(present)@[include@[j] as int] == true,
-        // 5. Every valid index in `exclude` not re-included by `include` ends up `false`
-        forall|j: int|
-            0 <= j < exclude@.len()
-                && ((#[trigger] exclude@[j]) as int) < final(present)@.len()
-                && !slice_contains(include@, exclude@[j] as int)
-            ==> final(present)@[exclude@[j] as int] == false,
-))]
-pub fn apply_copy_directive(
-    present: &mut Vec<bool>,
-    copy_all: bool,
-    exclude: &[usize],
-    exclude_all: bool,
-    include: &[usize],
-) {
-    let n = present.len();
-
-    // Phase 1: copy_all
-    if copy_all {
-        let mut i: usize = 0;
-        while i < n {
-            #[cfg(verus_keep_ghost)]
-            invariant([phase1_inv(old(present).view(), present.view(), n, i)]);
-            #[cfg(verus_keep_ghost)]
-            decreases(n - i);
-
-            set_bool(present, i, true);
-            i += 1;
-        }
-    }
-
-    // Phase 2: exclude
-    let mut j: usize = 0;
-    while j < exclude.len() {
-        #[cfg(verus_keep_ghost)]
-        invariant([phase2_inv(
-            old(present).view(),
-            present.view(),
-            copy_all,
-            exclude.view(),
-            n,
-            j,
-        )]);
-        #[cfg(verus_keep_ghost)]
-        decreases(exclude.len() - j);
-
-        let idx = exclude[j];
-        if idx < n {
-            set_bool(present, idx, false);
-        }
-        j += 1;
-    }
-
-    // Phase 3: exclude_all
-    if exclude_all {
-        let mut i: usize = 0;
-        while i < n {
-            #[cfg(verus_keep_ghost)]
-            invariant([phase3_inv(old(present).view(), present.view(), n, i)]);
-            #[cfg(verus_keep_ghost)]
-            decreases(n - i);
-
-            set_bool(present, i, false);
-            i += 1;
-        }
-    }
-
-    // Phase 4: include
-    let mut m: usize = 0;
-    while m < include.len() {
-        #[cfg(verus_keep_ghost)]
-        invariant([phase4_inv(
-            old(present).view(),
-            present.view(),
-            copy_all,
-            exclude.view(),
-            exclude_all,
-            include.view(),
-            n,
-            m,
-        )]);
-        #[cfg(verus_keep_ghost)]
-        decreases(include.len() - m);
-
-        let idx = include[m];
-        if idx < n {
-            set_bool(present, idx, true);
-        }
-        m += 1;
-    }
-
-    #[cfg(verus_keep_ghost)]
-    proof! {
-        assert forall|j: int|
-            0 <= j < include@.len() && ((#[trigger] include@[j]) as int) < present@.len()
-            implies present@[include@[j] as int] == true
-        by {
-            let k = include@[j] as int;
-            assert(slice_contains_prefix(include@, include@.len() as int, k));
-        };
-        assert forall|j: int|
-            0 <= j < exclude@.len()
-                && ((#[trigger] exclude@[j]) as int) < present@.len()
-                && !slice_contains(include@, exclude@[j] as int)
-            implies present@[exclude@[j] as int] == false
-        by {
-            let k = exclude@[j] as int;
-            assert(slice_contains_prefix(exclude@, exclude@.len() as int, k));
-        };
-    }
-}
-
-/// Strict variant of [`apply_copy_directive`] matching upstream `SchemaMapper._copy_dict`:
+/// Apply a `CopyDirective`'s 4-phase membership rule in-place (`copy_all` -> `exclude` ->
+/// `exclude_all` -> `include`), matching upstream `SchemaMapper._copy_dict`:
 /// excluding a valid index that is not currently present returns `Err(idx)` (mirroring
 /// Python's `del tgt_elements[element]` raising `KeyError`).
 #[cfg_attr(verus_keep_ghost, verus_spec(res =>
@@ -519,27 +391,6 @@ pub fn derive_slot_cardinality(cast: Option<CollectionCastKind>) -> DerivedCardi
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn copy_directive_copy_all_then_exclude_then_include() {
-        let mut present = vec![false, false, false, false];
-        apply_copy_directive(&mut present, true, &[1, 2], false, &[2]);
-        assert_eq!(present, vec![true, false, true, true]);
-    }
-
-    #[test]
-    fn copy_directive_exclude_all_with_empty_include_clears() {
-        let mut present = vec![true, true, false, true];
-        apply_copy_directive(&mut present, true, &[], true, &[]);
-        assert_eq!(present, vec![false, false, false, false]);
-    }
-
-    #[test]
-    fn copy_directive_exclude_all_then_include_re_enables() {
-        let mut present = vec![true, true, true];
-        apply_copy_directive(&mut present, false, &[], true, &[0, 2, 99]);
-        assert_eq!(present, vec![true, false, true]);
-    }
 
     #[test]
     fn copy_directive_strict_errors_on_absent_exclude() {

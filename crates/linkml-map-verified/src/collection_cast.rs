@@ -52,14 +52,6 @@ pub enum ReshapePlan {
     ListToDict,
     /// Convert a keyed dict/map into a list of records (`cast_collection_as: MultiValuedList`).
     DictToList,
-    /// Wrap a non-null, non-list value into a multivalued collection.
-    WrapInList,
-    /// Unwrap a single-element list to its sole item (`SingleValued`).
-    UnwrapSingle,
-    /// Coerce an empty list to `Null` (`SingleValued`).
-    NullFromEmptyList,
-    /// Reject a multi-element list when coercing to `SingleValued`.
-    ErrorMultiToSingle,
 }
 
 /// Planned action when coercing a value to `SingleValued` without stringification.
@@ -138,17 +130,6 @@ crate::verus_only! {
             ReshapePlan::ListToDict
         } else if shape == ValueShape::Map && cast == CastTarget::MultiValuedList {
             ReshapePlan::DictToList
-        } else if cast == CastTarget::SingleValued {
-            match shape {
-                ValueShape::ListEmpty => ReshapePlan::NullFromEmptyList,
-                ValueShape::ListSingle => ReshapePlan::UnwrapSingle,
-                ValueShape::ListMulti => ReshapePlan::ErrorMultiToSingle,
-                ValueShape::Null | ValueShape::Scalar | ValueShape::Map => ReshapePlan::Keep,
-            }
-        } else if (cast == CastTarget::MultiValued || cast == CastTarget::MultiValuedDict)
-            && is_wrappable_single(shape)
-        {
-            ReshapePlan::WrapInList
         } else {
             ReshapePlan::Keep
         }
@@ -189,7 +170,7 @@ crate::verus_only! {
         }
     }
 
-    /// Totality, determinism, and cardinality soundness of `spec_plan_reshape`
+    /// Cardinality soundness of `spec_plan_reshape`
     /// across all `(ValueShape, CastTarget, bool)` combinations.
     pub proof fn lemma_plan_reshape_soundness(
         shape: ValueShape,
@@ -197,29 +178,14 @@ crate::verus_only! {
         has_dict_key: bool,
     )
         ensures
-            // Determinism: identical inputs always produce the identical plan.
-            spec_plan_reshape(shape, cast, has_dict_key) == spec_plan_reshape(shape, cast, has_dict_key),
             // Null is always preserved unchanged.
             shape == ValueShape::Null ==> spec_plan_reshape(shape, cast, has_dict_key) == ReshapePlan::Keep,
-            // SingleValued never leaves any list (ListEmpty, ListSingle, ListMulti) unwrapped as a list.
-            cast == CastTarget::SingleValued && is_list(shape)
-                ==> spec_plan_reshape(shape, cast, has_dict_key) != ReshapePlan::Keep,
-            cast == CastTarget::SingleValued && !has_dict_key && shape == ValueShape::ListMulti
-                ==> spec_plan_reshape(shape, cast, has_dict_key) == ReshapePlan::ErrorMultiToSingle,
-            cast == CastTarget::SingleValued && !has_dict_key && shape == ValueShape::ListSingle
-                ==> spec_plan_reshape(shape, cast, has_dict_key) == ReshapePlan::UnwrapSingle,
-            cast == CastTarget::SingleValued && !has_dict_key && shape == ValueShape::ListEmpty
-                ==> spec_plan_reshape(shape, cast, has_dict_key) == ReshapePlan::NullFromEmptyList,
             // ListToDict fires iff the value is a list and a dictionary key is available.
             spec_plan_reshape(shape, cast, has_dict_key) == ReshapePlan::ListToDict
                 <==> (is_list(shape) && has_dict_key),
             // DictToList fires iff the value is a map/dict and cast is MultiValuedList.
             spec_plan_reshape(shape, cast, has_dict_key) == ReshapePlan::DictToList
                 <==> (shape == ValueShape::Map && cast == CastTarget::MultiValuedList),
-            // WrapInList fires iff value is Scalar/Map and cast is MultiValued or MultiValuedDict.
-            spec_plan_reshape(shape, cast, has_dict_key) == ReshapePlan::WrapInList
-                <==> (is_wrappable_single(shape)
-                    && (cast == CastTarget::MultiValued || cast == CastTarget::MultiValuedDict)),
     {}
 
     /// Cardinality soundness of `spec_plan_single_valued_cast`: every list shape
@@ -309,53 +275,26 @@ pub fn plan_single_valued_cast(shape: ValueShape) -> SingleCastAction {
     ensures
         res == spec_plan_reshape(shape, cast, has_dict_key),
         shape == ValueShape::Null ==> res == ReshapePlan::Keep,
-        cast == CastTarget::SingleValued && is_list(shape) ==> res != ReshapePlan::Keep,
         (res == ReshapePlan::ListToDict) <==> (is_list(shape) && has_dict_key),
         (res == ReshapePlan::DictToList) <==> (shape == ValueShape::Map && cast == CastTarget::MultiValuedList),
-        (res == ReshapePlan::WrapInList) <==> (is_wrappable_single(shape)
-            && (cast == CastTarget::MultiValued || cast == CastTarget::MultiValuedDict)),
 ))]
 pub fn plan_reshape(shape: ValueShape, cast: CastTarget, has_dict_key: bool) -> ReshapePlan {
     match shape {
-        ValueShape::Null => ReshapePlan::Keep,
-        ValueShape::ListEmpty => {
+        ValueShape::ListEmpty | ValueShape::ListSingle | ValueShape::ListMulti => {
             if has_dict_key {
                 ReshapePlan::ListToDict
-            } else if matches!(cast, CastTarget::SingleValued) {
-                ReshapePlan::NullFromEmptyList
-            } else {
-                ReshapePlan::Keep
-            }
-        }
-        ValueShape::ListSingle => {
-            if has_dict_key {
-                ReshapePlan::ListToDict
-            } else if matches!(cast, CastTarget::SingleValued) {
-                ReshapePlan::UnwrapSingle
-            } else {
-                ReshapePlan::Keep
-            }
-        }
-        ValueShape::ListMulti => {
-            if has_dict_key {
-                ReshapePlan::ListToDict
-            } else if matches!(cast, CastTarget::SingleValued) {
-                ReshapePlan::ErrorMultiToSingle
             } else {
                 ReshapePlan::Keep
             }
         }
         ValueShape::Map => match cast {
             CastTarget::MultiValuedList => ReshapePlan::DictToList,
-            CastTarget::MultiValued | CastTarget::MultiValuedDict => ReshapePlan::WrapInList,
-            CastTarget::None | CastTarget::SingleValued => ReshapePlan::Keep,
+            CastTarget::None
+            | CastTarget::SingleValued
+            | CastTarget::MultiValued
+            | CastTarget::MultiValuedDict => ReshapePlan::Keep,
         },
-        ValueShape::Scalar => match cast {
-            CastTarget::MultiValued | CastTarget::MultiValuedDict => ReshapePlan::WrapInList,
-            CastTarget::None | CastTarget::SingleValued | CastTarget::MultiValuedList => {
-                ReshapePlan::Keep
-            }
-        },
+        ValueShape::Null | ValueShape::Scalar => ReshapePlan::Keep,
     }
 }
 
@@ -469,7 +408,6 @@ mod tests {
                         shape,
                         ValueShape::ListEmpty | ValueShape::ListSingle | ValueShape::ListMulti
                     );
-                    let is_wrappable = matches!(shape, ValueShape::Scalar | ValueShape::Map);
 
                     // Determinism
                     assert_eq!(plan, plan_reshape(shape, cast, has_dict_key));
@@ -488,20 +426,6 @@ mod tests {
                         shape == ValueShape::Map && cast == CastTarget::MultiValuedList
                     );
 
-                    // SingleValued never leaves a list as Keep
-                    if cast == CastTarget::SingleValued && is_list {
-                        assert_ne!(plan, ReshapePlan::Keep);
-                    }
-
-                    // WrapInList only fires on Scalar/Map with MultiValued/MultiValuedDict
-                    assert_eq!(
-                        plan == ReshapePlan::WrapInList,
-                        is_wrappable
-                            && matches!(
-                                cast,
-                                CastTarget::MultiValued | CastTarget::MultiValuedDict
-                            )
-                    );
                 }
             }
         }

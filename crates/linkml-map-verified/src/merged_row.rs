@@ -84,36 +84,6 @@ crate::verus_only! {
         }
     }
 
-    /// Whether every table in `tables[..n]` equals `t`.
-    pub open spec fn all_same_table(tables: Seq<usize>, n: int, t: usize) -> bool {
-        forall|k: int| 0 <= k < n ==> tables[k] == t
-    }
-
-    /// Whether `tables[..n]` contains two distinct table identifiers.
-    pub open spec fn has_distinct_tables(tables: Seq<usize>, n: int) -> bool {
-        exists|i: int, j: int|
-            0 <= i < n && 0 <= j < n && #[trigger] tables[i] != #[trigger] tables[j]
-    }
-
-    /// Loop invariant for [`fold_table_origins`].
-    pub open spec fn fold_inv(
-        tables: Seq<usize>,
-        i: usize,
-        is_join_key: bool,
-        origin: ColumnOrigin,
-    ) -> bool {
-        0 <= i <= tables.len()
-            && if i == 0 {
-                origin == ColumnOrigin::Absent
-            } else if is_join_key {
-                origin == ColumnOrigin::Unique(tables[0])
-            } else if all_same_table(tables, i as int, tables[0]) {
-                origin == ColumnOrigin::Unique(tables[0])
-            } else {
-                origin == ColumnOrigin::Ambiguous
-            }
-    }
-
     /// **Absorbing ambiguity:** once `Ambiguous`, merging any further table stays `Ambiguous`.
     pub proof fn lemma_ambiguity_is_absorbing(
         incoming_table: usize,
@@ -245,57 +215,6 @@ pub fn lookup_unqualified(origin: ColumnOrigin) -> ColumnLookup {
     }
 }
 
-/// Fold [`merge_column_origin`] across a sequence of tables that contain a column.
-///
-/// Proves end-to-end multi-table invariants:
-/// - Empty sequence -> `Absent`.
-/// - Single table -> `Unique(tables[0])`, never `Ambiguous`.
-/// - Repeated occurrences of the same table -> `Unique(tables[0])` (idempotent).
-/// - Join key with at least one table -> `Unique(tables[0])` (parent side wins).
-/// - Non-join-key with any two distinct tables -> `Ambiguous` (collision detected, never overwritten).
-#[cfg_attr(verus_keep_ghost, verus_spec(res =>
-    ensures
-        tables.len() == 0 ==> res == ColumnOrigin::Absent,
-        tables.len() == 1 ==> res == ColumnOrigin::Unique(tables@[0]),
-        tables.len() > 0 && is_join_key ==> res == ColumnOrigin::Unique(tables@[0]),
-        tables.len() > 0 && all_same_table(tables@, tables.len() as int, tables@[0])
-            ==> res == ColumnOrigin::Unique(tables@[0]),
-        !is_join_key && has_distinct_tables(tables@, tables.len() as int)
-            ==> res == ColumnOrigin::Ambiguous,
-        res == ColumnOrigin::Ambiguous
-            <==> (!is_join_key && has_distinct_tables(tables@, tables.len() as int)),
-))]
-pub fn fold_table_origins(tables: &[usize], is_join_key: bool) -> ColumnOrigin {
-    let mut origin = ColumnOrigin::Absent;
-    let mut i: usize = 0;
-
-    while i < tables.len() {
-        #[cfg(verus_keep_ghost)]
-        invariant([fold_inv(tables.view(), i, is_join_key, origin)]);
-        #[cfg(verus_keep_ghost)]
-        decreases(tables.len() - i);
-
-        origin = merge_column_origin(origin, tables[i], is_join_key);
-        i += 1;
-    }
-
-    #[cfg(verus_keep_ghost)]
-    proof! {
-        if !is_join_key && tables.len() > 0 {
-            if all_same_table(tables@, tables.len() as int, tables@[0]) {
-                assert(!has_distinct_tables(tables@, tables.len() as int));
-            } else {
-                assert(exists|k: int| 0 <= k < tables.len() && #[trigger] tables@[k] != tables@[0]);
-                let k = choose|k: int| 0 <= k < tables.len() && #[trigger] tables@[k] != tables@[0];
-                assert(tables@[0] != tables@[k]);
-                assert(has_distinct_tables(tables@, tables.len() as int));
-            }
-        }
-    }
-
-    origin
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -310,7 +229,6 @@ mod tests {
             merge_column_origin(ColumnOrigin::Absent, 3, true),
             ColumnOrigin::Unique(3)
         );
-        assert_eq!(fold_table_origins(&[7], false), ColumnOrigin::Unique(7));
     }
 
     #[test]
@@ -323,24 +241,12 @@ mod tests {
             merge_column_origin(ColumnOrigin::Unique(2), 2, true),
             ColumnOrigin::Unique(2)
         );
-        assert_eq!(
-            fold_table_origins(&[4, 4, 4], false),
-            ColumnOrigin::Unique(4)
-        );
     }
 
     #[test]
     fn distinct_table_collision_is_ambiguous() {
         assert_eq!(
             merge_column_origin(ColumnOrigin::Unique(PARENT_TABLE), JOINED_TABLE, false),
-            ColumnOrigin::Ambiguous
-        );
-        assert_eq!(
-            fold_table_origins(&[0, 1], false),
-            ColumnOrigin::Ambiguous
-        );
-        assert_eq!(
-            fold_table_origins(&[0, 0, 2], false),
             ColumnOrigin::Ambiguous
         );
     }
@@ -350,10 +256,6 @@ mod tests {
         assert_eq!(
             merge_column_origin(ColumnOrigin::Unique(PARENT_TABLE), JOINED_TABLE, true),
             ColumnOrigin::Unique(PARENT_TABLE)
-        );
-        assert_eq!(
-            fold_table_origins(&[0, 1, 2], true),
-            ColumnOrigin::Unique(0)
         );
     }
 
@@ -369,10 +271,6 @@ mod tests {
         );
         assert_eq!(
             merge_optional_column(ColumnOrigin::Ambiguous, 1, false, true),
-            ColumnOrigin::Ambiguous
-        );
-        assert_eq!(
-            fold_table_origins(&[0, 1, 0], false),
             ColumnOrigin::Ambiguous
         );
     }

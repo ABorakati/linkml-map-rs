@@ -30,64 +30,6 @@ crate::verus_only! {
         pub open spec fn inv(&self) -> bool {
             self.spec_depth() <= self.spec_max_depth()
         }
-
-        pub closed spec fn spec_after_enter(self) -> Self {
-            if self.depth < self.max_depth {
-                DepthTracker {
-                    depth: (self.depth + 1) as usize,
-                    max_depth: self.max_depth,
-                }
-            } else {
-                self
-            }
-        }
-
-        pub closed spec fn spec_after_exit(self) -> Self {
-            if self.depth > 0 {
-                DepthTracker {
-                    depth: (self.depth - 1) as usize,
-                    max_depth: self.max_depth,
-                }
-            } else {
-                self
-            }
-        }
-    }
-
-    /// A successful `enter()` followed by `exit()` restores the exact `depth`
-    /// and preserves `inv()` and `max_depth`.
-    pub proof fn lemma_enter_exit_roundtrip(
-        t0: DepthTracker,
-        t1: DepthTracker,
-        t2: DepthTracker,
-    )
-        requires
-            t0.inv(),
-            t0.spec_depth() < t0.spec_max_depth(),
-            t1.inv(),
-            t1.spec_max_depth() == t0.spec_max_depth(),
-            t1.spec_depth() == t0.spec_depth() + 1,
-            t2.inv(),
-            t2.spec_max_depth() == t1.spec_max_depth(),
-            t1.spec_depth() > 0 ==> t2.spec_depth() == t1.spec_depth() - 1,
-            t1.spec_depth() == 0 ==> t2.spec_depth() == 0,
-        ensures
-            t2.spec_depth() == t0.spec_depth(),
-            t2.spec_max_depth() == t0.spec_max_depth(),
-            t2.inv(),
-    {
-    }
-
-    /// Ghost-transition form: `spec_after_enter` followed by `spec_after_exit`
-    /// is the identity whenever `depth < max_depth`.
-    pub proof fn lemma_spec_enter_exit_identity(t: DepthTracker)
-        requires
-            t.inv(),
-            t.spec_depth() < t.spec_max_depth(),
-        ensures
-            t.spec_after_enter().inv(),
-            t.spec_after_enter().spec_after_exit() == t,
-    {
     }
 }
 
@@ -137,6 +79,8 @@ impl DepthTracker {
             res.is_ok() ==> final(self).spec_depth() == old(self).spec_depth() + 1,
             res.is_err() ==> final(self).spec_depth() == old(self).spec_depth(),
     ))]
+    // Core's parser matches the error as `|()|`; a dedicated error type would touch it.
+    #[allow(clippy::result_unit_err)]
     pub fn enter(&mut self) -> Result<(), ()> {
         if self.depth < self.max_depth {
             self.depth += 1;

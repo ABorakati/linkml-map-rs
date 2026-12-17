@@ -34,8 +34,8 @@ pub enum FStringEnterError {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct BracketSave {
-    pub level: usize,
-    pub bracket_floor: usize,
+    level: usize,
+    bracket_floor: usize,
 }
 
 /// Bracket and f-string nesting state machine for the expression lexer.
@@ -55,8 +55,16 @@ crate::verus_only! {
     impl BracketSave {
         /// A saved bracket snapshot is valid when its floor does not exceed its
         /// level and its level is within `MAX_BRACKET_LEVEL`.
-        pub open spec fn valid(&self) -> bool {
+        pub closed spec fn valid(&self) -> bool {
             self.bracket_floor <= self.level && self.level <= MAX_BRACKET_LEVEL
+        }
+
+        pub closed spec fn spec_level(&self) -> usize {
+            self.level
+        }
+
+        pub closed spec fn spec_bracket_floor(&self) -> usize {
+            self.bracket_floor
         }
     }
 
@@ -194,8 +202,8 @@ impl BracketTracker {
                 Ok(save) => old(self).spec_fstring_level() < MAX_FSTRING_LEVEL
                     && old(self).spec_level() < MAX_BRACKET_LEVEL
                     && save.valid()
-                    && save.level == old(self).spec_level()
-                    && save.bracket_floor == old(self).spec_bracket_floor()
+                    && save.spec_level() == old(self).spec_level()
+                    && save.spec_bracket_floor() == old(self).spec_bracket_floor()
                     && final(self).spec_level() == old(self).spec_level() + 1
                     && final(self).spec_bracket_floor() == final(self).spec_level()
                     && final(self).spec_fstring_level() == old(self).spec_fstring_level() + 1,
@@ -237,54 +245,14 @@ impl BracketTracker {
             save.valid(),
         ensures
             final(self).inv(),
-            final(self).spec_level() == save.level,
-            final(self).spec_bracket_floor() == save.bracket_floor,
+            final(self).spec_level() == save.spec_level(),
+            final(self).spec_bracket_floor() == save.spec_bracket_floor(),
             final(self).spec_fstring_level() == old(self).spec_fstring_level() - 1,
     ))]
     pub fn exit_fstring_field(&mut self, save: BracketSave) {
         self.level = save.level;
         self.bracket_floor = save.bracket_floor;
         self.fstring_level -= 1;
-    }
-}
-
-crate::verus_only! {
-    /// Proof lemma: entering an f-string field, performing any balanced or
-    /// unbalanced sequence of `open_bracket` / `close_bracket` operations
-    /// inside the field (represented by any post-body state `after_body` that
-    /// still satisfies `inv()` and has the same `fstring_level`), and exiting
-    /// with the saved `BracketSave` restores the exact pre-entry
-    /// `(level, bracket_floor, fstring_level)` and preserves `inv()`.
-    pub proof fn lemma_fstring_enter_exit_roundtrip(
-        before: BracketTracker,
-        save: BracketSave,
-        entered: BracketTracker,
-        after_body: BracketTracker,
-        after_exit: BracketTracker,
-    )
-        requires
-            before.inv(),
-            before.spec_fstring_level() < MAX_FSTRING_LEVEL,
-            before.spec_level() < MAX_BRACKET_LEVEL,
-            save.valid(),
-            save.level == before.spec_level(),
-            save.bracket_floor == before.spec_bracket_floor(),
-            entered.inv(),
-            entered.spec_level() == before.spec_level() + 1,
-            entered.spec_bracket_floor() == entered.spec_level(),
-            entered.spec_fstring_level() == before.spec_fstring_level() + 1,
-            after_body.inv(),
-            after_body.spec_fstring_level() == entered.spec_fstring_level(),
-            after_exit.inv(),
-            after_exit.spec_level() == save.level,
-            after_exit.spec_bracket_floor() == save.bracket_floor,
-            after_exit.spec_fstring_level() == after_body.spec_fstring_level() - 1,
-        ensures
-            after_exit.inv(),
-            after_exit.spec_level() == before.spec_level(),
-            after_exit.spec_bracket_floor() == before.spec_bracket_floor(),
-            after_exit.spec_fstring_level() == before.spec_fstring_level(),
-    {
     }
 }
 

@@ -2,15 +2,13 @@
 //! `linkml-map-core::enum_index` and `linkml-map-core::engine::coerce`.
 //!
 //! Covers two pure decision kernels:
-//! 1. **Enum-literal resolution state machine** (`EnumResolution`,
-//!    `merge_enum_match`, `fold_enum_matches`, `resolve_match_count`,
+//! 1. **Enum-literal resolution** (`EnumResolution`, `resolve_match_count`,
 //!    `select_tier_resolution`): tracks whether a spelling matches zero
 //!    (`Unresolved`), one (`Unique(id)`), or multiple distinct (`Ambiguous`)
 //!    permissible values, and resolves the four-tier precedence
 //!    `[key, expanded meaning, title, alias]`.
 //! 2. **Target-range type-coercion dispatch table** (`TargetTypeKind` ×
-//!    `InputValKind` -> `CoerceAction`): models `coerce_scalar`, top-level
-//!    null-guarded slot coercion (`plan_slot_coerce`), and
+//!    `InputValKind` -> `CoerceAction`): models `coerce_scalar` and
 //!    `map_object_type_value` (`plan_map_object_coerce`).
 
 #[cfg(verus_keep_ghost)]
@@ -103,24 +101,6 @@ pub enum CoerceAction {
 crate::verus_only! {
     // ── Enum resolution specifications & lemmas ──────────────────────────────
 
-    /// Pure specification of a single enum-match transition.
-    pub open spec fn merge_enum_match_spec(
-        existing: EnumResolution,
-        incoming: usize,
-    ) -> EnumResolution {
-        match existing {
-            EnumResolution::Unresolved => EnumResolution::Unique(incoming),
-            EnumResolution::Unique(id) => {
-                if id == incoming {
-                    EnumResolution::Unique(id)
-                } else {
-                    EnumResolution::Ambiguous
-                }
-            }
-            EnumResolution::Ambiguous => EnumResolution::Ambiguous,
-        }
-    }
-
     /// Pure specification of mapping a count of distinct matched keys to an [`EnumResolution`].
     pub open spec fn resolve_match_count_spec(count: usize) -> EnumResolution {
         if count == 0 {
@@ -151,69 +131,6 @@ crate::verus_only! {
             alias_tier
         }
     }
-
-    /// Whether every element in `ids[..n]` equals `id`.
-    pub open spec fn all_same_enum_id(ids: Seq<usize>, n: int, id: usize) -> bool {
-        forall|k: int| 0 <= k < n ==> ids[k] == id
-    }
-
-    /// Whether `ids[..n]` contains two distinct permissible-value identifiers.
-    pub open spec fn has_distinct_enum_ids(ids: Seq<usize>, n: int) -> bool {
-        exists|i: int, j: int|
-            0 <= i < n && 0 <= j < n && #[trigger] ids[i] != #[trigger] ids[j]
-    }
-
-    /// Loop invariant for [`fold_enum_matches`].
-    pub open spec fn fold_enum_inv(
-        ids: Seq<usize>,
-        i: usize,
-        res: EnumResolution,
-    ) -> bool {
-        0 <= i <= ids.len()
-            && if i == 0 {
-                res == EnumResolution::Unresolved
-            } else if all_same_enum_id(ids, i as int, ids[0]) {
-                res == EnumResolution::Unique(ids[0])
-            } else {
-                res == EnumResolution::Ambiguous
-            }
-    }
-
-    /// **Absorbing ambiguity:** once `Ambiguous`, any further match stays `Ambiguous`.
-    pub proof fn lemma_enum_ambiguity_is_absorbing(incoming: usize)
-        ensures
-            merge_enum_match_spec(EnumResolution::Ambiguous, incoming)
-                == EnumResolution::Ambiguous,
-    {}
-
-    /// **Distinct-enum collision:** merging a distinct identifier into `Unique(existing)`
-    /// always transitions to `Ambiguous` and never silently overwrites.
-    pub proof fn lemma_enum_distinct_collision_is_ambiguous(existing: usize, incoming: usize)
-        requires
-            incoming != existing,
-        ensures
-            merge_enum_match_spec(EnumResolution::Unique(existing), incoming)
-                == EnumResolution::Ambiguous,
-            merge_enum_match_spec(EnumResolution::Unique(existing), incoming)
-                != EnumResolution::Unique(incoming),
-    {}
-
-    /// **Same-enum idempotence:** merging the same identifier preserves `Unique(id)`.
-    pub proof fn lemma_enum_same_id_is_idempotent(id: usize)
-        ensures
-            merge_enum_match_spec(EnumResolution::Unique(id), id)
-                == EnumResolution::Unique(id),
-    {}
-
-    /// **Single-match soundness:** a first match from `Unresolved` yields `Unique(id)`,
-    /// never `Ambiguous`.
-    pub proof fn lemma_enum_single_match_is_unique(id: usize)
-        ensures
-            merge_enum_match_spec(EnumResolution::Unresolved, id)
-                == EnumResolution::Unique(id),
-            merge_enum_match_spec(EnumResolution::Unresolved, id)
-                != EnumResolution::Ambiguous,
-    {}
 
     /// **Tier precedence soundness:** the highest-precedence non-`Unresolved` tier
     /// always decides, and `Unresolved` is returned iff all four tiers are `Unresolved`.
@@ -258,7 +175,7 @@ crate::verus_only! {
     /// - same-type identity (`Keep`),
     /// - `Null` conversion inside `coerce_scalar` (e.g. `str(None) -> "None"`,
     ///   `bool(None) -> False`; top-level slot coercion guards `Null` separately
-    ///   via [`spec_plan_slot_coerce`]).
+    ///   in core).
     pub open spec fn spec_plan_scalar_coerce(
         target: TargetTypeKind,
         input: InputValKind,
@@ -292,18 +209,6 @@ crate::verus_only! {
         }
     }
 
-    /// Pure specification of top-level slot coercion (null-guarded `apply_range_coercion`):
-    /// `InputValKind::Null` always passes through unchanged as `CoerceAction::Keep`.
-    pub open spec fn spec_plan_slot_coerce(
-        target: TargetTypeKind,
-        input: InputValKind,
-    ) -> CoerceAction {
-        match input {
-            InputValKind::Null => CoerceAction::Keep,
-            _ => spec_plan_scalar_coerce(target, input),
-        }
-    }
-
     /// Pure specification of `map_object_type_value` dispatch (`engine/coerce.rs`).
     ///
     /// Handles `string`, `integer`, and `float` (`double` is mapped to `Float` by
@@ -326,12 +231,10 @@ crate::verus_only! {
         }
     }
 
-    /// Totality, determinism, same-type identity, and `Other` passthrough for
+    /// Same-type identity, and `Other` passthrough for
     /// [`spec_plan_scalar_coerce`].
     pub proof fn lemma_scalar_coerce_soundness(target: TargetTypeKind, input: InputValKind)
         ensures
-            // Determinism
-            spec_plan_scalar_coerce(target, input) == spec_plan_scalar_coerce(target, input),
             // Unknown target range always passes through
             target == TargetTypeKind::Other ==> spec_plan_scalar_coerce(target, input) == CoerceAction::Keep,
             // Same-type identity
@@ -352,18 +255,6 @@ crate::verus_only! {
             spec_plan_scalar_coerce(target, input) != CoerceAction::BoolToInt,
     {}
 
-    /// **Null passthrough invariant:** top-level slot coercion always preserves `Null`
-    /// unchanged (`InputValKind::Null ==> CoerceAction::Keep`).
-    pub proof fn lemma_slot_coerce_null_passthrough(target: TargetTypeKind, input: InputValKind)
-        ensures
-            input == InputValKind::Null
-                ==> spec_plan_slot_coerce(target, input) == CoerceAction::Keep,
-            input != InputValKind::Null
-                ==> spec_plan_slot_coerce(target, input) == spec_plan_scalar_coerce(target, input),
-            target == TargetTypeKind::Other
-                ==> spec_plan_slot_coerce(target, input) == CoerceAction::Keep,
-    {}
-
     /// Soundness of [`spec_plan_map_object_coerce`]: `BoolToInt` fires iff
     /// `(Integer, Bool)`, and `Boolean`/`Decimal`/`Other` pass through unchanged.
     pub proof fn lemma_map_object_coerce_soundness(target: TargetTypeKind, input: InputValKind)
@@ -378,37 +269,6 @@ crate::verus_only! {
 }
 
 // ── Verified executable functions: Enum resolution ───────────────────────────
-
-/// Transition an [`EnumResolution`] when permissible value `incoming` matches.
-#[cfg_attr(verus_keep_ghost, verus_spec(res =>
-    ensures
-        res == merge_enum_match_spec(existing, incoming),
-        // Absorbing ambiguity
-        existing == EnumResolution::Ambiguous ==> res == EnumResolution::Ambiguous,
-        // Single-match soundness
-        existing == EnumResolution::Unresolved ==> res == EnumResolution::Unique(incoming),
-        // Same-enum idempotence
-        existing == EnumResolution::Unique(incoming) ==> res == EnumResolution::Unique(incoming),
-        // Distinct-enum collision detection
-        match existing {
-            EnumResolution::Unique(id) =>
-                (id != incoming) ==> res == EnumResolution::Ambiguous,
-            _ => true,
-        },
-))]
-pub fn merge_enum_match(existing: EnumResolution, incoming: usize) -> EnumResolution {
-    match existing {
-        EnumResolution::Unresolved => EnumResolution::Unique(incoming),
-        EnumResolution::Unique(id) => {
-            if id == incoming {
-                EnumResolution::Unique(id)
-            } else {
-                EnumResolution::Ambiguous
-            }
-        }
-        EnumResolution::Ambiguous => EnumResolution::Ambiguous,
-    }
-}
 
 /// Classify a count of distinct matched permissible-value keys into [`EnumResolution`].
 #[cfg_attr(verus_keep_ghost, verus_spec(res =>
@@ -461,55 +321,6 @@ pub fn select_tier_resolution(
     } else {
         alias_tier
     }
-}
-
-/// Fold [`merge_enum_match`] across a slice of matched permissible-value IDs.
-///
-/// Proves end-to-end invariants:
-/// - Empty slice -> `Unresolved`.
-/// - Single element -> `Unique(matches[0])`.
-/// - Repeated occurrences of the same ID -> `Unique(matches[0])`.
-/// - Any two distinct IDs -> `Ambiguous`.
-#[cfg_attr(verus_keep_ghost, verus_spec(res =>
-    ensures
-        matches.len() == 0 ==> res == EnumResolution::Unresolved,
-        matches.len() == 1 ==> res == EnumResolution::Unique(matches@[0]),
-        matches.len() > 0 && all_same_enum_id(matches@, matches.len() as int, matches@[0])
-            ==> res == EnumResolution::Unique(matches@[0]),
-        has_distinct_enum_ids(matches@, matches.len() as int)
-            ==> res == EnumResolution::Ambiguous,
-        (res == EnumResolution::Ambiguous)
-            <==> has_distinct_enum_ids(matches@, matches.len() as int),
-))]
-pub fn fold_enum_matches(matches: &[usize]) -> EnumResolution {
-    let mut res = EnumResolution::Unresolved;
-    let mut i: usize = 0;
-
-    while i < matches.len() {
-        #[cfg(verus_keep_ghost)]
-        invariant([fold_enum_inv(matches.view(), i, res)]);
-        #[cfg(verus_keep_ghost)]
-        decreases(matches.len() - i);
-
-        res = merge_enum_match(res, matches[i]);
-        i += 1;
-    }
-
-    #[cfg(verus_keep_ghost)]
-    proof! {
-        if matches.len() > 0 {
-            if all_same_enum_id(matches@, matches.len() as int, matches@[0]) {
-                assert(!has_distinct_enum_ids(matches@, matches.len() as int));
-            } else {
-                assert(exists|k: int| 0 <= k < matches.len() && #[trigger] matches@[k] != matches@[0]);
-                let k = choose|k: int| 0 <= k < matches.len() && #[trigger] matches@[k] != matches@[0];
-                assert(matches@[0] != matches@[k]);
-                assert(has_distinct_enum_ids(matches@, matches.len() as int));
-            }
-        }
-    }
-
-    res
 }
 
 // ── Verified executable functions: Type-coercion dispatch ────────────────────
@@ -594,30 +405,6 @@ pub fn plan_scalar_coerce(target: TargetTypeKind, input: InputValKind) -> Coerce
     }
 }
 
-/// Plan top-level slot coercion with the `Null` passthrough invariant:
-/// `InputValKind::Null` always yields `CoerceAction::Keep`.
-#[cfg_attr(verus_keep_ghost, verus_spec(res =>
-    ensures
-        res == spec_plan_slot_coerce(target, input),
-        input == InputValKind::Null ==> res == CoerceAction::Keep,
-        input != InputValKind::Null ==> res == spec_plan_scalar_coerce(target, input),
-        target == TargetTypeKind::Other ==> res == CoerceAction::Keep,
-))]
-pub fn plan_slot_coerce(target: TargetTypeKind, input: InputValKind) -> CoerceAction {
-    match input {
-        InputValKind::Null => CoerceAction::Keep,
-        InputValKind::Bool
-        | InputValKind::Int
-        | InputValKind::BigInt
-        | InputValKind::Float
-        | InputValKind::Decimal
-        | InputValKind::Str
-        | InputValKind::Temporal
-        | InputValKind::Collection
-        | InputValKind::Complex => plan_scalar_coerce(target, input),
-    }
-}
-
 /// Plan `map_object_type_value` coercion for `(target, input)`.
 ///
 /// Mirrors Python `ObjectTransformer.map_object`'s type branch: `string`,
@@ -682,44 +469,6 @@ mod tests {
     ];
 
     #[test]
-    fn enum_single_match_is_unique() {
-        assert_eq!(
-            merge_enum_match(EnumResolution::Unresolved, 3),
-            EnumResolution::Unique(3)
-        );
-        assert_eq!(fold_enum_matches(&[]), EnumResolution::Unresolved);
-        assert_eq!(fold_enum_matches(&[7]), EnumResolution::Unique(7));
-    }
-
-    #[test]
-    fn enum_same_id_is_idempotent() {
-        assert_eq!(
-            merge_enum_match(EnumResolution::Unique(2), 2),
-            EnumResolution::Unique(2)
-        );
-        assert_eq!(fold_enum_matches(&[4, 4, 4]), EnumResolution::Unique(4));
-    }
-
-    #[test]
-    fn enum_distinct_collision_is_ambiguous() {
-        assert_eq!(
-            merge_enum_match(EnumResolution::Unique(0), 1),
-            EnumResolution::Ambiguous
-        );
-        assert_eq!(fold_enum_matches(&[0, 1]), EnumResolution::Ambiguous);
-        assert_eq!(fold_enum_matches(&[0, 0, 2]), EnumResolution::Ambiguous);
-    }
-
-    #[test]
-    fn enum_ambiguity_is_absorbing() {
-        assert_eq!(
-            merge_enum_match(EnumResolution::Ambiguous, 0),
-            EnumResolution::Ambiguous
-        );
-        assert_eq!(fold_enum_matches(&[0, 1, 0]), EnumResolution::Ambiguous);
-    }
-
-    #[test]
     fn resolve_match_count_cases() {
         assert_eq!(resolve_match_count(0), EnumResolution::Unresolved);
         assert_eq!(resolve_match_count(1), EnumResolution::Unique(0));
@@ -759,25 +508,11 @@ mod tests {
         for target in ALL_TARGETS {
             for input in ALL_INPUTS {
                 let scalar = plan_scalar_coerce(target, input);
-                let slot = plan_slot_coerce(target, input);
                 let map_obj = plan_map_object_coerce(target, input);
-
-                // Determinism
-                assert_eq!(scalar, plan_scalar_coerce(target, input));
-                assert_eq!(slot, plan_slot_coerce(target, input));
-                assert_eq!(map_obj, plan_map_object_coerce(target, input));
-
-                // Null passthrough at top-level slot coercion
-                if input == InputValKind::Null {
-                    assert_eq!(slot, CoerceAction::Keep);
-                } else {
-                    assert_eq!(slot, scalar);
-                }
 
                 // Other target always passes through
                 if target == TargetTypeKind::Other {
                     assert_eq!(scalar, CoerceAction::Keep);
-                    assert_eq!(slot, CoerceAction::Keep);
                     assert_eq!(map_obj, CoerceAction::Keep);
                 }
 
