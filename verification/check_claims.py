@@ -29,6 +29,8 @@ PRODUCTION_DIRS = [
     ROOT / "crates/linkml-map-pipeline/src",
 ]
 README = ROOT / "verification/README.md"
+REFERENCE = ROOT / "reference/upstream-python"
+OFF_PATH = "Verified but not on the production path"
 START, END = "<!-- production-claims:start -->", "<!-- production-claims:end -->"
 
 COMMENT_RE = re.compile(r"//[^\n]*|/\*.*?\*/", re.DOTALL)
@@ -44,6 +46,10 @@ FORBIDDEN_RE = re.compile(
 PUB_ITEM_RE = re.compile(r"^\s*pub (?:const )?(?:fn|struct|enum|const) (\w+)", re.MULTILINE)
 TEST_ATTR_RE = re.compile(r"^\s*#\[cfg\((?:all\()?test\b")
 BACKTICK_RE = re.compile(r"`([A-Za-z_][A-Za-z0-9_]*)`")
+# Names shaped like Rust items (CamelCase, or snake_case with an inner
+# underscore). Excludes example values such as `x_` and Python-private names
+# such as `_copy_dict`, which the README quotes without claiming them.
+RUST_NAME_RE = re.compile(r"[A-Z][a-z0-9]+[A-Z][A-Za-z0-9]*|[a-z][a-z0-9]*(?:_[a-z0-9]+)+")
 
 
 def strip_comments(text: str) -> str:
@@ -113,11 +119,42 @@ def check_claims() -> list[str]:
         if len(cells := row.split(" | ")) >= 4 and not set(cells[2]) <= set("- ")
     )
 
+    def mentions(text: str, name: str) -> bool:
+        return re.search(rf"\b{re.escape(name)}\b", text) is not None
+
+    verified = "\n".join(
+        without_tests(strip_comments(path.read_text(encoding="utf-8")))
+        for path in sorted(VERIFIED_SRC.glob("*.rs"))
+    )
+    reference = "\n".join(
+        path.read_text(encoding="utf-8") for path in sorted(REFERENCE.rglob("*.py"))
+    )
+
     cited = sorted({name for name in BACKTICK_RE.findall(proved) if name in items})
     errors = [
         f"README claims verified `{name}`, but no production code references it"
         for name in cited
-        if not re.search(rf"\b{re.escape(name)}\b", production)
+        if not mentions(production, name)
+    ]
+
+    # A stale claim names something that no longer exists anywhere: catch it
+    # rather than skip it.
+    errors += [
+        f"README claims `{name}`, which appears in no verified, production or upstream source"
+        for name in sorted(set(BACKTICK_RE.findall(proved)))
+        if RUST_NAME_RE.fullmatch(name)
+        and not any(mentions(text, name) for text in (verified, production, reference))
+    ]
+
+    # The converse: a public verified item that production never uses and no
+    # other verified item builds on must be declared as off the production path.
+    off_path = readme.split(OFF_PATH, 1)[1].split("\n#", 1)[0] if OFF_PATH in readme else ""
+    errors += [
+        f"`{name}` is verified but unused by production; list it under {OFF_PATH!r}"
+        for name in sorted(items)
+        if not mentions(production, name)
+        and len(re.findall(rf"\b{re.escape(name)}\b", verified)) <= 1
+        and not mentions(off_path, name)
     ]
     print(f"Checked {len(cited)} verified item(s) cited as production claims.")
     return errors

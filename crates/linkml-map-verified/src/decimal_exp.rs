@@ -18,10 +18,6 @@ pub const MAX_EMAX: i64 = 999_999_999_999_999_999;
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const MIN_ETINY: i64 = -1_999_999_999_999_999_997;
 
-/// Symmetric magnitude bound matching [`MAX_EMAX`].
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-pub const MAX_EXP: i64 = MAX_EMAX;
-
 /// Default context precision (`prec = 28`).
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const CONTEXT_PRECISION: usize = 28;
@@ -116,69 +112,6 @@ pub fn checked_add_exp_range(a: i64, b: i64, min_exp: i64, max_exp: i64) -> Opti
     }
 }
 
-/// Checked exponent subtraction within an arbitrary inclusive `[min_exp, max_exp]` range.
-///
-/// Overflow-free for all `i64` inputs. Returns `Some(a - b)` iff `min_exp <= a - b <= max_exp`
-/// in mathematical integer arithmetic.
-#[cfg_attr(verus_keep_ghost, verus_spec(ret =>
-    ensures
-        match ret {
-            Some(r) => r as int == a as int - b as int
-                && (min_exp as int) <= (r as int)
-                && (r as int) <= (max_exp as int),
-            None => (a as int - b as int) < (min_exp as int)
-                || (a as int - b as int) > (max_exp as int),
-        }
-))]
-pub fn checked_sub_exp_range(a: i64, b: i64, min_exp: i64, max_exp: i64) -> Option<i64> {
-    let diff: i128 = (a as i128) - (b as i128);
-    if diff >= (min_exp as i128) && diff <= (max_exp as i128) {
-        Some(diff as i64)
-    } else {
-        None
-    }
-}
-
-/// Checked exponent addition within the symmetric inclusive range `[-limit, limit]`.
-///
-/// Overflow-free for all `i64` inputs (returns `None` if `limit < 0`).
-#[cfg_attr(verus_keep_ghost, verus_spec(ret =>
-    ensures
-        match ret {
-            Some(r) => r as int == a as int + b as int
-                && -(limit as int) <= (r as int)
-                && (r as int) <= (limit as int),
-            None => (a as int + b as int) < -(limit as int)
-                || (a as int + b as int) > (limit as int),
-        }
-))]
-pub fn checked_add_exp(a: i64, b: i64, limit: i64) -> Option<i64> {
-    if limit < 0 {
-        return None;
-    }
-    checked_add_exp_range(a, b, -limit, limit)
-}
-
-/// Checked exponent subtraction within the symmetric inclusive range `[-limit, limit]`.
-///
-/// Overflow-free for all `i64` inputs (returns `None` if `limit < 0`).
-#[cfg_attr(verus_keep_ghost, verus_spec(ret =>
-    ensures
-        match ret {
-            Some(r) => r as int == a as int - b as int
-                && -(limit as int) <= (r as int)
-                && (r as int) <= (limit as int),
-            None => (a as int - b as int) < -(limit as int)
-                || (a as int - b as int) > (limit as int),
-        }
-))]
-pub fn checked_sub_exp(a: i64, b: i64, limit: i64) -> Option<i64> {
-    if limit < 0 {
-        return None;
-    }
-    checked_sub_exp_range(a, b, -limit, limit)
-}
-
 /// Checked shift of an exponent by a non-negative `delta: usize` within `[min_exp, max_exp]`.
 ///
 /// Overflow-free for all `i64` / `usize` inputs.
@@ -199,26 +132,6 @@ pub fn checked_shift_exp_range(exp: i64, delta: usize, min_exp: i64, max_exp: i6
     } else {
         None
     }
-}
-
-/// Checked shift of an exponent by a non-negative `delta: usize` within `[-limit, limit]`.
-///
-/// Overflow-free for all `i64` / `usize` inputs (returns `None` if `limit < 0`).
-#[cfg_attr(verus_keep_ghost, verus_spec(ret =>
-    ensures
-        match ret {
-            Some(r) => r as int == exp as int + delta as int
-                && -(limit as int) <= (r as int)
-                && (r as int) <= (limit as int),
-            None => (exp as int + delta as int) < -(limit as int)
-                || (exp as int + delta as int) > (limit as int),
-        }
-))]
-pub fn checked_shift_exp(exp: i64, delta: usize, limit: i64) -> Option<i64> {
-    if limit < 0 {
-        return None;
-    }
-    checked_shift_exp_range(exp, delta, -limit, limit)
 }
 
 /// Validate a parsed Python decimal exponent (`raw_exp - frac_len`) against
@@ -311,22 +224,6 @@ pub fn normalize_drop_count(exp: i64, coeff_len: usize) -> Option<i64> {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
-
-    #[test]
-    fn checked_add_and_sub_extreme_bounds() {
-        assert_eq!(checked_add_exp(i64::MAX, 1, MAX_EXP), None);
-        assert_eq!(checked_add_exp(i64::MIN, -1, MAX_EXP), None);
-        assert_eq!(checked_add_exp(0, 0, -1), None);
-        assert_eq!(checked_add_exp(MAX_EXP, 0, MAX_EXP), Some(MAX_EXP));
-        assert_eq!(checked_add_exp(MAX_EXP, 1, MAX_EXP), None);
-        assert_eq!(checked_sub_exp(i64::MIN, 1, MAX_EXP), None);
-        assert_eq!(checked_sub_exp(i64::MAX, -1, MAX_EXP), None);
-        assert_eq!(checked_sub_exp(0, MAX_EXP, MAX_EXP), Some(-MAX_EXP));
-        assert_eq!(checked_sub_exp(-1, MAX_EXP, MAX_EXP), None);
-        assert_eq!(checked_shift_exp(MAX_EXP - 5, 5, MAX_EXP), Some(MAX_EXP));
-        assert_eq!(checked_shift_exp(MAX_EXP - 5, 6, MAX_EXP), None);
-        assert_eq!(checked_shift_exp(0, 0, -1), None);
-    }
 
     #[test]
     fn validate_parsed_exp_boundaries() {

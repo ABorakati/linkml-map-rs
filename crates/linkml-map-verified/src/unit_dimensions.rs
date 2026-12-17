@@ -4,8 +4,8 @@
 //! - Under `cargo`, they compile to zero-dependency Rust directly into `linkml-map-core`.
 //! - Under Verus, every function and algebraic law is formally verified against
 //!   exact mathematical specifications:
-//!   - `scalar_dim_of` / `from_scalar_dim` form a verified round-trip bijection on ratio-eligible
-//!     dimensions while excluding affine/composite dimensions (`Temperature`, `Pressure`, `Ratio`).
+//!   - `scalar_dim_of` is proved injective on ratio-eligible dimensions (its spec inverse is
+//!     `spec_from_scalar_dim`) while excluding affine/composite dimensions (`Temperature`, `Pressure`, `Ratio`).
 //!   - `classify_bridge` and `check_conversion_with_bridge` verify substance-bridge soundness
 //!     (distinct dimensions required, substance parameters required, matching denominators required,
 //!     and exact symmetry/invertibility of every bridge).
@@ -122,7 +122,7 @@ crate::verus_only! {
         }
     }
 
-    /// Specification of [`from_scalar_dim`].
+    /// Inverse of [`scalar_dim_of`] on ratio-eligible dimensions (spec only).
     pub open spec fn spec_from_scalar_dim(s: ScalarDim) -> Dimension {
         match s {
             ScalarDim::Length => Dimension::Length,
@@ -385,25 +385,6 @@ pub fn scalar_dim_of(dim: Dimension) -> Option<ScalarDim> {
     }
 }
 
-/// Embed a [`ScalarDim`] back into [`Dimension`].
-#[cfg_attr(verus_keep_ghost, verus_spec(ret =>
-    ensures
-        ret == spec_from_scalar_dim(s),
-))]
-pub fn from_scalar_dim(s: ScalarDim) -> Dimension {
-    match s {
-        ScalarDim::Length => Dimension::Length,
-        ScalarDim::Mass => Dimension::Mass,
-        ScalarDim::Volume => Dimension::Volume,
-        ScalarDim::AmountOfSubstance => Dimension::AmountOfSubstance,
-        ScalarDim::Time => Dimension::Time,
-        ScalarDim::Activity => Dimension::Activity,
-        ScalarDim::EnzymeActivity => Dimension::EnzymeActivity,
-        ScalarDim::Equivalents => Dimension::Equivalents,
-        ScalarDim::Count => Dimension::Count,
-    }
-}
-
 /// Construct a [`Dimension::Ratio`] from numerator and denominator dimensions
 /// when both are ratio-eligible scalar dimensions.
 #[cfg_attr(verus_keep_ghost, verus_spec(ret =>
@@ -581,10 +562,6 @@ mod tests {
 
     #[test]
     fn scalar_dim_roundtrip_and_exclusions() {
-        for &s in &ALL_SCALARS {
-            let d = from_scalar_dim(s);
-            assert_eq!(scalar_dim_of(d), Some(s));
-        }
         assert_eq!(scalar_dim_of(Dimension::Temperature), None);
         assert_eq!(scalar_dim_of(Dimension::Pressure), None);
         let ratio = Dimension::Ratio(RatioDim {

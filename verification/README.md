@@ -65,6 +65,7 @@ into the table above) or delete them.
 
 | Module | Items |
 | --- | --- |
+| `model.rs` | `select_branch`: the executable twin of the model's `spec_select_branch`, proved equal to it. Only [`tests/slot_precedence_link.rs`](../crates/linkml-map-core/tests/slot_precedence_link.rs) calls it, to compare the engine with the model. |
 | `slot_precedence.rs` | `classify_slot_strategy`: the shared model's branch, restricted to value / expr / populated_from / sources (`Omit` is the implicit copy of an absent column). The engine dispatches through its own `if` chain; [`tests/slot_precedence_link.rs`](../crates/linkml-map-core/tests/slot_precedence_link.rs) runs the engine on all 32 combinations against it, and on all 256 field/row combinations against the model's executable twin. |
 
 ### Shared semantic model (`crates/linkml-map-verified/src/model.rs`)
