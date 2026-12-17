@@ -86,10 +86,16 @@ struct TypedWalk {
 
 /// An index over a source container, mapping identifiers to their objects.
 ///
-/// `ObjectIndex` is `Send + Sync` — its fields hold only `String`s, [`Value`]s and the shared,
-/// immutable [`ProxyWorld`] — so a single built index can be wrapped in `Arc` and shared across
-/// rayon / tokio worker threads without any per-row cloning of the index data. The proxy cache
-/// of upstream's index is per thread (see [`crate::value::ProxyObject`]).
+/// `ObjectIndex` is `Send + Sync` — its fields hold only `String`s, [`Value`]s and the shared
+/// [`ProxyWorld`], whose objects sit behind locks — so a single built index can be wrapped in
+/// `Arc` and shared across rayon / tokio worker threads without any per-row cloning of the index
+/// data. The proxy cache of upstream's index is per thread (see [`crate::value::ProxyObject`]).
+///
+/// The objects are upstream's mutable `DynObj`s: an unrestricted statement block that assigns to
+/// a referenced object's slot changes the object in the index
+/// ([`crate::value::ProxyObject::set_attr`]), and every later read sees it. Rows that share an
+/// index must then be mapped one after another, in order, as upstream's single `map_object`
+/// call does (the pipeline does so whenever unrestricted evaluation is on).
 #[derive(Debug, Default, Clone)]
 pub struct ObjectIndex {
     /// Flat `identifier -> resolved object` (object carries its id field).
@@ -443,18 +449,26 @@ impl ObjectIndex {
         self.by_id.get(id)
     }
 
-    /// Look up an object by exactly its class and identifier, without
+    /// `f` of the object of exactly this class and identifier, without
     /// [`ObjectIndex::get`]'s fallback to an object of another class: upstream's
-    /// `_source_object_cache.get((class, id))`.
-    // gate:internal — engine-only helper, not part of the binding-consumed surface.
-    pub fn get_in_class(&self, class: &str, id: &str) -> Option<&Value> {
+    /// `_source_object_cache.get((class, id))`, as it is now (a statement block may have
+    /// assigned to it; see [`crate::value::ProxyObject::set_attr`]).
+    // gate:internal — engine-only reader, not part of the binding-consumed surface.
+    pub fn read_in_class<R>(
+        &self,
+        class: &str,
+        id: &str,
+        f: impl FnOnce(&Value) -> R,
+    ) -> Option<R> {
         if self.typed_built {
             // The key is the *string* `str(fk_value)`: an object whose identifier is an integer
             // is never found by it.
             let key = KeyPart::Py(crate::value::PyKey::Str(id.to_owned()));
-            return self.world.objects.get(class)?.get(&key).map(|n| n.attrs());
+            return self.world.objects.get(class)?.get(&key).map(|n| n.read(f));
         }
-        self.by_class_id.get(&(class.to_string(), id.to_string()))
+        self.by_class_id
+            .get(&(class.to_string(), id.to_string()))
+            .map(f)
     }
 
     /// True if `id` is a known identifier in the flat index.

@@ -33,6 +33,7 @@ mod merged_row_tests;
 pub mod object_index;
 mod pivot;
 mod populated_from;
+mod source_items;
 mod source_slots;
 mod sources;
 pub mod units;
@@ -41,6 +42,7 @@ pub use content_id::ContentIds;
 pub use lookup_index::{LookupIndex, LookupIndexRef};
 pub use object_index::ObjectIndex;
 // gate:internal — engine plan table, not part of the binding-consumed surface.
+use source_items::{RowEdit, SourceItems};
 pub use source_slots::SourceSlots;
 
 use indexmap::IndexMap;
@@ -294,7 +296,28 @@ struct RowBindings<'m>(
     /// Over a typed index, upstream's `Bindings` of the row's own slots (see [`ProxyRow`]),
     /// made with the row's first `expr:`.
     std::cell::OnceCell<Option<Rc<ProxyRow>>>,
+    /// The keyings a nested block made of this same row while a slot was derived (see
+    /// [`SourceItems`]).
+    std::cell::RefCell<Vec<RowEdit>>,
 );
+
+impl RowBindings<'_> {
+    /// The row changed under the bindings (a keying, see [`SourceItems`]): later reads see
+    /// `row`.
+    ///
+    /// PARITY: upstream binds a name on its first read and keeps it (`Bindings.bindings`).
+    /// Without an index the bound value is the row's own object, so it changes with the row:
+    /// the eager bindings here are rebuilt. Over a typed index it is the proxy's copy, made
+    /// when the name was bound: a bound name keeps its value, and only names bound later (and
+    /// `src` of a statement block, which rebinds every name) read the changed row.
+    fn row_changed(&mut self, row: &IndexMap<String, Value>) {
+        self.0.take();
+        if let Some(Some(proxy)) = self.4.get() {
+            let proxy = Rc::new(proxy.with_row(row.clone()));
+            self.4 = std::cell::OnceCell::from(Some(proxy));
+        }
+    }
+}
 
 /// Why [`ObjectTransformer::unresolved_join`] cannot resolve a join alias.
 enum JoinFailure {
@@ -823,20 +846,28 @@ impl<'s> ObjectTransformer<'s> {
                 .unwrap_or(class_deriv.name.as_str());
             MergedRow::prejoin(self, primary, source_map, class_deriv)
         });
-        let row = RowBindings(
+        let mut row = RowBindings(
             Default::default(),
             Default::default(),
             Default::default(),
             prejoin.as_ref(),
             Default::default(),
+            Default::default(),
         );
+        // PARITY: `_reshape_collection` keys the row's own items in place (see `source_items`).
+        let mut items =
+            SourceItems::for_block(class_deriv, index.is_some_and(ObjectIndex::is_typed));
 
         for (_, slot_deriv) in slot_derivations {
             let slot_name = slot_deriv.name.as_str();
+            let current = items
+                .as_ref()
+                .and_then(SourceItems::row)
+                .unwrap_or(source_map);
             let v = self
                 .derive_slot(
                     slot_deriv,
-                    source_map,
+                    current,
                     source_type,
                     class_deriv,
                     index,
@@ -849,6 +880,22 @@ impl<'s> ObjectTransformer<'s> {
                     slot: slot_name.to_string(),
                     cause: e.to_string(),
                 })?;
+            if let Some(items) = items.as_mut() {
+                let nested = row.5.take();
+                let edits = self.note_source_items(
+                    items,
+                    slot_deriv,
+                    class_deriv,
+                    source_type,
+                    source_map,
+                    &v,
+                    &mut tgt_attrs,
+                    nested,
+                );
+                if !edits.is_empty() {
+                    row.row_changed(items.row().unwrap_or(source_map));
+                }
+            }
             tgt_attrs.insert(slot_name.to_string(), v);
         }
         // Remove hidden slots from output (they exist only for slot() references).
@@ -875,25 +922,35 @@ impl<'s> ObjectTransformer<'s> {
         class_deriv: &ClassDerivation,
         index: Option<&ObjectIndex>,
         merged: Option<&MergedRow<'_>>,
+        sink: Option<&std::cell::RefCell<Vec<RowEdit>>>,
     ) -> Result<Value> {
         let empty_map = IndexMap::new();
         let slot_derivations = class_deriv.slot_derivations.as_ref().unwrap_or(&empty_map);
 
         let mut tgt_attrs: IndexMap<String, Value> =
             IndexMap::with_capacity(slot_derivations.len());
-        let row = RowBindings(
+        let mut row = RowBindings(
             Default::default(),
             Default::default(),
             Default::default(),
             merged,
             Default::default(),
+            Default::default(),
         );
+        // PARITY: `_reshape_collection` keys the row's own items in place (see `source_items`);
+        // the keyings go to the enclosing block (`sink`) when it maps the same row.
+        let mut items =
+            SourceItems::for_block(class_deriv, index.is_some_and(ObjectIndex::is_typed));
         for (_, slot_deriv) in slot_derivations {
             let slot_name = slot_deriv.name.as_str();
+            let current = items
+                .as_ref()
+                .and_then(SourceItems::row)
+                .unwrap_or(source_map);
             let v = self
                 .derive_slot(
                     slot_deriv,
-                    source_map,
+                    current,
                     source_type,
                     class_deriv,
                     index,
@@ -907,6 +964,26 @@ impl<'s> ObjectTransformer<'s> {
                     slot: slot_name.to_string(),
                     cause: e.to_string(),
                 })?;
+            if let Some(items) = items.as_mut() {
+                let nested = row.5.take();
+                let edits = self.note_source_items(
+                    items,
+                    slot_deriv,
+                    class_deriv,
+                    source_type,
+                    source_map,
+                    &v,
+                    &mut tgt_attrs,
+                    nested,
+                );
+                if !edits.is_empty() {
+                    row.row_changed(items.row().unwrap_or(source_map));
+                    // The enclosing block maps the same row.
+                    if let Some(sink) = sink {
+                        sink.borrow_mut().extend(edits);
+                    }
+                }
+            }
             tgt_attrs.insert(slot_name.to_string(), v);
         }
         // PARITY: object_transformer.py::map_object (a19eb095) — only `hide`
@@ -1088,6 +1165,7 @@ impl<'s> ObjectTransformer<'s> {
                 index,
                 row.3,
                 target_type,
+                &row.5,
             )?;
             (v, None)
         } else {
@@ -1272,6 +1350,25 @@ impl<'s> ObjectTransformer<'s> {
         match index {
             Some(index) => coercions.resolve_enum_value(v, &index, target, self.strict),
             None => Ok(v),
+        }
+    }
+
+    /// Whether [`Self::resolve_enum_value`] resolves the slot's values against a target enum
+    /// (`_target_enum_index(...)` is not `None`), which rebuilds every list and dict it meets.
+    fn has_target_enum_index(
+        &self,
+        slot_deriv: &SlotDerivation,
+        class_deriv: &ClassDerivation,
+        ts: Option<&TargetSlot>,
+    ) -> bool {
+        let (Some(target), Some(coercions)) = (self.target_schema, self.target_coercions()) else {
+            return false;
+        };
+        match ts.and_then(|t| t.enums.iter().find(|(range, _)| *range == slot_deriv.range)) {
+            Some((_, index)) => index.is_some(),
+            None => coercions
+                .enum_index(target, &class_deriv.name, slot_deriv)
+                .is_some(),
         }
     }
 
@@ -2605,6 +2702,7 @@ impl<'s> ObjectTransformer<'s> {
     /// Object-derivation slots that additionally need dict reshape should be
     /// expressed via `dictionary_key` on the outer slot; callers may chain
     /// that separately.
+    #[allow(clippy::too_many_arguments)]
     fn derive_nested_objects(
         &self,
         slot_deriv: &SlotDerivation,
@@ -2613,6 +2711,7 @@ impl<'s> ObjectTransformer<'s> {
         index: Option<&ObjectIndex>,
         merged: Option<&MergedRow<'_>>,
         target_type: Option<&str>,
+        edits: &std::cell::RefCell<Vec<RowEdit>>,
     ) -> Result<Value> {
         let cls_derivations = match &slot_deriv.class_derivations {
             Some(v) => v,
@@ -2678,6 +2777,8 @@ impl<'s> ObjectTransformer<'s> {
                         cls_deriv,
                         index,
                         Some(&merged_row),
+                        // Not modelled: the merged row is a copy (see `source_items`).
+                        None,
                     )?
                 }
                 // The nested derivation reads the parent row as it is (a merge stays one).
@@ -2687,6 +2788,7 @@ impl<'s> ObjectTransformer<'s> {
                     cls_deriv,
                     index,
                     merged,
+                    Some(edits),
                 )?,
             };
             // PARITY: object_transformer.py::_derive_nested_objects (09667a6, refs #264).
@@ -3232,7 +3334,7 @@ fn find_enum_derivation<'a>(
 /// are emitted as [`Value::Float`] to match that observable behaviour (even for
 /// whole numbers like `1.0`).
 fn float_to_value(f: f64) -> Value {
-    Value::Float(f)
+    Value::Float(crate::pynum::nan::new_float(f))
 }
 
 // ── Join key helpers (mirrors Python `_resolve_joined_row`) ──────────────────
@@ -3562,7 +3664,7 @@ fn apply_aggregation(agg: &AggregationOperation, value: Value, slot: &str) -> Re
             if n.is_empty() {
                 Value::Null
             } else {
-                Value::Float(n.iter().sum::<f64>() / n.len() as f64)
+                float_to_value(n.iter().sum::<f64>() / n.len() as f64)
             }
         }
         A::Min | A::Max => {
@@ -3597,7 +3699,7 @@ fn apply_aggregation(agg: &AggregationOperation, value: Value, slot: &str) -> Re
                 if n.len() % 2 == 1 {
                     float_to_value(n[mid])
                 } else {
-                    Value::Float((n[mid - 1] + n[mid]) / 2.0)
+                    float_to_value((n[mid - 1] + n[mid]) / 2.0)
                 }
             }
         }
@@ -6610,13 +6712,8 @@ mod tests {
     /// hands a string-ranged item back unchanged, so the keyed slot and the source row share
     /// it. A later slot reading the same source field then sees the items without the key
     /// (upstream v0.6.0: `items2` is `[{"name": "x"}]`), and a second keyed slot raises
-    /// `KeyError: 'id'`. Rust reads the source row through `&IndexMap` and keys a copy, so
-    /// `items2` keeps `id`. Matching it needs object identity through `map_object` (which
-    /// items come back as the same object depends on range, mappings and coercion); suggested
-    /// as an upstream issue instead.
+    /// `KeyError: 'id'` (see `source_items`).
     #[test]
-    #[ignore = "bug: upstream's dictionary_key reshape deletes the key from the source items, \
-                which a later slot reading the same field observes"]
     fn reshape_deletes_the_key_from_the_source_items() {
         let items = vec![rec(&[
             ("id", Value::Str("a".into())),
@@ -6648,6 +6745,100 @@ mod tests {
         match reshape_raw_slots(items, vec![keyed, twice]) {
             Err(Error::SlotTransform { cause, .. }) => assert_eq!(cause, "KeyError: 'id'"),
             other => panic!("expected a KeyError, got {other:?}"),
+        }
+    }
+
+    /// The keyings reach every value that is the same dicts, before and after, and only the
+    /// last item of a repeated key loses it (`{v1[k]: v1 for v1 in v}` keeps the last). Upstream
+    /// v0.6.0 over `items: [{id: a, name: x}, {id: a, name: y}, {id: b, name: w}]` gives
+    /// `plain: [{id: a}, {}, {}]`, `byid: {a: {}, b: {}}` and
+    /// `byname: {x: {id: a}, y: {}, w: {}}`. Without an index an expression's `{items}` is the
+    /// row's own list, so one before the keying loses the keys too, as one after it does (corpus
+    /// case `facdcfa03ad7`; over a typed index its value is a copy, case `cad074562702`).
+    #[test]
+    fn reshape_keyings_reach_every_value_holding_the_items() {
+        let s = |x: &str| Value::Str(x.into());
+        let items = vec![
+            rec(&[("id", s("a")), ("name", s("x"))]),
+            rec(&[("id", s("a")), ("name", s("y"))]),
+            rec(&[("id", s("b")), ("name", s("w"))]),
+        ];
+        let slot = |name: &str, key: Option<&str>| SlotDerivation {
+            name: name.into(),
+            populated_from: Some("items".into()),
+            dictionary_key: key.map(Into::into),
+            ..Default::default()
+        };
+        let expr = |name: &str| SlotDerivation {
+            name: name.into(),
+            expr: Some("{items}".into()),
+            ..Default::default()
+        };
+        let out = reshape_raw_slots(
+            items,
+            vec![
+                expr("before"),
+                slot("plain", None),
+                slot("byid", Some("id")),
+                slot("byname", Some("name")),
+                expr("after"),
+            ],
+        )
+        .unwrap();
+        let Value::Map(out) = out else {
+            panic!("expected a record")
+        };
+        let empty = || rec(&[]);
+        let plain = Value::List(vec![rec(&[("id", s("a"))]), empty(), empty()]);
+        assert_eq!(out["before"], plain);
+        assert_eq!(out["plain"], plain);
+        assert_eq!(out["after"], plain);
+        assert_eq!(out["byid"], rec(&[("a", empty()), ("b", empty())]));
+        assert_eq!(
+            out["byname"],
+            rec(&[
+                ("x", rec(&[("id", s("a"))])),
+                ("y", empty()),
+                ("w", empty())
+            ])
+        );
+    }
+
+    /// Only items handed on unchanged are the row's: a spec `range` coerces them to new dicts
+    /// (`_coerce_datatype`), and a hidden slot is not reshaped. Upstream v0.6.0 keeps `id` in
+    /// `p` after either.
+    #[test]
+    fn reshape_of_rebuilt_or_hidden_items_leaves_the_row_alone() {
+        let items = vec![rec(&[
+            ("id", Value::Str("a".into())),
+            ("name", Value::Str("x".into())),
+        ])];
+        let plain = SlotDerivation {
+            name: "p".into(),
+            populated_from: Some("items".into()),
+            ..Default::default()
+        };
+        for keyed in [
+            SlotDerivation {
+                range: Some("date".into()),
+                ..Default::default()
+            },
+            SlotDerivation {
+                hide: Some(true),
+                ..Default::default()
+            },
+        ] {
+            let keyed = SlotDerivation {
+                name: "k".into(),
+                populated_from: Some("items".into()),
+                dictionary_key: Some("id".into()),
+                ..keyed
+            };
+            let out = reshape_raw_slots(items.clone(), vec![keyed, plain.clone()]).unwrap();
+            let Value::Map(out) = out else {
+                panic!("expected a record")
+            };
+            assert_eq!(out["p"], Value::List(items.clone()));
         }
     }
 

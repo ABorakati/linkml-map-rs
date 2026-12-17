@@ -184,13 +184,15 @@ pub(super) fn int_fast_path(op: BinOp, a: i64, b: i64) -> Option<Value> {
 /// operators with limits, errors or a retry path).
 #[inline]
 pub(super) fn float_fast_path(op: BinOp, a: f64, b: f64) -> Option<Value> {
-    match op {
-        BinOp::Add => Some(Value::Float(a + b)),
-        BinOp::Sub => Some(Value::Float(a - b)),
-        BinOp::Mul => Some(Value::Float(a * b)),
-        BinOp::Div if b != 0.0 => Some(Value::Float(a / b)),
-        _ => None,
-    }
+    let r = match op {
+        BinOp::Add => a + b,
+        BinOp::Sub => a - b,
+        BinOp::Mul => a * b,
+        BinOp::Div if b != 0.0 => a / b,
+        _ => return None,
+    };
+    // A float operator makes a new object (see `crate::pynum::nan`).
+    Some(Value::Float(pynum::nan::new_float(r)))
 }
 
 /// What the `i64` fast path of an integer operator made of its operands.
@@ -298,7 +300,7 @@ fn big_int_binary(op: BinOp, a: IntRef<'_>, b: IntRef<'_>) -> ExprResult<Option<
             if b.is_negative() {
                 // `float(a) ** float(b)`; either conversion may overflow.
                 let (x, y) = (pynum::to_f64(a)?, pynum::to_f64(b)?);
-                return Ok(Some(float_pow(x, y)?));
+                return Ok(Some(float_pow(x, y)?.into_new_object()));
             }
             value(pynum::pow(a, b)?)
         }
@@ -430,7 +432,8 @@ fn float_binary(op: BinOp, a: f64, b: f64) -> ExprResult<Option<Value>> {
             return Ok(None);
         }
     };
-    Ok(Some(v))
+    // A float operator makes a new object (see `crate::pynum::nan`).
+    Ok(Some(v.into_new_object()))
 }
 
 /// Numeric retry path: both operands coerced to f64.

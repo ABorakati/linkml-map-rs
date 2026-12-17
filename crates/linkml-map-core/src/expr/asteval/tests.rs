@@ -451,3 +451,50 @@ fn non_ascii_identifiers_follow_cpython_normalisation() {
         Value::Null
     );
 }
+
+/// Which NaN object a value is, as `asteval` 1.0.10 under linkml-map 0.6.0 sees it on the row
+/// `{a: [.nan, 1.0], b: .nan, c: .NaN}` (PyYAML's one `nan_value`): container comparison, `in`,
+/// `list.count`/`index`, `is` and dict keys see one object, and a float operation makes a new
+/// one.
+#[test]
+fn nan_identity_follows_the_object() {
+    let nan = Value::Float(crate::pynum::nan::YAML_NAN);
+    let src = IndexMap::from([
+        (
+            "a".to_string(),
+            Value::List(vec![nan.clone(), Value::Float(1.0)]),
+        ),
+        ("b".to_string(), nan.clone()),
+        ("c".to_string(), nan),
+    ]);
+    let b = Value::Bool;
+    for (text, want) in [
+        ("target = [src.b] == [src.c]", b(true)),
+        ("x = src.b\ntarget = [x] == [x]", b(true)),
+        ("target = src.b == src.b", b(false)),
+        ("target = src.b in src.a", b(true)),
+        ("target = src.a.count(src.b)", int(1)),
+        ("target = src.a.index(src.b)", int(0)),
+        ("target = src.b is src.c", b(true)),
+        ("target = len({src.b, src.c})", int(1)),
+        (
+            "d = {}\nd[src.b] = 1\nd[src.c] = 2\ntarget = len(d)",
+            int(1),
+        ),
+        ("target = (src.b, 1) == (src.c, 1)", b(true)),
+        ("target = [src.b.real] == [src.b]", b(true)),
+        ("target = [min(src.b, 1)] == [src.b]", b(true)),
+        ("target = [src.b + 0] == [src.b]", b(false)),
+        ("target = [-src.b] == [src.b]", b(false)),
+        ("target = [src.b * 1] == [src.b]", b(false)),
+        ("target = [abs(src.b)] == [src.b]", b(false)),
+        ("target = [fabs(src.b)] == [src.b]", b(false)),
+        ("target = [round(src.b, 2)] == [src.b]", b(false)),
+        ("target = [sum([src.b])] == [src.b]", b(false)),
+        ("x = float('nan')\ntarget = [x] == [x]", b(true)),
+        ("target = [float('nan')] == [float('nan')]", b(false)),
+        ("target = copysign(1, src.b)", Value::Float(-1.0)),
+    ] {
+        assert_eq!(run_with(text, src.clone()).unwrap(), want, "{text}");
+    }
+}

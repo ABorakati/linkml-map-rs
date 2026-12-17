@@ -1,0 +1,10 @@
+persons:
+- id: A
+  x: 1
+  y: LA
+  c: 2
+- id: B
+  x: 1
+  y: LB
+  c: 2
+- id: C

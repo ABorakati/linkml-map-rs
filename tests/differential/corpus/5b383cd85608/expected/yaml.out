@@ -1,0 +1,12 @@
+p:
+- name: x
+- name: y
+nest:
+  kk:
+    a:
+      name: x
+    b:
+      name: y
+q:
+- name: x
+- name: y

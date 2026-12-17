@@ -1,0 +1,28 @@
+{
+ "id": "https://example.org/spec",
+ "class_derivations": {
+  "Row": {
+   "populated_from": "Row",
+   "slot_derivations": {
+    "x": {
+     "expr": "[b] == [b]"
+    },
+    "y": {
+     "expr": "b in a"
+    },
+    "z": {
+     "expr": "[b + 0] == [b]"
+    },
+    "w": {
+     "expr": "b is c"
+    },
+    "v": {
+     "expr": "[max(a)] == [c]"
+    },
+    "u": {
+     "expr": "[float('nan')] == [float('nan')]"
+    }
+   }
+  }
+ }
+}

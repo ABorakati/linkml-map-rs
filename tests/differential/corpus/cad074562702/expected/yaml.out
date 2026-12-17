@@ -1,0 +1,16 @@
+a:
+- id: a
+  name: x
+- id: b
+  name: y
+k:
+  a:
+    name: x
+  b:
+    name: y
+b:
+- name: x
+- name: y
+c:
+- name: x
+- name: y

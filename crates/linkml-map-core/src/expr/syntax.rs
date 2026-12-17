@@ -314,7 +314,11 @@ fn is_identical(left_node: &Ast, left: &Value, right_node: &Ast, right: &Value) 
         (Value::Bool(a), Value::Bool(b)) => a == b,
         (Value::Int(a), Value::Int(b)) => a == b && ((-5..=256).contains(a) || same_reference()),
         (Value::Str(a), Value::Str(b)) => a == b && (is_cached_str(a) || same_reference()),
-        (Value::Float(a), Value::Float(b)) => a.to_bits() == b.to_bits() && same_reference(),
+        // A NaN carries its object (`crate::pynum::nan`); another float only when read twice.
+        (Value::Float(a), Value::Float(b)) => {
+            crate::pynum::nan::same_nan_object(*a, *b)
+                || (a.to_bits() == b.to_bits() && same_reference())
+        }
         (Value::List(_), Value::List(_)) => left == right && same_reference(),
         // The empty tuple is a singleton.
         (Value::Tuple(a), Value::Tuple(b)) => {

@@ -1,0 +1,25 @@
+{
+ "id": "https://example.org/spec",
+ "class_derivations": {
+  "Row": {
+   "populated_from": "Row",
+   "slot_derivations": {
+    "x": {
+     "expr": "x = src.b\ntarget = [x] == [src.c]"
+    },
+    "y": {
+     "expr": "target = src.a.count(src.b)"
+    },
+    "z": {
+     "expr": "target = [abs(src.b)] == [src.b]"
+    },
+    "w": {
+     "expr": "target = len({src.b, src.c})"
+    },
+    "v": {
+     "expr": "target = copysign(1, src.b)"
+    }
+   }
+  }
+ }
+}

@@ -26,21 +26,26 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, PoisonError, RwLock};
 
 use indexmap::IndexMap;
 
 use super::{PyDict, PyKey, Value, dict_value};
 
 /// A `dynamic_object` instance: the `DynObj` a proxy shadows.
+///
+/// The object is mutable, as a Python object is: `ProxyObject.__setattr__` writes through to it
+/// ([`ProxyObject::set_attr`]), and every proxy of it, and the index holding it, sees the change.
+/// A lock keeps the node `Send + Sync`; it is only ever taken for one read or one write, never
+/// across a call that could take another.
 #[derive(Debug)]
 pub struct DynNode {
     /// The schema class (`_db._class_map[type(obj).__name__].name`).
     class: String,
     /// `vars(obj)`, as `dynamic_object` holds it: a [`Value::Map`]. An inlined object in it is
     /// still a map; whether it is a `DynObj` follows from the slot's range (see [`dyn_shape`]).
-    attrs: Value,
+    attrs: RwLock<Value>,
     /// The object's identity, which `str(obj)` exposes for a nested object (its address).
     node: u64,
 }
@@ -50,30 +55,43 @@ impl DynNode {
     pub(crate) fn new(class: impl Into<String>, attrs: Value, node: u64) -> Self {
         Self {
             class: class.into(),
-            attrs,
+            attrs: RwLock::new(attrs),
             node,
         }
     }
 
-    /// The object as a map value.
-    pub(crate) fn attrs(&self) -> &Value {
-        &self.attrs
+    /// `f` of the object as a map value, as it is now.
+    pub(crate) fn read<R>(&self, f: impl FnOnce(&Value) -> R) -> R {
+        // A panic while the lock was held cannot leave the value half-written: a write is one
+        // `insert`.
+        f(&self.attrs.read().unwrap_or_else(PoisonError::into_inner))
     }
 
-    fn get(&self, attr: &str) -> Option<&Value> {
-        match &self.attrs {
-            Value::Map(m) => m.get(attr),
+    /// `getattr(obj, attr)` of the `DynObj` itself: `None` for an attribute it lacks.
+    fn get(&self, attr: &str) -> Option<Value> {
+        self.read(|a| match a {
+            Value::Map(m) => m.get(attr).cloned(),
             _ => None,
-        }
+        })
     }
 
-    fn entries(&self) -> impl Iterator<Item = (&String, &Value)> {
-        match &self.attrs {
-            Value::Map(m) => Some(m.iter()),
-            _ => None,
+    /// The names of `vars(obj)`, in order.
+    fn keys(&self) -> Vec<String> {
+        self.read(|a| match a {
+            Value::Map(m) => m.keys().cloned().collect(),
+            _ => Vec::new(),
+        })
+    }
+
+    /// `setattr(obj, attr, value)`.
+    fn set(&self, attr: &str, value: Value) {
+        let mut attrs = self.attrs.write().unwrap_or_else(PoisonError::into_inner);
+        match &mut *attrs {
+            Value::Map(m) => {
+                m.insert(attr.to_owned(), value);
+            }
+            other => *other = Value::Map(IndexMap::from([(attr.to_owned(), value)])),
         }
-        .into_iter()
-        .flatten()
     }
 }
 
@@ -200,7 +218,7 @@ impl ProxyWorld {
     pub(crate) fn key(&self, obj: &DynNode) -> ObjKey {
         let part = match self.id_slots.get(&obj.class) {
             Some(id_slot) => {
-                let id = obj.get(id_slot).unwrap_or(&Value::Null);
+                let id = obj.get(id_slot).unwrap_or(Value::Null);
                 match id.py_key() {
                     Ok(k) => KeyPart::Py(k),
                     // An unhashable identifier: never a cache hit.
@@ -220,7 +238,12 @@ impl ProxyWorld {
     fn object_str(&self, obj: &DynNode) -> Result<String, String> {
         let mut out = String::from("{");
         let mut address = false;
-        for (i, (k, v)) in obj.entries().enumerate() {
+        let attrs = obj.read(Value::clone);
+        let entries = match &attrs {
+            Value::Map(m) => Some(m.iter()),
+            _ => None,
+        };
+        for (i, (k, v)) in entries.into_iter().flatten().enumerate() {
             if i > 0 {
                 out.push_str(", ");
             }
@@ -447,35 +470,21 @@ impl ProxyObject {
         format!("ProxyFor: {s}")
     }
 
-    /// `ProxyObject.__setattr__(key, value)`: `setattr(self._shadowed, key, value)`. The same
-    /// proxy, blessed again before the cache is cleared, sees the change too.
+    /// `ProxyObject.__setattr__(key, value)`: `setattr(self._shadowed, key, value)`.
     ///
-    /// Not modelled: upstream mutates the indexed object itself, so a later row that reaches
-    /// it sees the change; here the indexed object is left as it was.
-    #[must_use]
-    pub fn with_attr(&self, key: &str, value: Value) -> ProxyObject {
-        let mut attrs = match &self.obj.attrs {
-            Value::Map(m) => m.clone(),
-            _ => IndexMap::new(),
-        };
-        attrs.insert(key.to_owned(), value);
-        let updated = ProxyObject {
-            obj: Arc::new(DynNode::new(
-                self.obj.class.clone(),
-                Value::Map(attrs),
-                self.obj.node,
-            )),
-            world: Arc::clone(&self.world),
-            serial: self.serial,
-        };
-        CACHE.with(|c| {
-            for cached in c.borrow_mut().values_mut() {
-                if cached.serial == self.serial {
-                    *cached = updated.clone();
-                }
-            }
-        });
-        updated
+    /// PARITY: the shadowed object is the object itself, not a copy. A reference is blessed from
+    /// the index's own object (`_source_object_cache`), so an assignment to it is seen by every
+    /// later read of that object: the rest of the block, later slots and later rows
+    /// (`{org.label}`, `populated_from: org.label`), for as long as the index lives. A row's own
+    /// object is built afresh for every evaluation (`dynamic_object` in
+    /// `get_ctxt_obj_and_dict`), so an assignment to `src.<slot>` stays in its block.
+    ///
+    /// Not modelled: an object inlined in an indexed object is a copy here (a node built from the
+    /// holder's value when it is read), while upstream's is the indexed object itself, so an
+    /// assignment reached through `src.<reference>.<inlined object>` stays in its block.
+    // gate:internal — engine-internal (asteval `setattr`), not binding-consumed.
+    pub fn set_attr(&self, key: &str, value: Value) {
+        self.obj.set(key, value);
     }
 
     /// `ProxyObject.__getattr__(attr)` (the caller has refused private names).
@@ -523,8 +532,8 @@ impl ProxyObject {
             });
         };
         // `DynObj.__getattr__`: a missing attribute is None.
-        let v = self.obj.get(attr).unwrap_or(&Value::Null);
-        Ok(self.world.map_slot(self.obj.node, attr, v, shape))
+        let v = self.obj.get(attr).unwrap_or(Value::Null);
+        Ok(self.world.map_slot(self.obj.node, attr, &v, shape))
     }
 }
 
@@ -587,19 +596,31 @@ impl ProxyRow {
         ));
         let ctxt = bless(&self.world, node);
         let mut bound = self.bound.borrow_mut();
-        for (k, _) in ctxt.obj.entries() {
+        for k in ctxt.obj.keys() {
             // PARITY: object_transformer.py::Bindings.get_ctxt_obj_and_dict, `if not
             // k.startswith("_")`; such a name stays unbound (None).
             let v = if k.starts_with('_') {
                 Value::Null
             } else {
                 // The index was checked with `dynamic_object`, so every key is a slot.
-                ctxt.getattr(k).unwrap_or(Value::Null)
+                ctxt.getattr(&k).unwrap_or(Value::Null)
             };
-            bound.insert(k.clone(), v);
+            bound.insert(k, v);
         }
         drop(bound);
         ctxt
+    }
+
+    /// The same bindings over `row`, a later state of the row: a name bound already keeps its
+    /// value (upstream's `Bindings.bindings` caches it, and the proxy's value of it is a copy),
+    /// one bound later reads `row`.
+    pub(crate) fn with_row(&self, row: IndexMap<String, Value>) -> Self {
+        Self {
+            world: Arc::clone(&self.world),
+            class: self.class.clone(),
+            row,
+            bound: RefCell::new(self.bound.borrow().clone()),
+        }
     }
 
     /// Whether the row has the slot `name`.

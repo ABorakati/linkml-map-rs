@@ -538,6 +538,35 @@ impl Value {
         Value::Complex(Box::new(z))
     }
 
+    // gate:internal — engine-internal identity helpers, not binding-consumed.
+    /// Whether `self` and `other` are one NaN object (see [`crate::pynum::nan`]): the only
+    /// identity `==` cannot stand in for, as every other value equals itself.
+    #[inline]
+    #[must_use]
+    pub fn is_same_nan(&self, other: &Value) -> bool {
+        matches!((self, other), (Value::Float(a), Value::Float(b)) if pynum::nan::same_nan_object(*a, *b))
+    }
+
+    /// `PyObject_RichCompareBool(self, other, Py_EQ)`: `True` for the same object, else `==`.
+    /// CPython compares container items, `in`, set and dict lookups and `list.count` /
+    /// `list.index` / `list.remove` this way, so `[x] == [x]` holds for one NaN `x`.
+    #[inline]
+    #[must_use]
+    pub fn rich_eq(&self, other: &Value) -> bool {
+        self.is_same_nan(other) || self.py_eq(other)
+    }
+
+    /// The value as the result of a float operation, a new object: a NaN is renumbered (see
+    /// [`crate::pynum::nan::new_float`]).
+    #[inline]
+    #[must_use]
+    pub fn into_new_object(self) -> Value {
+        match self {
+            Value::Float(f) => Value::Float(pynum::nan::new_float(f)),
+            other => other,
+        }
+    }
+
     /// Python-native equality between two values (used by `==` / `!=`).
     ///
     /// `None == "x"` is `False`; `None == None` is `True`; numeric types
@@ -574,9 +603,13 @@ impl Value {
             }
             (Temporal(a), Temporal(b)) => a.py_eq(b),
             (Str(a), Str(b)) => a == b,
-            (List(a), List(b)) => a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.py_eq(y)),
+            // PARITY: `list_richcompare` and `dict_equal` compare items with
+            // `PyObject_RichCompareBool`, identity first.
+            (List(a), List(b)) => a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.rich_eq(y)),
             (Map(a), Map(b)) => {
-                a.len() == b.len() && a.iter().all(|(k, v)| b.get(k).is_some_and(|w| v.py_eq(w)))
+                a.len() == b.len()
+                    && a.iter()
+                        .all(|(k, v)| b.get(k).is_some_and(|w| v.rich_eq(w)))
             }
             _ => containers::py_eq_containers(self, other),
         }

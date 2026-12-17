@@ -918,7 +918,8 @@ fn eval_unary(op: UnOp, v: Value) -> ExprResult<Value> {
                 .checked_neg()
                 .map_or_else(|| Value::from_bigint(-BigInt::from(i)), Value::Int)),
             Value::BigInt(n) => Ok(Value::from_bigint(-*n)),
-            Value::Float(f) => Ok(Value::Float(-f)),
+            // `float_neg` makes a new object; `+x` (below) hands `x` back.
+            Value::Float(f) => Ok(Value::Float(pynum::nan::new_float(-f))),
             Value::Complex(z) => Ok(Value::from_complex(-*z)),
             Value::Bool(b) => Ok(Value::Int(-(b as i64))),
             other => Err(ExprError::Eval(format!(
@@ -1159,7 +1160,10 @@ pub(super) fn membership(needle: &Value, haystack: &Value) -> ExprResult<bool> {
                 type_name(other)
             ))),
         },
-        Value::List(items) | Value::Tuple(items) => Ok(items.iter().any(|item| item.py_eq(needle))),
+        // `PySequence_Contains` compares with `PyObject_RichCompareBool`: identity first.
+        Value::List(items) | Value::Tuple(items) => {
+            Ok(items.iter().any(|item| item.rich_eq(needle)))
+        }
         // A set needle is looked up as the equal `frozenset`: it is hashable there
         // and equals no element (a set cannot hold a set).
         Value::Set(_) if matches!(needle, Value::Set(_)) => Ok(false),
@@ -1732,7 +1736,7 @@ pub(crate) fn py_float(v: &Value) -> ExprResult<Value> {
         Value::Bool(b) => Ok(Value::Float(if *b { 1.0 } else { 0.0 })),
         Value::Float(f) => Ok(Value::Float(*f)),
         Value::Str(s) => match crate::value::parse_python_float(s) {
-            Some(f) => Ok(Value::Float(f)),
+            Some(f) => Ok(Value::Float(pynum::nan::new_float(f))),
             None => Err(ExprError::Eval(format!(
                 "could not convert string to float: '{s}'"
             ))),

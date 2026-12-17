@@ -397,7 +397,7 @@ fn list_method(
             let bound = Bound::new(name, &[("value", false)], 1, args, kwargs)?;
             let needle = bound.get(0).expect("required");
             Ok(Value::Int(
-                items.iter().filter(|v| v.py_eq(needle)).count() as i64
+                items.iter().filter(|v| v.rich_eq(needle)).count() as i64,
             ))
         }
         "index" => {
@@ -414,7 +414,7 @@ fn list_method(
                 bound.int(name, 1, false)?,
                 bound.int(name, 2, false)?,
             );
-            let found = (start..end.max(start)).find(|&i| items[i].py_eq(needle));
+            let found = (start..end.max(start)).find(|&i| items[i].rich_eq(needle));
             found
                 .map(|i| Value::Int(i as i64))
                 .ok_or_else(|| type_error("value is not in list"))
@@ -436,7 +436,7 @@ fn list_method(
         "remove" => {
             let bound = Bound::new(name, &[("value", false)], 1, args, kwargs)?;
             let needle = bound.get(0).expect("required");
-            if items.iter().any(|v| v.py_eq(needle)) {
+            if items.iter().any(|v| v.rich_eq(needle)) {
                 Ok(Value::Null)
             } else {
                 Err(type_error("list.remove(x): x not in list"))
@@ -469,7 +469,7 @@ fn tuple_method(
             let bound = Bound::new(name, &[("value", false)], 1, args, kwargs)?;
             let needle = bound.get(0).expect("required");
             Ok(Value::Int(
-                items.iter().filter(|v| v.py_eq(needle)).count() as i64
+                items.iter().filter(|v| v.rich_eq(needle)).count() as i64,
             ))
         }
         "index" => {
@@ -487,7 +487,7 @@ fn tuple_method(
                 bound.int(name, 2, false)?,
             );
             (start..end.max(start))
-                .find(|&i| items[i].py_eq(needle))
+                .find(|&i| items[i].rich_eq(needle))
                 .map(|i| Value::Int(i as i64))
                 .ok_or_else(|| type_error("tuple.index(x): x not in tuple"))
         }
@@ -743,7 +743,7 @@ fn float_method(
         "fromhex" => {
             let bound = Bound::new(name, &[("string", false)], 1, args, kwargs)?;
             let text = bound.str(name, 0)?.expect("required");
-            parse_float_hex(text).map(Value::Float)
+            parse_float_hex(text).map(|f| Value::Float(crate::pynum::nan::new_float(f)))
         }
         _ => Err(type_error(format!("'float' object has no method '{name}'"))),
     }

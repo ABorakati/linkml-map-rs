@@ -151,6 +151,11 @@ fn repeat_len(len: usize, n: i64) -> PyRes<usize> {
 /// `op2func(op)(a, b)` for the arithmetic operators, including the `safe_*`
 /// wrappers.
 pub(crate) fn binop(op: BinOp, a: &Py, b: &Py) -> PyRes<Py> {
+    // A float operator makes a new object (see `crate::pynum::nan`).
+    binop_values(op, a, b).map(super::value::new_objects)
+}
+
+fn binop_values(op: BinOp, a: &Py, b: &Py) -> PyRes<Py> {
     if (matches!(a, Py::Complex(..)) || matches!(b, Py::Complex(..)))
         && let (Some(x), Some(y)) = (complex_operand(a), complex_operand(b))
     {
@@ -574,7 +579,8 @@ pub(crate) fn unaryop(op: UnaryOp, a: &Py) -> PyRes<Py> {
             Py::Int(i) => Ok(i
                 .checked_neg()
                 .map_or_else(|| Py::from_big(pynum::neg(IntRef::Small(*i))), Py::Int)),
-            Py::Float(f) => Ok(Py::Float(-f)),
+            // `float_neg` makes a new object; `+x` hands `x` back.
+            Py::Float(f) => Ok(Py::Float(pynum::nan::new_float(-f))),
             _ => type_err(format!("bad operand type for unary -: '{}'", a.type_name())),
         },
         UnaryOp::UAdd => match a {

@@ -212,7 +212,8 @@ fn construct_yaml_float(text: &str) -> Result<Value, LoadError> {
     let f = if value == ".inf" {
         sign * f64::INFINITY
     } else if value == ".nan" {
-        f64::NAN
+        // PARITY: `return self.nan_value`, whatever the sign: every `.nan` is one object.
+        return Ok(Value::Float(crate::pynum::nan::YAML_NAN));
     } else if value.contains(':') {
         let mut total = 0.0;
         for part in value.split(':') {
@@ -222,7 +223,8 @@ fn construct_yaml_float(text: &str) -> Result<Value, LoadError> {
     } else {
         sign * py_float(value)?
     };
-    Ok(Value::Float(f))
+    // `sign * float(value)` is a new object (`!!float nan` is not `nan_value`).
+    Ok(Value::Float(crate::pynum::nan::new_float(f)))
 }
 
 #[cfg(test)]
@@ -288,6 +290,35 @@ mod tests {
             plain("2024-01-01 junk"),
             Value::Str("2024-01-01 junk".into())
         );
+    }
+
+    /// PyYAML returns `self.nan_value` for every `.nan` (`!!float -.nan` included), so
+    /// `[a] == [b]` is `True` for `{a: .nan, b: .NaN}` (PyYAML 6.0.3), while
+    /// `!!float nan` is `float("nan")`, a new object each time.
+    #[test]
+    fn every_dot_nan_is_one_object() {
+        use crate::pynum::nan::same_nan_object;
+        let bits = |v: Value| match v {
+            Value::Float(f) => f,
+            other => panic!("{other:?}"),
+        };
+        let float =
+            |text| bits(construct_scalar(Some("tag:yaml.org,2002:float"), text, false).unwrap());
+        let a = bits(plain(".nan"));
+        for text in [".nan", ".NaN", ".NAN"] {
+            assert!(same_nan_object(a, bits(plain(text))), "{text}");
+        }
+        // A sign takes the scalar out of the implicit resolver's reach; a tag puts it back.
+        assert_eq!(plain("-.nan"), Value::Str("-.nan".into()));
+        for text in ["-.nan", "+.NAN"] {
+            assert!(same_nan_object(a, float(text)), "{text}");
+        }
+        // `-inf_value / inf_value`: the sign bit is set.
+        assert!(a.is_sign_negative());
+        let (t1, t2) = (float("nan"), float("nan"));
+        assert!(t1.is_nan() && !same_nan_object(t1, t2) && !same_nan_object(t1, a));
+        assert!(Value::List(vec![Value::Float(a)]).py_eq(&Value::List(vec![plain(".NaN")])));
+        assert!(!Value::List(vec![Value::Float(t1)]).py_eq(&Value::List(vec![Value::Float(t2)])));
     }
 
     #[test]

@@ -19,6 +19,8 @@
 //! [`complex`] holds `complex`.
 
 pub mod complex;
+// gate:internal — engine-internal NaN identity, not part of the binding-consumed surface.
+pub mod nan;
 
 use std::borrow::Cow;
 use std::cmp::Ordering;

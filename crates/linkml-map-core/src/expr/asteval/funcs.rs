@@ -278,14 +278,14 @@ pub(crate) fn call_builtin(
             check_args(name, &args, 1, 1)?;
             match &args[0] {
                 Py::Complex(r, i) => pynum::complex::abs(pynum::complex::Complex64::new(*r, *i))
-                    .map(Py::Float)
+                    .map(|f| Py::Float(pynum::nan::new_float(f)))
                     .map_err(super::ops::num_err),
                 Py::Bool(b) => Ok(Py::Int(*b as i64)),
                 Py::Int(i) => Ok(i
                     .checked_abs()
                     .map_or_else(|| Py::from_big(pynum::abs(IntRef::Small(*i))), Py::Int)),
                 Py::BigInt(n) => Ok(Py::from_big(pynum::abs(IntRef::Big(n)))),
-                Py::Float(f) => Ok(Py::Float(f.abs())),
+                Py::Float(f) => Ok(Py::Float(pynum::nan::new_float(f.abs()))),
                 other => type_err(format!(
                     "bad operand type for abs(): '{}'",
                     other.type_name()
@@ -519,7 +519,8 @@ pub(crate) fn call_builtin(
                 uuid::Uuid::new_v5(&derived, nm.as_bytes()).to_string(),
             ))
         }
-        _ => math_func(name, &args, &kwargs),
+        // Every `math` function makes new float objects.
+        _ => math_func(name, &args, &kwargs).map(super::value::new_objects),
     }
 }
 
@@ -721,7 +722,7 @@ pub(crate) fn py_round(x: &Py, nd: Option<i64>) -> PyRes<Py> {
         ))),
         (Py::Float(f), None) => float_to_int(f.round_ties_even()),
         (Py::Float(f), Some(n)) => builtins::round_float(*f, n)
-            .map(Py::Float)
+            .map(|r| Py::Float(pynum::nan::new_float(r)))
             .map_err(|e| eval_err_to_exc(e, "OverflowError")),
         (other, _) => type_err(format!(
             "type {} doesn't define __round__ method",
@@ -936,7 +937,8 @@ fn sum_floats(mut it: Cursor, acc: Py, pending: Option<Py>) -> PyRes<Py> {
     if comp != 0.0 && comp.is_finite() {
         f_result += comp;
     }
-    Ok(Py::Float(f_result))
+    // `PyFloat_FromDouble(f_result)`: a new object.
+    Ok(Py::Float(pynum::nan::new_float(f_result)))
 }
 
 // --- math ---------------------------------------------------------------------
@@ -1287,8 +1289,9 @@ pub(crate) fn call_type(
                     .map(Py::Float)
                     .map_or_else(|| overflow_err(pynum::INT_TOO_LARGE_FOR_FLOAT), Ok),
                 Some(Py::Bool(b)) => Ok(Py::Float(*b as i64 as f64)),
+                // `float(x)` hands a float back; it makes a new object of anything else.
                 Some(Py::Str(s)) => crate::expr::pystr::float_from_str(s)
-                    .map(Py::Float)
+                    .map(|f| Py::Float(pynum::nan::new_float(f)))
                     .map_or_else(
                         || {
                             value_err(format!(

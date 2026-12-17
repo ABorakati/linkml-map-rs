@@ -1,0 +1,13 @@
+id: https://example.org/src
+name: src
+prefixes: {linkml: https://w3id.org/linkml/, ex: https://example.org/}
+default_prefix: ex
+imports: [linkml:types]
+classes:
+  Row:
+    tree_root: true
+    attributes:
+      a: {range: float, multivalued: true}
+      b: {range: float}
+      c: {range: float}
+      s: {range: string}

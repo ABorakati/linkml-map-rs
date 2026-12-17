@@ -1,0 +1,25 @@
+{
+  "persons": [
+    {
+      "id": "A",
+      "x": "Zann",
+      "y": "Zann",
+      "n": "ann",
+      "b2": "Zann"
+    },
+    {
+      "id": "B",
+      "x": "Zbob",
+      "y": "Zbob",
+      "n": "bob",
+      "b2": "Zbob"
+    },
+    {
+      "id": "C",
+      "x": "Zcy",
+      "y": "Zcy",
+      "n": "cy",
+      "b2": "Zcy"
+    }
+  ]
+}

@@ -502,7 +502,7 @@ pub(super) fn py_cmp(a: &Value, b: &Value, symbol: &str) -> ExprResult<Option<Or
         (Value::List(x), Value::List(y)) | (Value::Tuple(x), Value::Tuple(y)) => {
             // The first position whose items differ decides; otherwise length.
             for (p, q) in x.iter().zip(y) {
-                if !p.py_eq(q) {
+                if !p.rich_eq(q) {
                     return py_cmp(p, q, symbol);
                 }
             }
@@ -680,7 +680,7 @@ fn sum(args: &[Value]) -> ExprResult<Value> {
         if compensation != 0.0 && compensation.is_finite() {
             total += compensation;
         }
-        acc = Value::Float(total);
+        acc = Value::Float(pynum::nan::new_float(total));
     }
     for item in rest {
         acc = py_add(&acc, item)?;
@@ -1049,9 +1049,10 @@ fn float(args: &[Value]) -> ExprResult<Value> {
         Some(Value::BigInt(n)) => Ok(Value::Float(pynum::to_f64(IntRef::Big(n))?)),
         Some(Value::Bool(b)) => Ok(Value::Float(f64::from(u8::from(*b)))),
         Some(Value::Float(f)) => Ok(Value::Float(*f)),
-        Some(Value::Decimal(d)) => Ok(Value::Float(d.to_f64())),
+        // `float(x)` of a float hands `x` back; any other argument makes a new object.
+        Some(Value::Decimal(d)) => Ok(Value::Float(pynum::nan::new_float(d.to_f64()))),
         Some(Value::Str(s)) => match pystr::float_from_str(s) {
-            Some(f) => Ok(Value::Float(f)),
+            Some(f) => Ok(Value::Float(pynum::nan::new_float(f))),
             None => err(format!(
                 "could not convert string to float: {}",
                 py_repr_str(s)
@@ -1072,8 +1073,10 @@ fn abs(args: &[Value]) -> ExprResult<Value> {
             .map_or_else(|| Value::from_bigint(BigInt::from(*i).abs()), Value::Int)),
         Value::BigInt(n) => Ok(Value::from_bigint(n.abs())),
         Value::Bool(b) => Ok(Value::Int(i64::from(*b))),
-        Value::Float(f) => Ok(Value::Float(f.abs())),
-        Value::Complex(z) => Ok(Value::Float(pynum::complex::abs(**z)?)),
+        Value::Float(f) => Ok(Value::Float(pynum::nan::new_float(f.abs()))),
+        Value::Complex(z) => Ok(Value::Float(pynum::nan::new_float(pynum::complex::abs(
+            **z,
+        )?))),
         Value::Decimal(d) => {
             let text = d.to_sci_string();
             match Decimal::parse_python(text.trim_start_matches('-')) {
@@ -1126,7 +1129,9 @@ fn round(args: &[Value]) -> ExprResult<Value> {
         (Value::BigInt(i), Some(n)) => Ok(round_int(IntRef::Big(i), n)),
         (Value::Bool(b), Some(n)) => Ok(round_int(IntRef::Small(i64::from(*b)), n)),
         (Value::Float(f), None) => float_to_int(f.round_ties_even()),
-        (Value::Float(f), Some(n)) => round_float(*f, n).map(Value::Float),
+        (Value::Float(f), Some(n)) => {
+            round_float(*f, n).map(|r| Value::Float(pynum::nan::new_float(r)))
+        }
         (Value::Decimal(d), None) => decimal_to_int(d, ToInt::HalfEven),
         (Value::Decimal(_), Some(_)) => err("round() of a Decimal with ndigits is not supported"),
         (other, _) => err(format!(

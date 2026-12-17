@@ -1,0 +1,6 @@
+- items:
+  - id: a
+    name: x
+  - id: b
+    name: y
+  name: c

@@ -1,0 +1,26 @@
+id: https://example.org/tgt
+name: tgt
+prefixes: {linkml: https://w3id.org/linkml/, ex: https://example.org/}
+default_prefix: ex
+imports: [linkml:types]
+classes:
+  Item:
+    attributes:
+      id: {range: string, identifier: true}
+      name: {range: string}
+  Inner:
+    attributes:
+      z: {range: Item, multivalued: true, inlined_as_list: true}
+      kk: {range: Item, multivalued: true, inlined: true}
+  Container:
+    tree_root: true
+    attributes:
+      items: {range: Item, multivalued: true, inlined: true}
+      items2: {range: Item, multivalued: true, inlined_as_list: true}
+      plain: {range: Item, multivalued: true, inlined_as_list: true}
+      byid: {range: Item, multivalued: true, inlined: true}
+      byname: {range: Item, multivalued: true, inlined: true}
+      k: {range: Item, multivalued: true, inlined: true}
+      p: {range: Item, multivalued: true, inlined_as_list: true}
+      q: {range: string, multivalued: true}
+      nest: {range: Inner}

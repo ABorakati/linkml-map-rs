@@ -1,0 +1,5 @@
+name: c
+items:
+  - {id: a, name: x}
+  - {id: a, name: y}
+  - {id: b, name: w}

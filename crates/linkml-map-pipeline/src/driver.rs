@@ -840,6 +840,26 @@ async fn load_fk_block(
     })
 }
 
+/// `f` of every row of an indexed block, in row order.
+///
+/// PARITY: upstream maps the indexed input in one `map_object` call, row after row, and an
+/// unrestricted statement block can assign to an object of the shared index
+/// (`ProxyObject.__setattr__`), which every later row then reads. With unrestricted evaluation
+/// the rows are mapped one after another so that the output does not depend on scheduling;
+/// otherwise nothing can write to the index and they are mapped in parallel.
+fn map_indexed_rows<T: Send>(
+    plan: &CompiledPlan,
+    rows: &[Value],
+    f: impl Fn(&Value) -> T + Sync + Send,
+) -> Vec<T> {
+    use rayon::prelude::*;
+    if plan.unrestricted_eval {
+        rows.iter().map(f).collect()
+    } else {
+        rows.par_iter().map(f).collect()
+    }
+}
+
 /// Run `work` on the sized rayon pool when there is one, else the global pool.
 fn install<R: Send>(pool: &Option<rayon::ThreadPool>, work: impl FnOnce() -> R + Send) -> R {
     match pool {
@@ -868,19 +888,10 @@ async fn fk_values_segment(
         Arc::clone(&input.pool),
     );
     let results: Vec<Result<Value>> = tokio::task::spawn_blocking(move || {
-        use rayon::prelude::*;
         install(&pool, || {
-            rows.par_iter()
-                .map(|row| {
-                    plan.transform_segment_with_index(
-                        &seg2,
-                        row,
-                        &index,
-                        lookup.as_ref(),
-                        prejoined,
-                    )
-                })
-                .collect()
+            map_indexed_rows(&plan, &rows, |row| {
+                plan.transform_segment_with_index(&seg2, row, &index, lookup.as_ref(), prejoined)
+            })
         })
     })
     .await
@@ -942,20 +953,11 @@ async fn fk_jsonl_segment(
     let continue_on_error = input.continue_on_error;
     let mut out = std::mem::take(buf);
     let (out, rows_out, fatal) = tokio::task::spawn_blocking(move || {
-        use rayon::prelude::*;
         let outs: Vec<Result<Option<String>>> = install(&pool, || {
-            rows.par_iter()
-                .map(|row| {
-                    plan.transform_segment_with_index(
-                        &seg2,
-                        row,
-                        &index,
-                        lookup.as_ref(),
-                        prejoined,
-                    )
+            map_indexed_rows(&plan, &rows, |row| {
+                plan.transform_segment_with_index(&seg2, row, &index, lookup.as_ref(), prejoined)
                     .map(|v| jsonl_line(&v).map_err(|e| eprintln!("{e}")).ok())
-                })
-                .collect()
+            })
         });
         let mut n = 0usize;
         out.reserve(outs.len() * 64);

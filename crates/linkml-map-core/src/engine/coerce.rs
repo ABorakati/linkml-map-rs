@@ -457,7 +457,7 @@ fn apply_coerce_action(v: Value, action: CoerceAction, target_label: &str) -> Re
         },
         CoerceAction::ToFloat => py_float(&v).map_err(|e| fail(&v, expr_cause(e))),
         CoerceAction::DecimalToFloat => match &v {
-            Value::Decimal(d) => Ok(Value::Float(d.to_f64())),
+            Value::Decimal(d) => Ok(Value::Float(crate::pynum::nan::new_float(d.to_f64()))),
             _ => py_float(&v).map_err(|e| fail(&v, expr_cause(e))),
         },
         CoerceAction::ParseBoolStr => to_bool(&v)

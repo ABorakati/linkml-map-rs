@@ -1,0 +1,23 @@
+{
+ "id": "https://example.org/spec",
+ "class_derivations": {
+  "Container": {
+   "populated_from": "Container",
+   "slot_derivations": {
+    "p": {
+     "populated_from": "items"
+    },
+    "k": {
+     "populated_from": "items",
+     "dictionary_key": "id"
+    },
+    "q": {
+     "populated_from": "items"
+    },
+    "n": {
+     "expr": "{name}"
+    }
+   }
+  }
+ }
+}

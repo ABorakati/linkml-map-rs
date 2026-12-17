@@ -1,0 +1,5 @@
+{
+  "exit_code": 1,
+  "class": "TransformationError",
+  "message": "'id'; class_derivation=Container (from Container); slot_derivation=k2 (from items)"
+}

@@ -8,8 +8,8 @@
 //! - "A container holding NaN never equals anything." CPython compares
 //!   container items with `PyObject_RichCompareBool`, which returns true for
 //!   the *same* object before calling `==`, so `x = float("nan"); [x] == [x]`
-//!   is `True` while `[float("nan")] == [float("nan")]` is `False`. `Value`
-//!   has no object identity; see the ignored `bug:` test at the end.
+//!   is `True` while `[float("nan")] == [float("nan")]` is `False`. The port
+//!   models which object a NaN is (`pynum::nan`); see the test at the end.
 //! - Transitivity outside numbers: Python's `==` is not an equivalence on
 //!   arbitrary objects, and nothing here relies on it.
 
@@ -460,15 +460,39 @@ fn aware_datetimes_compare_by_instant() {
 /// shared object (`SafeConstructor.nan_value`, `json.decoder.NaN`), so upstream
 /// gives `True` for `[b] == [b]` and `a == [b]` on a row `{a: [.nan], b: .nan}`
 /// (checked against linkml-map 0.6.0, both evaluators), while
-/// `[float('nan')] == [float('nan')]` is `False`. `Value` has no object
-/// identity, so the port cannot tell the two apart; it compares items by value
-/// and gives `False` in both cases.
+/// `[float('nan')] == [float('nan')]` is `False`. The port keeps which object a
+/// NaN is in its payload (`pynum::nan`); `b` here is one `float("nan")` object.
+/// A bare `f64::NAN` has payload zero, an object the port does not track, and
+/// is identical to nothing.
 #[test]
-#[ignore = "bug: container equality has no identity shortcut, so a list holding the same NaN object twice is unequal"]
 fn same_nan_object_in_lists_is_equal() {
-    let vars: Bindings = IndexMap::from([("b".to_string(), Value::Float(f64::NAN))]);
-    assert_eq!(
-        eval_expr_with_mapping("[b] == [b]", &vars).unwrap(),
-        Value::Bool(true)
-    );
+    let b = Value::Float(linkml_map_core::pynum::nan::new_float(f64::NAN));
+    let vars: Bindings = IndexMap::from([
+        ("b".to_string(), b.clone()),
+        ("a".to_string(), Value::List(vec![b, Value::Float(1.0)])),
+        ("u".to_string(), Value::Float(f64::NAN)),
+    ]);
+    for (expr, want) in [
+        ("[b] == [b]", true),
+        ("b == b", false),
+        ("b in a", true),
+        ("a == a", true),
+        ("(b,) == (b,)", true),
+        ("{'k': b} == {'k': b}", true),
+        ("[b] != [b]", false),
+        ("[b + 0] == [b]", false),
+        ("[-b] == [b]", false),
+        ("[abs(b)] == [b]", false),
+        ("[float(b)] == [b]", true),
+        ("[max(a)] == [b]", true),
+        ("b is b", true),
+        ("[float('nan')] == [float('nan')]", false),
+        ("[u] == [u]", false),
+    ] {
+        assert_eq!(
+            eval_expr_with_mapping(expr, &vars).expect(expr),
+            Value::Bool(want),
+            "{expr}"
+        );
+    }
 }

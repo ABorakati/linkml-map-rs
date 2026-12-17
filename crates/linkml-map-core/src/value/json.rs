@@ -190,7 +190,8 @@ impl<'a> Reader<'a> {
             Some(b't') if self.eat("true") => Ok(Value::Bool(true)),
             Some(b'f') if self.eat("false") => Ok(Value::Bool(false)),
             Some(b'n') if self.eat("null") => Ok(Value::Null),
-            Some(b'N') if self.eat("NaN") => Ok(Value::Float(f64::NAN)),
+            // `json.decoder.NaN`: every `NaN` read is one object.
+            Some(b'N') if self.eat("NaN") => Ok(Value::Float(crate::pynum::nan::JSON_NAN)),
             Some(b'I') if self.eat("Infinity") => Ok(Value::Float(f64::INFINITY)),
             Some(b'-') if self.text[self.at..].starts_with("-Infinity") => {
                 self.at += "-Infinity".len();
@@ -382,6 +383,12 @@ mod tests {
         assert_eq!(l[2], Value::Float(f64::INFINITY));
         assert_eq!(l[3], Value::Float(f64::NEG_INFINITY));
         assert!(matches!(l[4], Value::Float(f) if f.is_nan()));
+        // `json.decoder.NaN`: every `NaN` is one object, so `[x] == [y]` is `True`.
+        let Value::List(n) = parse_json("[NaN, NaN]").unwrap() else {
+            panic!("list")
+        };
+        assert!(n[0].is_same_nan(&n[1]) && !n[0].py_eq(&n[1]));
+        assert!(Value::List(vec![n[0].clone()]).py_eq(&Value::List(vec![n[1].clone()])));
         assert_eq!(l[5], Value::Float(f64::INFINITY));
         assert_eq!(l[6], Value::Float(f64::NEG_INFINITY));
         // `serde_json` rejects this one; `float("1e999999999999999999999")` is `inf`

@@ -179,6 +179,22 @@ pub(crate) enum Py {
 
 pub(crate) type PyRes<T> = Result<T, Box<ExcObj>>;
 
+/// The result of a float operation as new objects: a NaN, or one in a tuple (`math.frexp`,
+/// `divmod`), is renumbered (see [`crate::pynum::nan::new_float`]).
+pub(crate) fn new_objects(p: Py) -> Py {
+    match p {
+        Py::Float(f) => Py::Float(pynum::nan::new_float(f)),
+        Py::Tuple(items)
+            if items
+                .iter()
+                .any(|x| matches!(x, Py::Float(f) if f.is_nan())) =>
+        {
+            Py::tuple(items.iter().cloned().map(new_objects).collect())
+        }
+        other => other,
+    }
+}
+
 /// Build an exception to raise.
 pub(crate) fn exc(class: &'static str, msg: impl Into<String>) -> Box<ExcObj> {
     Box::new(ExcObj {
@@ -289,7 +305,8 @@ impl Py {
             // value held in two names is not tracked).
             (Py::Int(a), Py::Int(b)) => a == b && (-5..=256).contains(a),
             (Py::BigInt(a), Py::BigInt(b)) => Rc::ptr_eq(a, b),
-            (Py::Float(_), Py::Float(_)) => false,
+            // Only a NaN carries its object (`crate::pynum::nan`); other numbers are not tracked.
+            (Py::Float(a), Py::Float(b)) => pynum::nan::same_nan_object(*a, *b),
             (Py::Str(a), Py::Str(b)) => {
                 Arc::ptr_eq(a, b)
                     || a.is_empty() && b.is_empty()

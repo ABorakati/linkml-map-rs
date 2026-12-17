@@ -152,8 +152,9 @@ pub(crate) fn get_attr(obj: &Py, name: &str) -> PyRes<Py> {
         (Py::Int(_) | Py::BigInt(_) | Py::Bool(_), "imag") => return Ok(Py::Int(0)),
         (Py::Int(_) | Py::BigInt(_) | Py::Bool(_), "denominator") => return Ok(Py::Int(1)),
         (Py::Float(_), "real") => return Ok(obj.clone()),
-        (Py::Complex(r, _), "real") => return Ok(Py::Float(*r)),
-        (Py::Complex(_, i), "imag") => return Ok(Py::Float(*i)),
+        // `complex.real` / `.imag` make new float objects.
+        (Py::Complex(r, _), "real") => return Ok(Py::Float(pynum::nan::new_float(*r))),
+        (Py::Complex(_, i), "imag") => return Ok(Py::Float(pynum::nan::new_float(*i))),
         (Py::Float(_), "imag") => return Ok(Py::Float(0.0)),
         (Py::Range(a, _, _), "start") => return Ok(Py::Int(*a)),
         (Py::Range(_, b, _), "stop") => return Ok(Py::Int(*b)),
@@ -184,8 +185,7 @@ pub(crate) fn set_attr(obj: &Py, name: &str, val: Py) -> PyRes<()> {
         }
         // `ProxyObject.__setattr__`: `setattr(self._shadowed, key, value)`.
         Py::Proxy(p) => {
-            let updated = p.borrow().with_attr(name, super::value::to_value(&val, 0));
-            *p.borrow_mut() = updated;
+            p.borrow().set_attr(name, super::value::to_value(&val, 0));
             Ok(())
         }
         Py::Proc(_) => type_err("procedure is read-only"),

@@ -288,10 +288,12 @@ fn perform_fk_resolution<'s>(
         (Some(fk_value), Some(index)) => {
             // The index keys an object by its class and `str(identifier)`.
             let referenced = index
-                .get_in_class(&fk.target_class, &value_to_string_key(fk_value))
-                .filter(|obj| obj.is_truthy());
+                .read_in_class(&fk.target_class, &value_to_string_key(fk_value), |obj| {
+                    obj.is_truthy().then(|| read_path(obj, fk.remaining_path))
+                })
+                .flatten();
             match referenced {
-                Some(obj) => read_path(obj, fk.remaining_path),
+                Some(v) => v,
                 None => {
                     log::debug!("FK reference not found for {}", slot_deriv.name);
                     Value::Null

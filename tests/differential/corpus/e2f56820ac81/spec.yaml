@@ -1,0 +1,33 @@
+{
+ "id": "https://example.org/spec",
+ "class_derivations": {
+  "Container": {
+   "populated_from": "Container",
+   "slot_derivations": {
+    "persons": {
+     "populated_from": "persons"
+    }
+   }
+  },
+  "Agent": {
+   "populated_from": "Person",
+   "slot_derivations": {
+    "id": {
+     "populated_from": "id"
+    },
+    "x": {
+     "expr": "src.boss.name = 'Z' + src.name\ntarget = src.boss.name"
+    },
+    "y": {
+     "expr": "{boss.name}"
+    },
+    "n": {
+     "expr": "{name}"
+    },
+    "b2": {
+     "populated_from": "boss.name"
+    }
+   }
+  }
+ }
+}

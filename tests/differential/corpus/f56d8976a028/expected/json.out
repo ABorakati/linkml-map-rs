@@ -1,0 +1,21 @@
+{
+  "persons": [
+    {
+      "id": "A",
+      "x": "OrgOne!",
+      "y": "OrgOne!",
+      "z": "OrgOne!",
+      "w": "OrgOne!"
+    },
+    {
+      "id": "B",
+      "x": "OrgOne!!",
+      "y": "OrgOne!!",
+      "z": "OrgOne!!",
+      "w": "OrgOne!!"
+    },
+    {
+      "id": "C"
+    }
+  ]
+}

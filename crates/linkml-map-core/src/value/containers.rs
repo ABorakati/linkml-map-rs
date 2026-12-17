@@ -209,7 +209,8 @@ impl SetItem for Value {
     }
 
     fn set_eq(&self, other: &Value) -> bool {
-        self.py_eq(other)
+        // `set_lookkey` checks identity before `==`.
+        self.rich_eq(other)
     }
 }
 
@@ -260,6 +261,14 @@ impl PyDict {
     /// `TypeError: unhashable type` for the key.
     pub fn get(&self, key: &Value) -> Result<Option<&Value>, String> {
         Ok(self.entries.get(&key.py_key()?).map(|(_, v)| v))
+    }
+
+    /// `d[key]`, to change it in place.
+    ///
+    /// # Errors
+    /// `TypeError: unhashable type` for the key.
+    pub(crate) fn get_mut(&mut self, key: &Value) -> Result<Option<&mut Value>, String> {
+        Ok(self.entries.get_mut(&key.py_key()?).map(|(_, v)| v))
     }
 
     /// `key in d`.
@@ -337,7 +346,7 @@ impl PyDict {
             && self
                 .entries
                 .iter()
-                .all(|(k, (_, v))| other.entries.get(k).is_some_and(|(_, w)| v.py_eq(w)))
+                .all(|(k, (_, v))| other.entries.get(k).is_some_and(|(_, w)| v.rich_eq(w)))
     }
 }
 
@@ -470,7 +479,7 @@ pub fn json_key(key: &Value) -> String {
 pub(super) fn py_eq_containers(a: &Value, b: &Value) -> bool {
     match (a, b) {
         (Value::Tuple(x), Value::Tuple(y)) => {
-            x.len() == y.len() && x.iter().zip(y).all(|(p, q)| p.py_eq(q))
+            x.len() == y.len() && x.iter().zip(y).all(|(p, q)| p.rich_eq(q))
         }
         (Value::Set(x), Value::Set(y)) => x.set_equal(y),
         (Value::Dict(x), Value::Dict(y)) => x.py_eq(y),
@@ -483,7 +492,7 @@ pub(super) fn py_eq_containers(a: &Value, b: &Value) -> bool {
         (Value::Dict(d), Value::Map(m)) | (Value::Map(m), Value::Dict(d)) => {
             d.len() == m.len()
                 && d.iter().all(|(k, v)| match k {
-                    Value::Str(k) => m.get(k).is_some_and(|w| v.py_eq(w)),
+                    Value::Str(k) => m.get(k).is_some_and(|w| v.rich_eq(w)),
                     _ => false,
                 })
         }

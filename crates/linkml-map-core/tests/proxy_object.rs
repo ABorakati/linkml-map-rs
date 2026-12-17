@@ -267,13 +267,8 @@ fn src_of_a_statement_block_is_the_row_proxy() {
 /// assigns to a referenced object's slot mutates the index: later slots and later rows read the
 /// new value. Upstream v0.6.0 over this container (corpus case `3338d7f2708a`'s data) gives
 /// `OrgOne!`, `OrgOne!!` and `None` (C has no `org`, so `src.org.label` is an `AttributeError`
-/// that asteval swallows). The Rust index is shared read-only by the parallel workers of the FK
-/// pipeline and an assignment only changes the block's own copy, so B sees `OrgOne!`. Mutating
-/// the shared index would make the output depend on row scheduling; the divergence needs
-/// `--unrestricted-eval` and a block that writes to `src`.
+/// that asteval swallows).
 #[test]
-#[ignore = "bug: an assignment to a referenced object's slot in a statement block does not \
-            persist into the object index (upstream ProxyObject.__setattr__ mutates it)"]
 fn assigning_through_a_reference_mutates_the_index() {
     let got = derive_x(
         "src.org.label = src.org.label + '!'\ntarget = src.org.label",
@@ -296,4 +291,110 @@ fn assigning_through_a_reference_mutates_the_index() {
 fn assigning_to_the_row_is_local_to_the_block() {
     let got = derive_x("src.name = 'zz'\ntarget = src.name", true).unwrap();
     assert_eq!(got, strs(["zz", "zz", "zz"]));
+}
+
+/// Map the container (unrestricted) with `Agent` deriving `id` and `slots`; the people as JSON,
+/// without their null slots.
+fn people(slots: serde_json::Value) -> serde_json::Value {
+    let mut derivations = serde_json::json!({"id": {"name": "id", "populated_from": "id"}});
+    for (k, v) in slots.as_object().expect("slots") {
+        let mut v = v.clone();
+        v["name"] = serde_json::json!(k);
+        derivations[k] = v;
+    }
+    let spec: TransformationSpecification = serde_json::from_value(serde_json::json!({
+        "class_derivations": [
+            {
+                "name": "Container",
+                "populated_from": "Container",
+                "slot_derivations": {"persons": {"name": "persons", "populated_from": "persons"}},
+            },
+            {"name": "Agent", "populated_from": "Person", "slot_derivations": derivations},
+        ],
+    }))
+    .expect("spec");
+    let schema = schema();
+    let engine = ObjectTransformer::new(spec, Some(&schema), None).with_unrestricted_eval(true);
+    let out = engine
+        .map_container(&container(), Some("Container"))
+        .expect("map");
+    let mut persons = serde_json::to_value(&out).expect("json")["persons"].clone();
+    // The dumper leaves out a null slot.
+    for p in persons.as_array_mut().expect("persons") {
+        p.as_object_mut()
+            .expect("person")
+            .retain(|_, v| !v.is_null());
+    }
+    persons
+}
+
+/// Every later read of the object sees the assignment: a statement block, a restricted
+/// expression and a dotted `populated_from` (`_perform_fk_resolution` reads
+/// `_source_object_cache`), in the same row and in later rows. The row's own slots do not: each
+/// row is a fresh `dynamic_object` of the input. Upstream v0.6.0 (`map-data
+/// --unrestricted-eval`) gives exactly these.
+#[test]
+fn an_assignment_to_an_indexed_object_is_seen_by_every_later_read() {
+    use serde_json::json;
+    let bump = "src.org.label = src.org.label + '!'\ntarget = src.org.label";
+    assert_eq!(
+        people(json!({
+            "x": {"expr": bump},
+            "y": {"populated_from": "org.label"},
+            "z": {"expr": "{org.label}"},
+            "w": {"expr": "target = src.org.label"},
+        })),
+        json!([
+            {"id": "A", "x": "OrgOne!", "y": "OrgOne!", "z": "OrgOne!", "w": "OrgOne!"},
+            {"id": "B", "x": "OrgOne!!", "y": "OrgOne!!", "z": "OrgOne!!", "w": "OrgOne!!"},
+            {"id": "C"},
+        ])
+    );
+    // Each row renames its boss; its own `name` is the input's.
+    assert_eq!(
+        people(json!({
+            "x": {"expr": "src.boss.name = 'Z' + src.name\ntarget = src.boss.name"},
+            "y": {"expr": "{boss.name}"},
+            "n": {"expr": "{name}"},
+            "b2": {"populated_from": "boss.name"},
+        })),
+        json!([
+            {"id": "A", "x": "Zann", "y": "Zann", "n": "ann", "b2": "Zann"},
+            {"id": "B", "x": "Zbob", "y": "Zbob", "n": "bob", "b2": "Zbob"},
+            {"id": "C", "x": "Zcy", "y": "Zcy", "n": "cy", "b2": "Zcy"},
+        ])
+    );
+    // Through a variable, to a slot the object did not have, and to None.
+    assert_eq!(
+        people(json!({
+            "x": {"expr": "o = src.org\no.label = 'L' + src.id\ntarget = 1"},
+            "y": {"expr": "{org.label}"},
+            "c": {"expr": "src.org.newslot = 1\ntarget = 2"},
+        })),
+        json!([
+            {"id": "A", "x": 1, "y": "LA", "c": 2},
+            {"id": "B", "x": 1, "y": "LB", "c": 2},
+            {"id": "C"},
+        ])
+    );
+    assert_eq!(
+        people(json!({
+            "x": {"expr": "src.org.label = None\ntarget = 1"},
+            "y": {"expr": "{org.label}"},
+            "z": {"expr": "target = src.org.label"},
+        })),
+        json!([{"id": "A", "x": 1}, {"id": "B", "x": 1}, {"id": "C"}])
+    );
+    // Two references deep: the row's own `label` is still the input's.
+    assert_eq!(
+        people(json!({
+            "x": {"expr": "src.boss.boss.label = src.id\ntarget = src.boss.boss.label"},
+            "y": {"expr": "target = src.label"},
+        })),
+        json!([
+            {"id": "A", "x": "A", "y": "LA"},
+            {"id": "B", "x": "B", "y": "LB"},
+            {"id": "C", "x": "C", "y": "LC"},
+        ])
+    );
 }
