@@ -4,6 +4,13 @@
 //! minimum bracket depth (`bracket_floor`), and nested f-string field depth
 //! (`fstring_level`), matching CPython's `Parser/tokenizer.c` limits
 //! (`MAXLEVEL = 200`, `MAXFSTRINGLEVEL = 150`).
+//!
+//! Both types keep their fields private behind a `#[verifier::type_invariant]`,
+//! so the bounds hold for every value the (unverified) lexer can hold, and no
+//! operation has a precondition: each is free of overflow and underflow
+//! whatever order the lexer calls them in. `exit_fstring_field` restores the
+//! whole state saved by its `enter_fstring_field`, `fstring_level` included,
+//! even if a nested field was left without its own exit.
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -29,16 +36,25 @@ pub enum FStringEnterError {
     TooManyBrackets,
 }
 
-/// Snapshot of `(level, bracket_floor)` saved before entering an f-string
-/// replacement field and restored on exit.
+/// Snapshot of the whole tracker (`level`, `bracket_floor`, `fstring_level`)
+/// saved before entering an f-string replacement field and restored on exit.
+///
+/// The fields are private and [`BracketTracker::enter_fstring_field`] is the
+/// only constructor, so every save satisfies the type invariant
+/// `BracketSave::valid`.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct BracketSave {
     level: usize,
     bracket_floor: usize,
+    fstring_level: usize,
 }
 
 /// Bracket and f-string nesting state machine for the expression lexer.
+///
+/// The fields are private and every constructor and operation is verified, so
+/// every tracker satisfies the type invariant `BracketTracker::inv`: no
+/// operation has a precondition its (unverified) caller must establish.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct BracketTracker {
@@ -52,19 +68,34 @@ pub struct BracketTracker {
 }
 
 crate::verus_only! {
-    impl BracketSave {
-        /// A saved bracket snapshot is valid when its floor does not exceed its
-        /// level and its level is within `MAX_BRACKET_LEVEL`.
-        pub closed spec fn valid(&self) -> bool {
-            self.bracket_floor <= self.level && self.level <= MAX_BRACKET_LEVEL
-        }
+    /// The bounds every tracker state satisfies:
+    /// - `bracket_floor <= level` (closing brackets inside an f-string field
+    ///   cannot drop below the field's opening `{`)
+    /// - `level <= MAX_BRACKET_LEVEL` (bracket depth is bounded)
+    /// - `fstring_level <= MAX_FSTRING_LEVEL` (f-string nesting is bounded)
+    pub open spec fn spec_bounds(level: usize, bracket_floor: usize, fstring_level: usize) -> bool {
+        bracket_floor <= level && level <= MAX_BRACKET_LEVEL && fstring_level <= MAX_FSTRING_LEVEL
+    }
 
+    impl BracketSave {
         pub closed spec fn spec_level(&self) -> usize {
             self.level
         }
 
         pub closed spec fn spec_bracket_floor(&self) -> usize {
             self.bracket_floor
+        }
+
+        pub closed spec fn spec_fstring_level(&self) -> usize {
+            self.fstring_level
+        }
+
+        /// Every save is of a state that satisfied the tracker's bounds and
+        /// could still open a field (`fstring_level < MAX_FSTRING_LEVEL`).
+        #[verifier::type_invariant]
+        pub closed spec fn valid(&self) -> bool {
+            spec_bounds(self.level, self.bracket_floor, self.fstring_level)
+                && self.fstring_level < MAX_FSTRING_LEVEL
         }
     }
 
@@ -81,16 +112,12 @@ crate::verus_only! {
             self.fstring_level
         }
 
-        /// State invariant preserved by every `BracketTracker` operation:
-        /// - `bracket_floor <= level` (closing brackets inside an f-string field
-        ///   cannot drop below the field's opening `{`)
-        /// - `level <= MAX_BRACKET_LEVEL` (bracket depth is bounded)
-        /// - `fstring_level <= MAX_FSTRING_LEVEL` (f-string nesting is bounded)
-        pub open spec fn inv(&self) -> bool {
-            self.spec_bracket_floor() <= self.spec_level()
-                && self.spec_level() <= MAX_BRACKET_LEVEL
-                && self.spec_fstring_level() <= MAX_FSTRING_LEVEL
+        /// State invariant of every `BracketTracker`: `spec_bounds`.
+        #[verifier::type_invariant]
+        pub closed spec fn inv(&self) -> bool {
+            spec_bounds(self.level, self.bracket_floor, self.fstring_level)
         }
+
     }
 }
 
@@ -98,7 +125,6 @@ crate::verus_only! {
 impl Default for BracketTracker {
     #[cfg_attr(verus_keep_ghost, verus_spec(res =>
         ensures
-            res.inv(),
             res.spec_level() == 0,
             res.spec_bracket_floor() == 0,
             res.spec_fstring_level() == 0,
@@ -114,7 +140,6 @@ impl BracketTracker {
     /// `fstring_level = 0`).
     #[cfg_attr(verus_keep_ghost, verus_spec(res =>
         ensures
-            res.inv(),
             res.spec_level() == 0,
             res.spec_bracket_floor() == 0,
             res.spec_fstring_level() == 0,
@@ -129,9 +154,15 @@ impl BracketTracker {
 
     /// Current open bracket depth.
     #[cfg_attr(verus_keep_ghost, verus_spec(res =>
-        ensures res == self.spec_level(),
+        ensures
+            res == self.spec_level(),
+            res <= MAX_BRACKET_LEVEL,
     ))]
     pub fn level(&self) -> usize {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            use_type_invariant(self);
+        }
         self.level
     }
 
@@ -147,10 +178,7 @@ impl BracketTracker {
     /// [`MAX_BRACKET_LEVEL`].
     #[allow(clippy::result_unit_err)]
     #[cfg_attr(verus_keep_ghost, verus_spec(res =>
-        requires
-            old(self).inv(),
         ensures
-            final(self).inv(),
             final(self).spec_bracket_floor() == old(self).spec_bracket_floor(),
             final(self).spec_fstring_level() == old(self).spec_fstring_level(),
             match res {
@@ -161,23 +189,27 @@ impl BracketTracker {
             },
     ))]
     pub fn open_bracket(&mut self) -> Result<(), ()> {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            use_type_invariant(&*self);
+        }
         if self.level >= MAX_BRACKET_LEVEL {
             return Err(());
         }
-        self.level += 1;
+        *self = Self {
+            level: self.level + 1,
+            bracket_floor: self.bracket_floor,
+            fstring_level: self.fstring_level,
+        };
         Ok(())
     }
 
     /// Close a bracket (`)`, `]`, or `}`), clamping at `bracket_floor` so
     /// unmatched closers never underflow `0` or the enclosing f-string field's `{`.
     #[cfg_attr(verus_keep_ghost, verus_spec(
-        requires
-            old(self).inv(),
         ensures
-            final(self).inv(),
             final(self).spec_bracket_floor() == old(self).spec_bracket_floor(),
             final(self).spec_fstring_level() == old(self).spec_fstring_level(),
-            final(self).spec_level() >= final(self).spec_bracket_floor(),
             if old(self).spec_level() > old(self).spec_bracket_floor() {
                 final(self).spec_level() == old(self).spec_level() - 1
             } else {
@@ -185,74 +217,86 @@ impl BracketTracker {
             },
     ))]
     pub fn close_bracket(&mut self) {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            use_type_invariant(&*self);
+        }
         if self.level > self.bracket_floor {
-            self.level -= 1;
+            *self = Self {
+                level: self.level - 1,
+                bracket_floor: self.bracket_floor,
+                fstring_level: self.fstring_level,
+            };
         }
     }
 
     /// Enter an f-string replacement field `{...}`: checks `fstring_level`
     /// first, then `level`, opens a bracket, raises `bracket_floor` to the new
-    /// `level`, and increments `fstring_level`.
+    /// `level`, and increments `fstring_level`. On success the returned save
+    /// holds the whole state before the call.
     #[cfg_attr(verus_keep_ghost, verus_spec(res =>
-        requires
-            old(self).inv(),
         ensures
-            final(self).inv(),
             match res {
                 Ok(save) => old(self).spec_fstring_level() < MAX_FSTRING_LEVEL
                     && old(self).spec_level() < MAX_BRACKET_LEVEL
-                    && save.valid()
                     && save.spec_level() == old(self).spec_level()
                     && save.spec_bracket_floor() == old(self).spec_bracket_floor()
+                    && save.spec_fstring_level() == old(self).spec_fstring_level()
                     && final(self).spec_level() == old(self).spec_level() + 1
                     && final(self).spec_bracket_floor() == final(self).spec_level()
                     && final(self).spec_fstring_level() == old(self).spec_fstring_level() + 1,
                 Err(FStringEnterError::TooManyFStrings) =>
                     old(self).spec_fstring_level() == MAX_FSTRING_LEVEL
-                    && final(self).spec_level() == old(self).spec_level()
-                    && final(self).spec_bracket_floor() == old(self).spec_bracket_floor()
-                    && final(self).spec_fstring_level() == old(self).spec_fstring_level(),
+                    && *final(self) == *old(self),
                 Err(FStringEnterError::TooManyBrackets) =>
                     old(self).spec_fstring_level() < MAX_FSTRING_LEVEL
                     && old(self).spec_level() == MAX_BRACKET_LEVEL
-                    && final(self).spec_level() == old(self).spec_level()
-                    && final(self).spec_bracket_floor() == old(self).spec_bracket_floor()
-                    && final(self).spec_fstring_level() == old(self).spec_fstring_level(),
+                    && *final(self) == *old(self),
             },
     ))]
     pub fn enter_fstring_field(&mut self) -> Result<BracketSave, FStringEnterError> {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            use_type_invariant(&*self);
+        }
         if self.fstring_level >= MAX_FSTRING_LEVEL {
             return Err(FStringEnterError::TooManyFStrings);
         }
         let save = BracketSave {
             level: self.level,
             bracket_floor: self.bracket_floor,
+            fstring_level: self.fstring_level,
         };
         if self.open_bracket().is_err() {
             return Err(FStringEnterError::TooManyBrackets);
         }
-        self.bracket_floor = self.level;
-        self.fstring_level += 1;
+        *self = Self {
+            level: self.level,
+            bracket_floor: self.level,
+            fstring_level: self.fstring_level + 1,
+        };
         Ok(save)
     }
 
-    /// Exit an f-string replacement field, restoring the saved `(level,
-    /// bracket_floor)` and decrementing `fstring_level`.
+    /// Exit an f-string replacement field: restore the whole state saved by
+    /// the matching [`Self::enter_fstring_field`], whatever happened inside
+    /// the field (unbalanced brackets, a nested field left by an error).
     #[cfg_attr(verus_keep_ghost, verus_spec(
-        requires
-            old(self).inv(),
-            old(self).spec_fstring_level() > 0,
-            save.valid(),
         ensures
-            final(self).inv(),
             final(self).spec_level() == save.spec_level(),
             final(self).spec_bracket_floor() == save.spec_bracket_floor(),
-            final(self).spec_fstring_level() == old(self).spec_fstring_level() - 1,
+            final(self).spec_fstring_level() == save.spec_fstring_level(),
     ))]
     pub fn exit_fstring_field(&mut self, save: BracketSave) {
-        self.level = save.level;
-        self.bracket_floor = save.bracket_floor;
-        self.fstring_level -= 1;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            use_type_invariant(&save);
+        }
+        *self = Self {
+            level: save.level,
+            bracket_floor: save.bracket_floor,
+            fstring_level: save.fstring_level,
+        };
     }
 }
 
@@ -312,6 +356,20 @@ mod tests {
         assert_eq!(t.level(), 1);
         t.close_bracket();
         assert!(t.is_top_level());
+    }
+
+    #[test]
+    fn exit_restores_the_whole_state_even_past_an_unexited_inner_field() {
+        let mut t = BracketTracker::new();
+        assert_eq!(t.open_bracket(), Ok(()));
+        let before = t;
+        let outer = t.enter_fstring_field().expect("outer field");
+        // An inner field that is never exited (as when an error unwinds past it
+        // before its own exit ran) and an unclosed bracket.
+        let _inner = t.enter_fstring_field().expect("inner field");
+        assert_eq!(t.open_bracket(), Ok(()));
+        t.exit_fstring_field(outer);
+        assert_eq!(t, before);
     }
 
     #[test]

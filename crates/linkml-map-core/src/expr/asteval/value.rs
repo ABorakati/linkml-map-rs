@@ -40,6 +40,9 @@ pub(crate) enum HKey {
     /// tuples instead).
     Id(usize),
     Name(&'static str),
+    /// A complex number with a non-zero imaginary part: the bits of both parts,
+    /// a zero of either sign as `0.0` (a tuple of two floats is a different key).
+    Complex(u64, u64),
 }
 
 pub(crate) type PyDict = IndexMap<HKey, (Py, Py)>;
@@ -490,7 +493,13 @@ pub(crate) fn hkey(v: &Py) -> PyRes<HKey> {
         Py::Int(i) => HKey::Int(*i),
         Py::BigInt(n) => HKey::Big((**n).clone()),
         Py::Complex(r, i) if *i == 0.0 => hkey(&Py::Float(*r))?,
-        Py::Complex(r, i) => HKey::Tuple(vec![HKey::Float(r.to_bits()), HKey::Float(i.to_bits())]),
+        // PARITY: CPython's `{-1j, 0-1j}` has one member and `{0.5+2.5j, (0.5, 2.5)}`
+        // two; the key was a tuple of the raw bits, which split the first and
+        // merged the second.
+        Py::Complex(r, i) => {
+            use crate::value::complex_part_bits;
+            HKey::Complex(complex_part_bits(*r), complex_part_bits(*i))
+        }
         Py::Float(f) => {
             if f.is_finite() && f.fract() == 0.0 {
                 // An integral float is the integer it equals.
@@ -515,7 +524,7 @@ pub(crate) fn hkey(v: &Py) -> PyRes<HKey> {
         Py::Ellipsis => HKey::Name("Ellipsis"),
         Py::Temporal(t) => HKey::Tuple(vec![
             HKey::Name(t.type_name()),
-            HKey::Str(t.to_string().into()),
+            HKey::Str(t.eq_key().into()),
         ]),
         Py::List(_) | Py::Dict(_) | Py::Set(_) => {
             return type_err(format!("unhashable type: '{}'", v.type_name()));
@@ -609,7 +618,7 @@ pub(crate) fn py_eq(a: &Py, b: &Py) -> bool {
             l1 == l2 && (l1 == 0 || (a1 == a2 && (l1 == 1 || c1 == c2)))
         }
         (Py::Slice(x), Py::Slice(y)) => py_eq(&x.0, &y.0) && py_eq(&x.1, &y.1) && py_eq(&x.2, &y.2),
-        (Py::Temporal(x), Py::Temporal(y)) => x == y,
+        (Py::Temporal(x), Py::Temporal(y)) => x.py_eq(y),
         _ => a.is(b),
     }
 }

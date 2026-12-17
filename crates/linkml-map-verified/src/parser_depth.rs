@@ -5,7 +5,9 @@ use vstd::prelude::*;
 
 /// Bounded recursion-depth counter used by the expression parser.
 ///
-/// Maintains the invariant `depth <= max_depth` across all operations:
+/// The fields are private behind the type invariant `depth <= max_depth`
+/// (`DepthTracker::inv`), so it holds for every tracker the (unverified)
+/// parsers can hold, and no operation has a precondition:
 /// - [`DepthTracker::enter`] increments `depth` by 1 iff `depth < max_depth`,
 ///   otherwise returns `Err(())` without modifying `depth`.
 /// - [`DepthTracker::exit`] decrements `depth` by 1 when `depth > 0`, saturating
@@ -27,8 +29,10 @@ crate::verus_only! {
             self.max_depth
         }
 
-        pub open spec fn inv(&self) -> bool {
-            self.spec_depth() <= self.spec_max_depth()
+        /// Every tracker is within its limit.
+        #[verifier::type_invariant]
+        pub closed spec fn inv(&self) -> bool {
+            self.depth <= self.max_depth
         }
     }
 }
@@ -38,7 +42,6 @@ impl DepthTracker {
     /// Creates a new tracker at depth `0` with the given `max_depth` limit.
     #[cfg_attr(verus_keep_ghost, verus_spec(r =>
         ensures
-            r.inv(),
             r.spec_depth() == 0,
             r.spec_max_depth() == max_depth,
     ))]
@@ -53,8 +56,13 @@ impl DepthTracker {
     #[cfg_attr(verus_keep_ghost, verus_spec(r =>
         ensures
             r == self.spec_depth(),
+            r <= self.spec_max_depth(),
     ))]
     pub fn depth(&self) -> usize {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            use_type_invariant(self);
+        }
         self.depth
     }
 
@@ -70,10 +78,7 @@ impl DepthTracker {
     /// Enters one recursion level if `depth < max_depth`, returning `Err(())`
     /// if the limit has already been reached.
     #[cfg_attr(verus_keep_ghost, verus_spec(res =>
-        requires
-            old(self).inv(),
         ensures
-            final(self).inv(),
             final(self).spec_max_depth() == old(self).spec_max_depth(),
             res.is_ok() <==> old(self).spec_depth() < old(self).spec_max_depth(),
             res.is_ok() ==> final(self).spec_depth() == old(self).spec_depth() + 1,
@@ -83,7 +88,10 @@ impl DepthTracker {
     #[allow(clippy::result_unit_err)]
     pub fn enter(&mut self) -> Result<(), ()> {
         if self.depth < self.max_depth {
-            self.depth += 1;
+            *self = Self {
+                depth: self.depth + 1,
+                max_depth: self.max_depth,
+            };
             Ok(())
         } else {
             Err(())
@@ -92,17 +100,21 @@ impl DepthTracker {
 
     /// Exits one recursion level, saturating at `0` so it never underflows.
     #[cfg_attr(verus_keep_ghost, verus_spec(
-        requires
-            old(self).inv(),
         ensures
-            final(self).inv(),
             final(self).spec_max_depth() == old(self).spec_max_depth(),
             old(self).spec_depth() > 0 ==> final(self).spec_depth() == old(self).spec_depth() - 1,
             old(self).spec_depth() == 0 ==> final(self).spec_depth() == 0,
     ))]
     pub fn exit(&mut self) {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            use_type_invariant(&*self);
+        }
         if self.depth > 0 {
-            self.depth -= 1;
+            *self = Self {
+                depth: self.depth - 1,
+                max_depth: self.max_depth,
+            };
         }
     }
 }

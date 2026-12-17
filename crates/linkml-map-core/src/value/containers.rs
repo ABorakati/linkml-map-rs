@@ -31,7 +31,7 @@ pub enum PyKey {
     /// An integer beyond `i64`, or an integral float or decimal equal to one.
     Big(crate::pynum::BigInt),
     /// A complex number with a non-zero imaginary part (the bits of both
-    /// parts); one without is its real part.
+    /// parts, a zero of either sign as `0.0`); one without is its real part.
     Complex(u64, u64),
 }
 
@@ -74,7 +74,9 @@ impl Value {
             Value::Float(f) => float_key(*f),
             // A complex number with no imaginary part is its real part.
             Value::Complex(z) if z.im == 0.0 => float_key(z.re),
-            Value::Complex(z) => PyKey::Complex(z.re.to_bits(), z.im.to_bits()),
+            // PARITY: `-1j == 0-1j` in CPython (`complex(-0.0, -1.0)` and
+            // `complex(0.0, -1.0)`), so a zero part keys the same whatever its sign.
+            Value::Complex(z) => PyKey::Complex(complex_part_bits(z.re), complex_part_bits(z.im)),
             Value::Decimal(d) => {
                 let f = d.to_f64();
                 if f.is_finite() && d.cmp_f64(f) == Some(std::cmp::Ordering::Equal) {
@@ -85,7 +87,7 @@ impl Value {
                     PyKey::Decimal(d.canonical())
                 }
             }
-            Value::Temporal(t) => PyKey::Temporal(t.type_name(), t.to_string()),
+            Value::Temporal(t) => PyKey::Temporal(t.type_name(), t.eq_key()),
             Value::Str(s) => PyKey::Str(s.clone()),
             Value::Tuple(items) => {
                 PyKey::Tuple(items.iter().map(Value::py_key).collect::<Result<_, _>>()?)
@@ -126,6 +128,11 @@ impl Value {
             other => return Err(unhashable(other)),
         })
     }
+}
+
+/// The bits of a complex part, `-0.0` as `0.0` (the two are `==`).
+pub(crate) fn complex_part_bits(x: f64) -> u64 {
+    if x == 0.0 { 0 } else { x.to_bits() }
 }
 
 fn float_key(f: f64) -> PyKey {

@@ -659,8 +659,11 @@ pub fn hash_decimal(negative: bool, coefficient: &str, exponent: i64) -> i64 {
         }
         acc
     }
+    // PARITY: CPython's `Decimal.__hash__` reduces the whole coefficient modulo
+    // `_PyHASH_MODULUS`; the running remainder times 10 can pass `u64::MAX`, so
+    // the step is done in `u128` (it overflowed, giving a wrong hash, before).
     let coeff = coefficient.bytes().fold(0_u64, |acc, d| {
-        (acc * 10 + u64::from(d - b'0')) % HASH_MODULUS
+        ((u128::from(acc) * 10 + u128::from(d - b'0')) % u128::from(HASH_MODULUS)) as u64
     });
     let exp_hash = if exponent >= 0 {
         pow_mod(10, exponent.unsigned_abs())
@@ -889,6 +892,22 @@ mod tests {
         assert_eq!(hash_tuple(&[1, 2]), -3_550_055_125_485_641_917);
         assert_eq!(hash_tuple(&[]), 5_740_354_900_026_072_187);
         assert_eq!(hash_decimal(false, "15", -1), 1_152_921_504_606_846_977);
+    }
+
+    /// Coefficients long enough that the running remainder times 10 passes
+    /// `u64::MAX` (python3.13: `hash(Decimal("9" * 40))`, ...).
+    #[test]
+    fn long_decimal_coefficients_hash_as_cpython() {
+        let nines = "9".repeat(40);
+        assert_eq!(hash_decimal(false, &nines, 0), 1_388_497_483_929_617_589);
+        assert_eq!(hash_decimal(false, &nines, -7), 2_195_499_567_284_831_155);
+        assert_eq!(hash_decimal(true, &nines, 3), -379_992_382_973_830_498);
+        let digits = "1234567890".repeat(4);
+        assert_eq!(hash_decimal(false, &digits, 0), 1_370_610_808_888_666_495);
+        assert_eq!(
+            hash_decimal(false, &"2".repeat(30), 0),
+            359_595_597_814_575_929
+        );
     }
 
     #[test]

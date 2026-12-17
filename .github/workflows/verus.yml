@@ -5,7 +5,9 @@ name: Verus formal verification
 #      compiled into `linkml-map-core` and `linkml-map-pipeline` by Cargo and
 #      verified on the exact same source files by
 #      `verus --crate-type=lib crates/linkml-map-verified/src/lib.rs`.
-#   2. Standalone Idealised LinkML-Map spec proofs (`verification/verus/*.rs`).
+#   2. Standalone Verus files (`verification/verus/*.rs`): `slot_precedence.rs`,
+#      stated over the shared `model.rs`, and `schema_soundness.rs`, a model of
+#      an idealised engine that production does not run.
 #
 # Runs on PRs / pushes touching `verification/**`, `crates/linkml-map-verified/**`,
 # this workflow, or the `linkml-map-core` / `linkml-map-pipeline` call sites,

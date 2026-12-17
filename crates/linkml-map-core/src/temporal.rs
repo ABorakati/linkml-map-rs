@@ -114,6 +114,30 @@ impl Temporal {
             _ => None,
         }
     }
+
+    /// Python's `a == b`: dates by their fields; datetimes of the same
+    /// awareness as `py_cmp` orders them, so two aware datetimes are equal when
+    /// they are the same instant whatever their offsets
+    /// (`2001-12-14 21:59:43-05:00 == 2001-12-15 02:59:43+00:00`); a date never
+    /// equals a datetime, nor a naive datetime an aware one.
+    // PARITY: CPython `datetime_richcompare` subtracts the `utcoffset()`s of two
+    // aware datetimes before comparing; plain field equality said `False`.
+    pub fn py_eq(&self, other: &Self) -> bool {
+        self.py_cmp(other) == Some(std::cmp::Ordering::Equal)
+    }
+
+    /// A text two values share exactly when they are [`Temporal::py_eq`]
+    /// (with the same [`Temporal::type_name`]): the dict-key / set-member
+    /// identity CPython's `hash` and `==` give them. An aware datetime is keyed
+    /// by its UTC instant, anything else by its `str()`.
+    pub fn eq_key(&self) -> String {
+        match self {
+            Temporal::DateTime(dt) if dt.utc_offset_minutes.is_some() => {
+                format!("utc {}", dt.utc_microseconds())
+            }
+            _ => self.to_string(),
+        }
+    }
 }
 
 impl Date {

@@ -19,6 +19,7 @@ pub use json::{parse_json, parse_json_bytes};
 
 mod containers;
 use crate::pyset::PySet;
+pub(crate) use containers::complex_part_bits;
 pub use containers::{PyDict, PyKey, dict_value, json_key, set_value, simplejson_key};
 
 /// A dynamically-typed value during transformation.
@@ -482,6 +483,10 @@ fn complex_eq_real(z: &Complex64, other: &Value) -> bool {
         Value::Int(i) => cmp_int_float(*i, z.re) == Some(Ordering::Equal),
         Value::BigInt(n) => pynum::big_eq_f64(n, z.re),
         Value::Float(f) => z.re == *f,
+        // PARITY: `Decimal.__eq__` compares with a complex whose imaginary part
+        // is zero through its real part, exactly (`_convert_for_comparison` in
+        // `_pydecimal`, the same in `_decimal`): `Decimal(1) == 1+0j` is `True`.
+        Value::Decimal(d) => d.cmp_f64(z.re) == Some(Ordering::Equal),
         _ => false,
     }
 }
@@ -546,7 +551,7 @@ impl Value {
             (Decimal(a), Float(b)) | (Float(b), Decimal(a)) => {
                 a.cmp_f64(*b) == Some(Ordering::Equal)
             }
-            (Temporal(a), Temporal(b)) => a == b,
+            (Temporal(a), Temporal(b)) => a.py_eq(b),
             (Str(a), Str(b)) => a == b,
             (List(a), List(b)) => a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.py_eq(y)),
             (Map(a), Map(b)) => {

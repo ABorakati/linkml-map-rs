@@ -395,6 +395,40 @@ fn dates_from_the_source_stay_dates() {
     );
 }
 
+/// Aware datetimes are equal (and one dict key / set member) when they are the
+/// same instant (checked against asteval 1.0.10 on CPython 3.13, with `src`
+/// holding what PyYAML builds from these timestamps).
+#[test]
+fn aware_datetimes_compare_by_instant() {
+    use crate::temporal::Temporal;
+    let stamp = |t: &str| Value::Temporal(Temporal::from_yaml_timestamp(t).unwrap());
+    let mut src = IndexMap::new();
+    src.insert("a".to_string(), stamp("2001-12-14 21:59:43-05:00"));
+    src.insert("b".to_string(), stamp("2001-12-15T02:59:43Z"));
+    src.insert("n".to_string(), stamp("2001-12-15 02:59:43"));
+    src.insert("d".to_string(), stamp("2001-12-15"));
+    let r = |text: &str| run_with(text, src.clone()).unwrap();
+    assert_eq!(r("target = src.a == src.b"), Value::Bool(true));
+    assert_eq!(r("target = src.a != src.b"), Value::Bool(false));
+    assert_eq!(r("target = [src.a] == [src.b]"), Value::Bool(true));
+    assert_eq!(r("target = {src.a: 1} == {src.b: 1}"), Value::Bool(true));
+    assert_eq!(r("target = len({src.a, src.b})"), int(1));
+    assert_eq!(r("target = src.a == src.n"), Value::Bool(false));
+    assert_eq!(r("target = src.d == src.n"), Value::Bool(false));
+}
+
+/// A complex key: a zero part keys the same whatever its sign, and a complex
+/// number is never the tuple of its parts (asteval 1.0.10 on CPython 3.13).
+#[test]
+fn complex_set_members_and_dict_keys() {
+    assert_eq!(run("target = len({-1j, 0-1j})").unwrap(), int(1));
+    assert_eq!(run("target = len({0.5+2.5j, (0.5, 2.5)})").unwrap(), int(2));
+    assert_eq!(
+        run("target = {-1j: 1} == {0-1j: 1}").unwrap(),
+        Value::Bool(true)
+    );
+}
+
 #[test]
 fn non_ascii_identifiers_follow_cpython_normalisation() {
     // Checked against asteval 1.0.10 on CPython 3.13.
