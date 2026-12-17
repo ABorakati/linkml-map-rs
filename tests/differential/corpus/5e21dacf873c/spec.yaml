@@ -1,0 +1,7 @@
+id: https://example.org/t
+class_derivations:
+  Out:
+    populated_from: Rec
+    slot_derivations:
+      id: {}
+      _source_class: {range: string}

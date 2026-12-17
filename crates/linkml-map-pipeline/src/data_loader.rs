@@ -9,7 +9,8 @@
 //!   table, named by `identifier` (`--source-type`) or, failing that, the file
 //!   stem. [`DataLoader::contains`] is true only for that name.
 //! - **Directory mode**: a table is the file whose name stem equals the table
-//!   name, found by trying the extensions in [`DataLoader::EXTENSIONS`] in order.
+//!   name, found by trying the extensions in [`DataLoader::EXTENSIONS`] in order
+//!   (and then `.jsonl`, with [`DataLoader::with_jsonl_tables`]).
 
 use std::{
     collections::BTreeSet,
@@ -24,15 +25,18 @@ pub struct DataLoader {
     base_path: PathBuf,
     /// Single-file mode only: the source class the file's rows belong to.
     identifier: String,
+    /// Whether a `.jsonl` file is a table too (`--rust-extensions`).
+    jsonl_tables: bool,
 }
 
 impl DataLoader {
-    /// Extensions searched for a table file, in order of preference.
-    ///
-    /// Upstream's `_find_file` tries `.tsv`, `.csv`, `.yaml`, `.yml`, `.json`.
-    /// `.jsonl` is a Rust extension (upstream has no JSONL loader) and comes last,
-    /// so it never shadows a table upstream would have found.
-    pub const EXTENSIONS: [&'static str; 6] = ["tsv", "csv", "yaml", "yml", "json", "jsonl"];
+    /// Extensions searched for a table file, in order of preference: upstream's
+    /// `_find_file` (`data_loaders.py` L311) and `get_available_identifiers` (L393).
+    pub const EXTENSIONS: [&'static str; 5] = ["tsv", "csv", "yaml", "yml", "json"];
+
+    /// The extension [`Self::with_jsonl_tables`] adds, after [`Self::EXTENSIONS`], so it
+    /// never shadows a table upstream would have found.
+    pub const JSONL_EXTENSION: &'static str = "jsonl";
 
     /// Open `base_path`, a data file or a directory of tables.
     ///
@@ -56,7 +60,26 @@ impl DataLoader {
         Ok(Self {
             base_path,
             identifier,
+            jsonl_tables: false,
         })
+    }
+
+    /// With `enabled` (`--rust-extensions`), a `.jsonl` file in the directory is a table
+    /// too, found after every extension upstream tries.
+    ///
+    /// PARITY: upstream has no JSONL loader, so by default a `.jsonl` file is neither found
+    /// nor listed as available (`data_loaders.py` L311, L393).
+    #[must_use]
+    pub fn with_jsonl_tables(mut self, enabled: bool) -> Self {
+        self.jsonl_tables = enabled;
+        self
+    }
+
+    /// The extensions this loader reads, in order of preference.
+    fn extensions(&self) -> impl Iterator<Item = &'static str> {
+        Self::EXTENSIONS
+            .into_iter()
+            .chain(self.jsonl_tables.then_some(Self::JSONL_EXTENSION))
     }
 
     /// Whether the loader is configured for single-file mode.
@@ -90,8 +113,7 @@ impl DataLoader {
     /// Upstream `_find_file`: `<dir>/<identifier>.<ext>` for the first extension
     /// that exists. Matching is case-sensitive on the extension, as upstream's.
     fn find_file(&self, identifier: &str) -> Option<PathBuf> {
-        Self::EXTENSIONS
-            .iter()
+        self.extensions()
             .map(|ext| self.base_path.join(format!("{identifier}.{ext}")))
             .find(|path| path.is_file())
     }
@@ -113,7 +135,7 @@ impl DataLoader {
             let path = entry
                 .with_context(|| format!("reading entry in {}", self.base_path.display()))?
                 .path();
-            if is_supported_extension(&path)
+            if self.is_supported_extension(&path)
                 && let Some(stem) = path.file_stem().and_then(|s| s.to_str())
             {
                 names.insert(stem.to_owned());
@@ -136,10 +158,13 @@ impl DataLoader {
     }
 }
 
-fn is_supported_extension(path: &Path) -> bool {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| DataLoader::EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
+impl DataLoader {
+    fn is_supported_extension(&self, path: &Path) -> bool {
+        path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+            let e = e.to_ascii_lowercase();
+            self.extensions().any(|ext| ext == e)
+        })
+    }
 }
 
 #[cfg(test)]
@@ -195,6 +220,23 @@ mod tests {
         let tmp = dir_with(&["b.tsv", "a.csv", "a.json", "c.TSV", "x.txt"]);
         let loader = DataLoader::new(tmp.path(), None).unwrap();
         assert_eq!(loader.get_available_identifiers().unwrap(), ["a", "b", "c"]);
+    }
+
+    /// Upstream has no JSONL loader: a `.jsonl` file is neither found nor listed, unless
+    /// the port's extensions are on, when it is found after every upstream extension.
+    #[test]
+    fn jsonl_tables_only_with_the_extensions() {
+        let tmp = dir_with(&["E.jsonl", "D.jsonl", "D.json", "F.JSONL"]);
+        let loader = DataLoader::new(tmp.path(), None).unwrap();
+        assert!(!loader.contains("E"));
+        assert_eq!(loader.find("D"), Some(tmp.path().join("D.json")));
+        assert_eq!(loader.get_available_identifiers().unwrap(), ["D"]);
+
+        let loader = loader.with_jsonl_tables(true);
+        assert_eq!(loader.find("E"), Some(tmp.path().join("E.jsonl")));
+        assert_eq!(loader.find("D"), Some(tmp.path().join("D.json")));
+        assert!(!loader.contains("F"), "extension match is case-sensitive");
+        assert_eq!(loader.get_available_identifiers().unwrap(), ["D", "E", "F"]);
     }
 
     #[test]

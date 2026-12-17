@@ -76,6 +76,10 @@ pub struct MapDataConfig {
     /// enable it for trusted specs. See
     /// [`linkml_map_pipeline::PipelineConfig::unrestricted_eval`].
     pub unrestricted_eval: bool,
+    /// The port's own extensions (`--rust-extensions`), none of which upstream has.
+    /// Off by default: specs, input and output are read and written as upstream does.
+    /// See [`linkml_map_pipeline::PipelineConfig::rust_extensions`].
+    pub rust_extensions: bool,
     /// Input data path — a single data file (default), or a *directory* of tables
     /// (each file is a named table matched by filename stem; every class
     /// derivation streams its own table and joined tables feed a lookup index). See
@@ -105,6 +109,7 @@ impl MapDataConfig {
             unordered: false,
             strict: false,
             unrestricted_eval: false,
+            rust_extensions: false,
             input: input.into(),
             write_options: WriteOptions::default(),
         }
@@ -145,6 +150,7 @@ pub async fn run_map_data_config_with_options(
         write_options: cfg.write_options.clone(),
         strict: cfg.strict,
         unrestricted_eval: cfg.unrestricted_eval,
+        rust_extensions: cfg.rust_extensions,
     };
 
     eprintln!(

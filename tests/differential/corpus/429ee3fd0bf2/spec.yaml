@@ -1,0 +1,12 @@
+id: https://example.org/t
+class_derivations:
+  Out:
+    populated_from: Rec
+    slot_derivations:
+      id: {}
+      total:
+        populated_from: vals
+        aggregation_operation: {operator: SUM}
+      n:
+        expr: len(vals)
+        aggregation_operation: {operator: COUNT}

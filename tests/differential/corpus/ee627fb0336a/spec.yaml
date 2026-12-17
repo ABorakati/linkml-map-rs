@@ -1,0 +1,11 @@
+id: https://example.org/t
+class_derivations:
+  Out:
+    populated_from: Rec
+    slot_derivations:
+      id: {}
+      mass:
+        unit_conversion:
+          source_unit: mg/dL
+          target_unit: mmol/L
+          molecular_weight: 180.16

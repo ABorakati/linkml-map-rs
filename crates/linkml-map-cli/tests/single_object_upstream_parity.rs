@@ -365,18 +365,47 @@ fn a_mapping_of_a_type_is_returned_unchanged() {
     assert!(stderr.contains("\"string\""), "{stderr}");
 }
 
-/// Rust extension (kept deliberately, see README "Input"): a `.jsonl` file is
-/// streamed one record per line through the stream writers. Upstream reads it
-/// as one YAML/JSON document, so it rejects every file of two or more lines.
+/// PARITY: cli.py::map_data L230-245 sends a `.jsonl` file to `_map_data_single` like any
+/// other non-tabular file: one YAML-or-JSON document, written by `dump_output` (corpus
+/// case `7173c31e9e99`), so a file of two or more lines fails, writing nothing (`json.loads`:
+/// `Extra data`, corpus case `bcaaacc62057`).
 #[test]
-fn jsonl_input_streams_line_by_line() {
+fn jsonl_input_is_single_object_input() {
+    let case = Case::new(SPEC);
+    let one = case.file("one_line.jsonl", "{\"id\": \"r1\", \"a\": \"x\"}\n");
+    for (format, want) in [
+        ("yaml", "ident: r1\nlabel: x!\n"),
+        ("json", "{\n  \"ident\": \"r1\",\n  \"label\": \"x!\"\n}\n"),
+        ("jsonl", "{\"ident\": \"r1\", \"label\": \"x!\"}\n"),
+        ("tsv", "ident\tlabel\nr1\tx!\n"),
+        ("csv", "ident,label\nr1,x!\n"),
+    ] {
+        assert_eq!(case.stdout(&one, &["-f", format]), want, "{format}");
+    }
+    let two = case.file(
+        "two_lines.jsonl",
+        "{\"id\": \"r1\", \"a\": \"x\"}\n{\"id\": \"r2\"}\n",
+    );
+    for format in ["yaml", "jsonl"] {
+        let stderr = case.fails_without_output(&two, &["-f", format]);
+        assert!(
+            stderr.contains("trailing characters at line 2 column 1"),
+            "{stderr}"
+        );
+    }
+}
+
+/// Port extension (`--rust-extensions`, see README "Input"): a `.jsonl` file is
+/// streamed one record per line through the stream writers.
+#[test]
+fn jsonl_input_streams_line_by_line_with_the_extensions() {
     let case = Case::new(SPEC);
     let input = case.file(
         "rows.jsonl",
         "{\"id\": \"r1\", \"a\": \"x\"}\n{\"id\": \"r2\"}\n",
     );
     assert_eq!(
-        case.stdout(&input, &["-f", "jsonl"]),
+        case.stdout(&input, &["--rust-extensions", "-f", "jsonl"]),
         "{\"ident\": \"r1\", \"label\": \"x!\"}\n{\"ident\": \"r2\"}\n"
     );
 }

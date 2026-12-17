@@ -269,6 +269,8 @@ impl Setup {
         cfg.workers = workers;
         cfg.ordered = ordered;
         cfg.channel_depth = channel_depth;
+        // `.jsonl` tables, one of the generated formats, are the port's extension.
+        cfg.rust_extensions = true;
         let stats = rt
             .block_on(run_pipeline_with_options(cfg, false))
             .map_err(|e| format!("{e:#}"))?;

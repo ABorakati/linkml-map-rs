@@ -1,0 +1,24 @@
+id: https://example.org/s
+name: s
+prefixes:
+  linkml: https://w3id.org/linkml/
+imports:
+  - linkml:types
+default_range: string
+classes:
+  Rec:
+    attributes:
+      id:
+        identifier: true
+      vals:
+        range: integer
+        multivalued: true
+      a: {}
+      k: {}
+      mass:
+        range: float
+  V:
+    attributes:
+      vid: {}
+      cost:
+        range: float

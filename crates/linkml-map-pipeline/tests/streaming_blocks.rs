@@ -127,6 +127,8 @@ struct Run {
     source_class: Option<String>,
     out_format: Format,
     continue_on_error: bool,
+    /// `--rust-extensions`: here, the `.jsonl` tables and input.
+    rust_extensions: bool,
 }
 
 impl Default for Run {
@@ -138,6 +140,17 @@ impl Default for Run {
             source_class: None,
             out_format: Format::Jsonl,
             continue_on_error: false,
+            rust_extensions: false,
+        }
+    }
+}
+
+impl Run {
+    /// The default run with the port's own extensions on (`.jsonl` tables and input).
+    fn extensions() -> Self {
+        Self {
+            rust_extensions: true,
+            ..Self::default()
         }
     }
 }
@@ -219,6 +232,7 @@ impl Case {
             channel_depth: run.channel_depth,
             strict: false,
             unrestricted_eval: false,
+            rust_extensions: run.rust_extensions,
             write_options: Default::default(),
         };
         let stats = run_pipeline_with_options(config, run.continue_on_error).await?;
@@ -689,13 +703,13 @@ async fn constant_block_once_on_the_jsonl_fast_path() {
     for workers in [1, 8] {
         let run = Run {
             workers,
-            ..Run::default()
+            ..Run::extensions()
         };
         let rows = case.run(&spec, &run).await.unwrap();
         assert_eq!(rows, with_study(pids()), "workers={workers}");
     }
     let spec = format!("{PARTICIPANT}{STUDY}");
-    let rows = case.run(&spec, &Run::default()).await.unwrap();
+    let rows = case.run(&spec, &Run::extensions()).await.unwrap();
     assert_eq!(rows.last(), Some(&study()));
 }
 
@@ -770,7 +784,7 @@ classes:
         let run = Run {
             workers,
             out_format,
-            ..Run::default()
+            ..Run::extensions()
         };
         let rows = case.run(spec, &run).await.unwrap();
         assert_eq!(rows[0], json!({"id": "phs000810"}), "workers={workers}");
@@ -788,7 +802,7 @@ classes:
       id:
         value: phs000810
 ";
-    let rows = case.run(spec, &Run::default()).await.unwrap();
+    let rows = case.run(spec, &Run::extensions()).await.unwrap();
     assert_eq!(rows.last(), Some(&json!({"id": "phs000810"})));
     assert_eq!(rows.len(), 3);
 }
@@ -806,7 +820,10 @@ async fn constant_objects_count_as_output_not_input() {
 }
 
 /// Single-object input (not tabular, not a directory) is unchanged: upstream
-/// takes `_map_data_single`, which never emits constant blocks once.
+/// takes `_map_data_single`, which never emits constant blocks once. A `.jsonl`
+/// file is one YAML-or-JSON document there, so two lines fail (`json.loads`:
+/// `Extra data`; the port reports serde's text for it); with the port's extensions
+/// it is streamed line by line.
 #[tokio::test]
 async fn jsonl_file_input_is_not_a_streaming_source() {
     let case = Case::new(CONSTANT_SOURCE, Some(CONSTANT_TARGET));
@@ -816,6 +833,15 @@ async fn jsonl_file_input_is_not_a_streaming_source() {
     let run = Run {
         source_class: Some("participants".into()),
         ..Run::default()
+    };
+    let err = case.run_on(&file, &spec, &run).await.unwrap_err();
+    assert!(
+        format!("{err:#}").contains("as JSON: trailing characters at line 2 column 1"),
+        "{err:#}"
+    );
+    let run = Run {
+        source_class: Some("participants".into()),
+        ..Run::extensions()
     };
     let (rows, _) = case.run_on(&file, &spec, &run).await.unwrap();
     assert_eq!(rows, vec![json!({"pid": "P1"}), json!({"pid": "P2"})]);
@@ -1119,7 +1145,7 @@ async fn mixed_table_formats_in_one_directory() {
     for ordered in [true, false] {
         let run = Run {
             ordered,
-            ..Run::default()
+            ..Run::extensions()
         };
         let mut rows = case.run(spec, &run).await.unwrap();
         rows.sort_by_key(|v| v.to_string());
@@ -1159,7 +1185,7 @@ async fn jsonl_fast_path_runs_every_block() {
     for workers in [1, 4] {
         let run = Run {
             workers,
-            ..Run::default()
+            ..Run::extensions()
         };
         let (rows, stats) = case.run_on(&case.data_dir(), spec, &run).await.unwrap();
         assert_eq!(
@@ -1519,7 +1545,7 @@ classes:
     for workers in [1, 4] {
         let run = Run {
             workers,
-            ..Run::default()
+            ..Run::extensions()
         };
         let (rows, stats) = case.run_on(&case.data_dir(), spec, &run).await.unwrap();
         assert_eq!(rows, want, "workers={workers}");
@@ -1528,7 +1554,7 @@ classes:
     // Stream-writer sink: JSON output, parsed by hand.
     let run = Run {
         out_format: Format::Json,
-        ..Run::default()
+        ..Run::extensions()
     };
     case.run_on(&case.data_dir(), spec, &run).await.unwrap();
     let text = std::fs::read_to_string(case.tmp.path().join("out.json")).unwrap();

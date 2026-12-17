@@ -18,8 +18,9 @@
 //! - FK join, stringification, `unit_conversion:`, `class_derivations:`,
 //!   `offset:`, `aggregation_operation:` and `pivot_operation:` (melt/unmelt)
 //!   ARE ported (`unit_conversion` via the dependency-free [`units`] table).
-//!   Aggregation has no Python `ObjectTransformer` reference — its semantics are
-//!   defined in [`apply_aggregation`]. Spec→Python/SQL compilation and
+//!   Aggregation has no Python `ObjectTransformer` reference (upstream ignores the
+//!   field) — it runs only with [`ObjectTransformer::with_rust_extensions`], and its
+//!   semantics are defined in [`apply_aggregation`]. Spec→Python/SQL compilation and
 //!   JSON-schema target validation are intentionally out of scope.
 
 pub mod coerce;
@@ -362,6 +363,11 @@ pub struct ObjectTransformer<'s> {
     /// Emit records whose identifier is neither derived nor minted instead of
     /// raising (`--continue-on-error`). See [`content_id`].
     emit_without_identifiers: bool,
+    /// The port's own extensions (`--rust-extensions`): `aggregation_operation`,
+    /// the `_source_class` virtual slot and binding (#193), and the
+    /// `molecular_weight` / `valence` unit bridges. Default off: upstream v0.6.0
+    /// has none of them. Set via [`with_rust_extensions`].
+    rust_extensions: bool,
 }
 
 impl<'s> ObjectTransformer<'s> {
@@ -392,6 +398,7 @@ impl<'s> ObjectTransformer<'s> {
             content_ids: None,
             owned_content_ids: Default::default(),
             emit_without_identifiers: false,
+            rust_extensions: false,
         }
     }
 
@@ -423,6 +430,7 @@ impl<'s> ObjectTransformer<'s> {
             content_ids: None,
             owned_content_ids: Default::default(),
             emit_without_identifiers: false,
+            rust_extensions: false,
         }
     }
 
@@ -507,6 +515,24 @@ impl<'s> ObjectTransformer<'s> {
     /// trusted specs.
     pub fn with_unrestricted_eval(mut self, unrestricted: bool) -> Self {
         self.unrestricted_eval = unrestricted;
+        self
+    }
+
+    /// Enable the port's own extensions, none of which upstream v0.6.0 has
+    /// (`--rust-extensions`; default off):
+    ///
+    /// - `aggregation_operation` on a slot derivation reduces its source values
+    ///   (and, for `populated_from: "alias.field"`, every joined row); upstream's
+    ///   `_derive_slot` never reads the field;
+    /// - `_source_class` is a virtual slot (`populated_from: _source_class`) and an
+    ///   `expr:` binding naming the source class (#193); upstream reads a source slot
+    ///   of that name;
+    /// - a unit conversion's `molecular_weight` / `valence` bridge mass, amount of
+    ///   substance and equivalents. The spec loader accepts those fields only with
+    ///   the extensions on ([`crate::datamodel::mark_rust_extension_fields`]); here
+    ///   they are ignored without them.
+    pub fn with_rust_extensions(mut self, enabled: bool) -> Self {
+        self.rust_extensions = enabled;
         self
     }
 
@@ -943,14 +969,19 @@ impl<'s> ObjectTransformer<'s> {
             // unconditionally for a slot-level `pivot_operation`.
             let v = pivot::perform_melt(pivot, source_map, self.target_schema)?;
             (v, None)
-        } else if let Some(agg) = &slot_deriv.aggregation_operation {
+        } else if let Some(agg) = slot_deriv
+            .aggregation_operation
+            .as_ref()
+            .filter(|_| self.rust_extensions)
+        {
             // 1c. aggregation_operation — reduce a multivalued source to a scalar
             //     (or a collection, for List/Set/Array).
             //
-            // PARITY: an extension of this port. Upstream v0.6.0 (and `main` as
-            // of 2026-12) declares `aggregation_operation` in its datamodel but
-            // `_derive_slot` never reads it, so upstream falls through to the
-            // branches below; there is no `_apply_aggregation_over_join`.
+            // PARITY: an extension of this port, only with `--rust-extensions`.
+            // Upstream v0.6.0 declares `aggregation_operation` in its datamodel
+            // (`transformer_model.py` L450) but `_derive_slot`
+            // (`object_transformer.py` L574-631) never reads it, so by default the
+            // field is ignored and the branches below apply, as upstream.
             //
             // Join path (#188): when `populated_from` is "alias.field" and a
             // LookupIndex is attached, gather ALL matching rows from the join
@@ -1602,8 +1633,11 @@ impl<'s> ObjectTransformer<'s> {
                 fu,
                 tu,
                 unit_system,
-                uc.molecular_weight,
-                uc.valence,
+                // PARITY: `UnitConversionConfiguration` has no `molecular_weight` or
+                // `valence` upstream (`transformer_model.py` L605-619); the bridges are
+                // this port's extension, so without `--rust-extensions` they are unset.
+                uc.molecular_weight.filter(|_| self.rust_extensions),
+                uc.valence.filter(|_| self.rust_extensions),
             ) {
                 Ok(r) => (r, tu.clone()),
                 // PARITY: upstream lets pint's / ucumvert's exception through
@@ -1801,11 +1835,15 @@ impl<'s> ObjectTransformer<'s> {
         // Sized for the slots and the three injected names.
         let mut bindings: Bindings = IndexMap::with_capacity(source_map.len() + 3);
         bindings.insert("NULL".to_string(), Value::Null);
-        // _source_class is the source class name, available in expr: bindings (#193).
-        bindings.insert(
-            "_source_class".to_string(),
-            Value::Str(source_type.to_string()),
-        );
+        // With `--rust-extensions`, `_source_class` is the source class name in `expr:` (#193).
+        // PARITY: upstream's `Bindings` (object_transformer.py L106-255) binds no such name, so by
+        // default an expression reading it sees an unbound name, as for any other.
+        if self.rust_extensions {
+            bindings.insert(
+                "_source_class".to_string(),
+                Value::Str(source_type.to_string()),
+            );
+        }
         // PARITY: object_transformer.py::Bindings.__getitem__: over a typed index the row's
         // slots are not bound here; each is bound through a `ProxyObject` when an expression
         // first reads it (see `ProxyRow`, which `eval_expr_for_slot` puts in scope).
@@ -2094,7 +2132,8 @@ impl<'s> ObjectTransformer<'s> {
         // PARITY: object_transformer.py::_eval_expr: an unrestricted statement block reads
         // `src`, which is `dynamic_object(source_obj, ..)`: the source row and nothing else.
         // Over a typed index that is the row's `ProxyObject` (see `ProxyRow`); otherwise the
-        // engine's own `_source_class` binding, the join aliases and the merged row's tables
+        // engine's own `_source_class` binding (`--rust-extensions`), the join aliases and the
+        // merged row's tables
         // are not part of it, so the block gets the row's own slots (through `bindings`,
         // which hold an untyped index's dereferenced foreign keys) and `__slot_values`.
         let row_only: Option<Bindings> = (whole_row && proxy_row.is_none()).then(|| {
@@ -2102,7 +2141,9 @@ impl<'s> ObjectTransformer<'s> {
                 .iter()
                 .map(|(k, v)| {
                     let bound = match index {
-                        Some(_) if k != "_source_class" => bindings.get(k).unwrap_or(v),
+                        Some(_) if !(self.rust_extensions && k == "_source_class") => {
+                            bindings.get(k).unwrap_or(v)
+                        }
                         _ => v,
                     };
                     (k.clone(), bound.clone())
@@ -5219,9 +5260,21 @@ mod tests {
             ]),
             ..Default::default()
         };
-        let engine = ObjectTransformer::new(spec, Some(&schema), None);
-
         let obj = Value::Map(IndexMap::new());
+        // PARITY: by default `_source_class` is a source slot like any other, as upstream:
+        // `induced_slot("_source_class", "PersonV1")` raises (here for the class itself,
+        // which this schema lacks; `cli_rust_extensions` covers a class without the slot).
+        let upstream = ObjectTransformer::new(spec.clone(), Some(&schema), None);
+        let err = upstream
+            .map_object(&obj, Some("PersonV1"))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("ValueError: Class: \"PersonV1\" not found"),
+            "{err}"
+        );
+
+        let engine = ObjectTransformer::new(spec, Some(&schema), None).with_rust_extensions(true);
         let r1 = engine.map_object(&obj, Some("PersonV1")).unwrap();
         let r2 = engine.map_object(&obj, Some("PersonV2")).unwrap();
         if let (Value::Map(m1), Value::Map(m2)) = (&r1, &r2) {
@@ -5255,8 +5308,27 @@ mod tests {
             }]),
             ..Default::default()
         };
-        let engine = ObjectTransformer::new(spec, Some(&schema), None);
         let obj = Value::Map(IndexMap::new());
+        // PARITY: upstream binds no `_source_class`, so by default the name is unbound: null
+        // (lax), or the unbound-name error in strict mode.
+        let upstream = ObjectTransformer::new(spec.clone(), Some(&schema), None);
+        let r = upstream.map_object(&obj, Some("PersonV1")).unwrap();
+        assert!(
+            matches!(&r, Value::Map(m) if m.get("label") == Some(&Value::Null)),
+            "{r:?}"
+        );
+        let strict =
+            ObjectTransformer::new(spec.clone(), Some(&schema), None).with_strict_exprs(true);
+        let err = strict
+            .map_object(&obj, Some("PersonV1"))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("Expression references '_source_class'"),
+            "{err}"
+        );
+
+        let engine = ObjectTransformer::new(spec, Some(&schema), None).with_rust_extensions(true);
         let r = engine.map_object(&obj, Some("PersonV1")).unwrap();
         if let Value::Map(m) = r {
             assert_eq!(m["label"], Value::Str("PersonV1".into()));
@@ -5874,6 +5946,63 @@ mod tests {
             err.to_string().contains("DimensionalityError"),
             "expected a dimensionality error, got {err:?}"
         );
+    }
+
+    /// `molecular_weight` / `valence` bridge molar and mass units only with the port's
+    /// extensions. PARITY: upstream has no such fields (`transformer_model.py` L605-619), so an
+    /// engine without the extensions ignores them, and `mmol/L` to `mg/dL` is pint's
+    /// `DimensionalityError`, with upstream's text.
+    #[test]
+    fn unit_bridges_are_an_extension() {
+        let schema = make_measure_schema();
+        let mut slots: IndexMap<String, SlotDerivation> = IndexMap::new();
+        slots.insert(
+            "out".into(),
+            SlotDerivation {
+                name: "out".into(),
+                populated_from: Some("glucose".into()),
+                unit_conversion: Some(crate::datamodel::UnitConversionConfiguration {
+                    source_unit: Some("mmol/L".into()),
+                    target_unit: Some("mg/dL".into()),
+                    molecular_weight: Some(180.16),
+                    valence: Some(1.0),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+        );
+        let spec = TransformationSpecification {
+            class_derivations: Some(vec![ClassDerivation {
+                name: "ObsOut".into(),
+                populated_from: Some("Obs".into()),
+                slot_derivations: Some(slots),
+                ..Default::default()
+            }]),
+            ..Default::default()
+        };
+        let mut m = IndexMap::new();
+        m.insert("glucose".into(), Value::Float(5.0));
+        let row = Value::Map(m);
+        let err = ObjectTransformer::new(spec.clone(), Some(&schema), None)
+            .map_object(&row, Some("Obs"))
+            .unwrap_err();
+        assert!(
+            err.to_string().contains(
+                "DimensionalityError: Cannot convert from 1.0 millimole / liter to 1.0 milligram / deciliter"
+            ),
+            "{err}"
+        );
+        let out = ObjectTransformer::new(spec, Some(&schema), None)
+            .with_rust_extensions(true)
+            .map_object(&row, Some("Obs"))
+            .unwrap();
+        match &out {
+            Value::Map(m) => match m["out"] {
+                Value::Float(f) => assert!((f - 90.08).abs() < 1e-9, "got {f}"),
+                ref other => panic!("expected Float, got {other:?}"),
+            },
+            other => panic!("expected a map, got {other:?}"),
+        }
     }
 
     /// Structured {value, unit} input with target_magnitude_slot output.
@@ -7168,6 +7297,56 @@ mod op_tests {
         }
     }
 
+    /// PARITY: upstream's `_derive_slot` never reads `aggregation_operation`, so by
+    /// default the slot is derived by the branch it would take without it: the list is
+    /// copied by `populated_from`, an `expr` is evaluated, a bare slot is copied.
+    #[test]
+    fn aggregation_is_ignored_by_default() {
+        let list = Value::List(vec![Value::Int(1), Value::Int(2), Value::Int(3)]);
+        let with_agg = |sd: SlotDerivation| SlotDerivation {
+            aggregation_operation: Some(agg(AggregationType::Sum)),
+            ..sd
+        };
+        let out = run(
+            class_with_slot(
+                "C",
+                with_agg(SlotDerivation {
+                    name: "out".into(),
+                    populated_from: Some("vals".into()),
+                    ..Default::default()
+                }),
+            ),
+            map(&[("vals", list.clone())]),
+            "C",
+        );
+        assert_eq!(out, Value::Map(map(&[("out", list.clone())])));
+        let out = run(
+            class_with_slot(
+                "C",
+                with_agg(SlotDerivation {
+                    name: "out".into(),
+                    expr: Some("len(vals)".into()),
+                    ..Default::default()
+                }),
+            ),
+            map(&[("vals", list.clone())]),
+            "C",
+        );
+        assert_eq!(out, Value::Map(map(&[("out", Value::Int(3))])));
+        let out = run(
+            class_with_slot(
+                "C",
+                with_agg(SlotDerivation {
+                    name: "vals".into(),
+                    ..Default::default()
+                }),
+            ),
+            map(&[("vals", list.clone())]),
+            "C",
+        );
+        assert_eq!(out, Value::Map(map(&[("vals", list)])));
+    }
+
     #[test]
     fn aggregation_operators() {
         let list = Value::List(vec![Value::Int(1), Value::Int(2), Value::Int(3)]);
@@ -7186,11 +7365,10 @@ mod op_tests {
                 aggregation_operation: Some(agg(op)),
                 ..Default::default()
             };
-            let out = run(
-                class_with_slot("C", sd),
-                map(&[("vals", list.clone())]),
-                "C",
-            );
+            let out = ObjectTransformer::new(class_with_slot("C", sd), None, None)
+                .with_rust_extensions(true)
+                .map_object(&Value::Map(map(&[("vals", list.clone())])), Some("C"))
+                .unwrap();
             assert_eq!(out, Value::Map(map(&[("out", expected)])), "op mismatch");
         }
     }
@@ -7544,8 +7722,19 @@ mod lookup_index_tests {
         );
 
         let source = val_map(&[("pid", Value::Str("P3".into()))]);
+        let li = Arc::new(li);
+        // PARITY: by default the aggregation is ignored, as upstream: `v.cost` is the
+        // first joined row's (`_perform_join_resolution`, `lookup_row`).
+        let upstream = ObjectTransformer::new(spec.clone(), None, None)
+            .with_lookup_index(Arc::clone(&li))
+            .map_object(&source, Some("Summary"))
+            .unwrap();
+        assert_eq!(get(&upstream, "visit_count"), Value::Float(100.0));
+        assert_eq!(get(&upstream, "total_cost"), Value::Float(100.0));
+
         let result = ObjectTransformer::new(spec, None, None)
-            .with_lookup_index(Arc::new(li))
+            .with_lookup_index(li)
+            .with_rust_extensions(true)
             .map_object(&source, Some("Summary"))
             .unwrap();
 

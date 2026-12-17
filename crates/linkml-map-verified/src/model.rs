@@ -66,10 +66,19 @@
 //! `slot('name')` on the order of slot derivations beyond passing the earlier
 //! results to the expression evaluator.
 //!
-//! The engine also has an `aggregation_operation` branch (between
-//! `pivot_operation` and `expr`), a `_source_class` virtual column and
-//! `molecular_weight` / `valence` unit bridging that upstream `v0.6.0` does not
-//! have; they are outside this model.
+//! The engine also has three extensions that upstream `v0.6.0` does not have, all
+//! off unless it is built with `with_rust_extensions(true)` (`--rust-extensions`):
+//! an `aggregation_operation` branch (between `pivot_operation` and `expr`), a
+//! `_source_class` virtual slot and `expr:` binding, and `molecular_weight` /
+//! `valence` unit bridging. Without them the engine ignores `aggregation_operation`
+//! (upstream's `_derive_slot` never reads it), reads `_source_class` as an ordinary
+//! slot name, and its spec loader refuses the two unit fields, so this model
+//! describes the engine's default path, `aggregation_operation` or not. With them,
+//! the model does not describe the engine wherever an extension applies: a set
+//! `aggregation_operation` pre-empts every branch after `pivot_operation`,
+//! `populated_from: _source_class` yields the source class name, and a bridged unit
+//! conversion succeeds where upstream raises `DimensionalityError`. Those paths are
+//! outside this model and its claims.
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;

@@ -109,6 +109,8 @@ async fn main() -> Result<()> {
             write_options: Default::default(),
             strict: false,
             unrestricted_eval: false,
+            // JSONL input streamed one record per line is this port's extension.
+            rust_extensions: true,
         };
 
         let stats = linkml_map_pipeline::run_pipeline(cfg).await?;

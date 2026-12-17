@@ -1,0 +1,2 @@
+{"id": "r1", "kind": "F", "raw": "foo!", "_source_class": "foo"}
+{"id": "r2", "kind": "R", "raw": "Rec!", "_source_class": "Rec"}

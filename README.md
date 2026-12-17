@@ -158,11 +158,33 @@ transformer as it is. A dict is mapped; a top-level list or a scalar is written 
 `null` (an empty file too) is upstream's `No output to be printed` error; and nothing is
 written, not even an empty output file, when the object fails.
 
-**Extension:** a `.jsonl`/`.ndjson` file is streamed one record per line and written by the
-stream writers, as a table is. Upstream reads it as one single-object document, so it
-rejects any file of two or more lines and writes a one-line file with its single-object
-writer (a JSON object rather than a one-item list). The differential corpus records this
-as a `rust-extension` divergence.
+A `.jsonl`/`.ndjson` file is single-object input too, as upstream: a one-line file is
+mapped as one object and written by the single-object writer (a JSON object rather than a
+one-item list), and a file of two or more lines fails. With `--rust-extensions` (or
+`--input-format jsonl`) it is instead streamed one record per line and written by the
+stream writers, as a table is.
+
+**Port extensions (`--rust-extensions`).** By default everything behaves as upstream
+`linkml-map` v0.6.0. `map-data --rust-extensions` turns on the features only this port has
+(`ObjectTransformer::with_rust_extensions(true)` in Rust; the Python bindings do not expose
+them):
+
+- `aggregation_operation` on a slot derivation reduces the source values (`SUM`, `COUNT`,
+  `AVERAGE`, `MIN`, `MAX`, `MEDIAN`, ...), over every joined row for `populated_from:
+  "alias.field"`. Upstream declares the field but never reads it, so by default it is
+  ignored and the slot is derived as if it were absent.
+- `_source_class` names the source class: `populated_from: _source_class` (with a `range`,
+  as the derived specification checks the name against the source class) and the `expr:`
+  binding `_source_class`. By default it is an ordinary slot name, as upstream: read from
+  the row when the source class has such a slot, otherwise the usual unknown-slot error,
+  or an unbound name in an expression.
+- `molecular_weight` and `valence` in a `unit_conversion` bridge mass, amount of substance
+  and equivalents (glucose `mg/dL` to `mmol/L`, `meq/L` to `mmol/L`). By default they are
+  unknown fields, so the spec fails to load, as upstream's pydantic model refuses them.
+- `.jsonl`/`.ndjson` single-file input is streamed one record per line (above).
+- A `.jsonl` file in an input directory is a table, found after `.tsv`, `.csv`, `.yaml`,
+  `.yml` and `.json`. By default it is not a table, as upstream's `DataLoader` has no JSONL
+  loader.
 
 Parquet and DuckDB output (`-f parquet`, `-f duckdb`, or a `.parquet`/`.duckdb`
 output extension) is built by DuckDB from the staged JSONL, so nested objects
@@ -263,7 +285,8 @@ Same workload (measurements fixture) through base Python and this engine,
 | End-to-end (read→transform→write) | 1× | **9.4×** | **40.2×** |
 
 Transform-only is CPU-bound and scales with cores; end-to-end parallelises the
-whole JSONL path (bulk I/O + parallel parse/transform/serialise). Reproduce:
+whole JSONL path (bulk I/O + parallel parse/transform/serialise; JSONL input is
+streamed line by line, which is `--rust-extensions` on the CLI). Reproduce:
 
 ```bash
 cd benchmarks/vs_python && ./run.sh 100000
@@ -308,10 +331,10 @@ exact in every output) and enum values resolved to the target enum's
 permissible value keys (by key, `meaning`, `title` or alias), foreign-key joins, enum/permissible-value mapping (incl. list-form
 `populated_from` mapping several source PVs to one target), inheritance
 (is_a/mixins), stringification (delimiter + JSON/YAML), unit conversion
-(scheme-aware, with a medically-extended table incl. molar↔mass via
-`molecular_weight` and equivalents↔molar via `valence`), slot-level nested
+(scheme-aware, following pint and ucumvert; molar↔mass via `molecular_weight` and
+equivalents↔molar via `valence` with `--rust-extensions`), slot-level nested
 `class_derivations` (a list: entries may repeat a class name), `missing_values` (sentinel codes → null), **offset /
-aggregation / pivot (melt/unmelt)**, target-schema derivation, content-hash
+pivot (melt/unmelt)**, aggregation (`--rust-extensions`), target-schema derivation, content-hash
 identifier minting (see [Identifiers](#identifiers)), Parquet/DuckDB output
 (`columnar` feature), and the inverse (round-trip) transformer.
 
@@ -380,21 +403,22 @@ order. A block built only from constant `value:`s (no `populated_from`, `joins`,
 is emitted **once**, at its position, and reads no input; a spec made only of such
 blocks needs no data. Every other block streams the rows of its own table
 (`populated_from`, else its name), matched like upstream's `DataLoader`: in a
-directory the file with that stem (`.tsv`, `.csv`, `.yaml`, `.yml`, `.json`, then
-`.jsonl`); for a single file only the table named by `--source-type`, else the
+directory the file with that stem (`.tsv`, `.csv`, `.yaml`, `.yml`, `.json`, and with
+`--rust-extensions` then `.jsonl`); for a single file only the table named by `--source-type`, else the
 file stem. A block with no table is skipped, and the run fails ("No input data for
 any class derivation") when none has one. `is_a`/`mixins` inheritance, including
 inherited `joins`, applies to every block. Blocks run one after another; rows
 within a block are transformed in parallel. Any other input is
-single-object input (one source class, as upstream's `map-data`; JSONL is streamed by line,
-see [Quickstart](#cli)).
+single-object input (one source class, as upstream's `map-data`; with `--rust-extensions`
+JSONL is streamed by line, see [Quickstart](#cli)).
 
 **Not implemented** (out of scope): spec→Python/SQL compilation and JSON-schema
 validation of output.
 
-**Unit conversion** uses a finite table (SI + clinical/medical units), not
-pint's full universe — unknown units error loudly rather than silently
-diverging.
+**Unit conversion** follows pint 0.26.2 and ucumvert 0.4.0 from their own unit
+definitions (see `crates/linkml-map-core/src/engine/units/mod.rs`); the few unit
+expressions it does not evaluate as Python would error loudly rather than
+silently diverging.
 
 ## Identifiers
 

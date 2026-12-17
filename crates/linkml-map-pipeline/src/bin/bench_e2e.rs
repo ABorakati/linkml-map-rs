@@ -53,6 +53,8 @@ async fn run_once(src: &str, out: &str, workers: usize, label: &str) -> Result<(
         write_options: Default::default(),
         strict: false,
         unrestricted_eval: false,
+        // JSONL input streamed one record per line is this port's extension.
+        rust_extensions: true,
     };
     // Wall-clock the whole call: plan load + stream read + transform + write.
     let start = Instant::now();

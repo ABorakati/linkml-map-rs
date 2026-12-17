@@ -68,8 +68,18 @@ fn spec(label: serde_json::Value) -> TransformationSpecification {
 
 /// The engine's `label` for a row, or the error text.
 fn derive_label(label: &serde_json::Value, row: &serde_json::Value) -> Result<Value, String> {
+    derive_label_with(label, row, false)
+}
+
+/// [`derive_label`], with or without the port's own extensions (`--rust-extensions`).
+fn derive_label_with(
+    label: &serde_json::Value,
+    row: &serde_json::Value,
+    rust_extensions: bool,
+) -> Result<Value, String> {
     let schema = person();
     let out = ObjectTransformer::new(spec(label.clone()), Some(&schema), None)
+        .with_rust_extensions(rust_extensions)
         .map_object(&Value::from(row), Some("Person"))
         .map_err(|e| e.to_string())?;
     let Value::Map(m) = out else {
@@ -181,6 +191,33 @@ fn engine_takes_the_branch_the_model_selects() {
             );
         }
     }
+}
+
+/// PARITY: upstream's `_derive_slot` never reads `aggregation_operation`, so by default it
+/// changes no branch: every combination above, with an aggregation added, still takes the
+/// branch the model selects. With `--rust-extensions` the engine's aggregation arm (between
+/// `pivot_operation` and `expr`) takes over below the pivot, which is outside the model.
+#[test]
+fn aggregation_changes_no_branch_by_default() {
+    for bits in 0u8..128 {
+        let flags = flags_from_bits(bits);
+        let mut label = label_derivation(flags);
+        label["aggregation_operation"] = json!({"operator": "COUNT"});
+        let branch = select_branch(flags);
+        for with_label in [true, false] {
+            let got = derive_label(&label, &row(with_label));
+            assert!(
+                branch_result_matches(branch, flags, with_label, &got),
+                "slot derivation {label} on a row {} label: model selects {branch:?}, engine gave {got:?}",
+                if with_label { "with" } else { "without" },
+            );
+        }
+    }
+    let label = json!({"expr": "'from-expr'", "aggregation_operation": {"operator": "COUNT"}});
+    assert_eq!(
+        derive_label_with(&label, &row(true), true),
+        Ok(Value::Int(1))
+    );
 }
 
 /// The verified kernel agrees with the engine on its 32 input combinations

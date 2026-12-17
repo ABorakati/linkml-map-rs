@@ -140,9 +140,11 @@ struct MapDataArgs {
     )]
     source_class: Option<String>,
 
-    /// Input format override.
+    /// Input format override (a flag of this port only; upstream has none).
     /// One of: auto, csv, tsv, json, jsonl, yaml.
-    /// Defaults to auto-detection from the input file extension.
+    /// `auto` (the default) reads input as upstream: a `.tsv`/`.csv` table, a directory
+    /// of tables, or else one YAML/JSON object (`.jsonl` included, unless
+    /// --rust-extensions). `jsonl` streams the file one record per line.
     #[arg(long = "input-format", value_name = "FMT", default_value = "auto")]
     input_format: String,
 
@@ -210,6 +212,14 @@ struct MapDataArgs {
     /// Use the restricted evaluator (the default).
     #[arg(long = "no-unrestricted-eval", overrides_with = "unrestricted_eval")]
     no_unrestricted_eval: bool,
+
+    /// Enable this port's extensions, which upstream linkml-map does not have:
+    /// `aggregation_operation` on a slot derivation, the `_source_class` virtual slot
+    /// and `expr:` binding, `molecular_weight` / `valence` in a `unit_conversion`,
+    /// `.jsonl`/`.ndjson` input streamed one record per line, and `.jsonl` tables in an
+    /// input directory. Off by default: everything behaves as upstream.
+    #[arg(long = "rust-extensions", default_value_t = false)]
+    rust_extensions: bool,
 
     /// Input data file, or a directory of tables for multi-table joins.
     ///
@@ -363,6 +373,7 @@ async fn dispatch_map_data(args: MapDataArgs) -> Result<()> {
         },
         strict: args.strict,
         unrestricted_eval: args.unrestricted_eval,
+        rust_extensions: args.rust_extensions,
     };
 
     run_map_data_config_with_options(cfg, args.continue_on_error).await?;
@@ -631,6 +642,11 @@ mod tests {
         assert!(parse(&["--unrestricted-eval"]).unrestricted_eval);
         assert!(!parse(&["--unrestricted-eval", "--no-unrestricted-eval"]).unrestricted_eval);
         assert!(parse(&["--no-unrestricted-eval", "--unrestricted-eval"]).unrestricted_eval);
+        assert!(
+            !parse(&[]).rust_extensions,
+            "upstream behaviour is the default"
+        );
+        assert!(parse(&["--rust-extensions"]).rust_extensions);
     }
 
     /// `-v` accumulates: `-vv` yields `verbose == 2`.

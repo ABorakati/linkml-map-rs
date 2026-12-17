@@ -1,0 +1,5 @@
+{
+  "exit_code": 1,
+  "class": "ValidationError",
+  "message": "1 validation error for TransformationSpecification\nclass_derivations.0.slot_derivations.mass.unit_conversion.molecular_weight\n  Extra inputs are not permitted [type=extra_forbidden, input_value=180.16, input_type=float]\n    For further information visit https://errors.pydantic.dev/2.14/v/extra_forbidden"
+}

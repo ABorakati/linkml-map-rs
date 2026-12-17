@@ -1,9 +1,9 @@
 # Differential case bcaaacc62057
 
-- `yaml`: upstream_error
-- `json`: upstream_error
-- `jsonl`: upstream_error
-- `tsv`: upstream_error
-- `csv`: upstream_error
+- `yaml`: both_error
+- `json`: both_error
+- `jsonl`: both_error
+- `tsv`: both_error
+- `csv`: both_error
 
-Rust extension: `.jsonl` input is streamed one record per line. Upstream reads the file as one YAML/JSON document and rejects two lines (JSONDecodeError: Extra data).
+Upstream reads a `.jsonl` file as one YAML/JSON document and rejects two lines (JSONDecodeError: Extra data). Rust now does the same by default; streaming one record per line is the opt-in `--rust-extensions` (covered by `single_object_upstream_parity::jsonl_input_streams_line_by_line_with_the_extensions`). Formerly a `rust-extension` divergence; recategorised as a match.

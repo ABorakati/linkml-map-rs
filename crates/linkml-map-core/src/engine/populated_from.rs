@@ -39,8 +39,8 @@ impl<'s> ObjectTransformer<'s> {
     /// `populated_from` branch of `_derive_slot` up to (excluding)
     /// `_nullify_missing_values`.
     ///
-    /// `_source_class` is a virtual slot naming the source class itself (#193), so
-    /// it has no schema slot.
+    /// With `--rust-extensions`, `_source_class` is a virtual slot naming the source
+    /// class itself (#193), so it has no schema slot.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn resolve_populated_from(
         &self,
@@ -52,7 +52,10 @@ impl<'s> ObjectTransformer<'s> {
         index: Option<&ObjectIndex>,
         merged: Option<&MergedRow<'_>>,
     ) -> Result<Populated<'s>> {
-        if populated_from == "_source_class" {
+        // PARITY: upstream has no `_source_class` (`object_transformer.py::_resolve_fk_or_literal`
+        // L818-829 reads a source slot of that name, and `induced_slot` raises for a source class
+        // without one); the virtual slot is this port's extension.
+        if self.rust_extensions && populated_from == "_source_class" {
             return Ok((Value::Str(source_type.to_string()), None));
         }
         let Some((table_name, field_path)) = populated_from.split_once('.') else {

@@ -1,0 +1,5 @@
+{
+  "exit_code": 1,
+  "class": "TransformationError",
+  "message": "Catalog Error: Table with name V does not exist!\n\nLINE 1: SELECT * FROM V WHERE vid = $1 LIMIT 1\n                      ^; class_derivation=Out (from Rec); slot_derivation=c (from V.cost)"
+}

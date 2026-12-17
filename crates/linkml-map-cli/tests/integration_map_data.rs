@@ -102,6 +102,7 @@ fn continue_on_error_config(
         unordered: false,
         strict: false,
         unrestricted_eval: false,
+        rust_extensions: false,
         input: input.to_string_lossy().into_owned(),
     }
 }
@@ -147,6 +148,7 @@ async fn test_map_data_measurements_001_golden() {
             .to_owned(),
         strict: false,
         unrestricted_eval: false,
+        rust_extensions: false,
     };
 
     // ── Run ───────────────────────────────────────────────────────────────────
@@ -243,6 +245,7 @@ async fn test_map_data_measurements_001_yaml_output_shape() {
             .to_owned(),
         strict: false,
         unrestricted_eval: false,
+        rust_extensions: false,
     };
 
     let stats = run_map_data_config(cfg)
@@ -313,6 +316,7 @@ async fn test_map_data_measurements_002_two_rows() {
         input: data_file.to_str().unwrap().to_owned(),
         strict: false,
         unrestricted_eval: false,
+        rust_extensions: false,
     };
 
     let stats = run_map_data_config(cfg)
@@ -478,6 +482,7 @@ async fn test_map_data_stdout_with_explicit_format() {
             .to_owned(),
         strict: false,
         unrestricted_eval: false,
+        rust_extensions: false,
     };
 
     let result = linkml_map_cli::run_map_data_config(cfg).await;
@@ -527,6 +532,7 @@ async fn test_map_data_stdout_without_format_defaults_to_yaml() {
             .to_owned(),
         strict: false,
         unrestricted_eval: false,
+        rust_extensions: false,
     };
 
     let result = linkml_map_cli::run_map_data_config(cfg).await;
@@ -537,8 +543,9 @@ async fn test_map_data_stdout_without_format_defaults_to_yaml() {
 // ── Output writers: null stripping and layout (upstream output_streams.py) ──
 
 /// Measurements fixture whose row (`PersonQuantityValue-002`) makes the engine emit a
-/// null-valued slot (`height_in_cm: null`).  The row is fed as JSONL so the streaming
-/// writers (not upstream's single-object `dump_output`) are used.
+/// null-valued slot (`height_in_cm: null`).  The row is fed as JSONL, streamed with the
+/// port's extensions, so the streaming writers (not upstream's single-object
+/// `dump_output`) are used.
 fn null_slot_config(output: &str, output_format: &str) -> (MapDataConfig, tempfile::TempDir) {
     let fix = measurements_dir();
     let tmp = tempdir().expect("tempdir");
@@ -565,6 +572,7 @@ fn null_slot_config(output: &str, output_format: &str) -> (MapDataConfig, tempfi
     cfg.source_class = Some("Person".to_owned());
     cfg.output_format = output_format.to_owned();
     cfg.workers = 2;
+    cfg.rust_extensions = true;
     (cfg, tmp)
 }
 

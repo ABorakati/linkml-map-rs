@@ -131,6 +131,13 @@ pub struct PipelineConfig {
     /// restricted evaluator, which has no `src` and evaluates one expression.
     /// Only enable it for trusted specs.
     pub unrestricted_eval: bool,
+    /// The port's own extensions (`--rust-extensions`), none of which upstream v0.6.0
+    /// has: `aggregation_operation`, the `_source_class` virtual slot and binding, the
+    /// `molecular_weight` / `valence` unit bridges (see
+    /// [`ObjectTransformer::with_rust_extensions`]), `.jsonl` / `.ndjson` input streamed
+    /// one record per line, and `.jsonl` tables in a directory. Default `false`: input,
+    /// spec and output are read and written as upstream does.
+    pub rust_extensions: bool,
 }
 
 impl PipelineConfig {
@@ -157,6 +164,7 @@ impl PipelineConfig {
             write_options: WriteOptions::default(),
             strict: false,
             unrestricted_eval: false,
+            rust_extensions: false,
         }
     }
 }
@@ -207,6 +215,9 @@ pub struct CompiledPlan {
     /// Unrestricted evaluation, applied to every per-row engine. See
     /// [`PipelineConfig::unrestricted_eval`].
     unrestricted_eval: bool,
+    /// The port's own extensions, applied to every per-row engine (and to the spec
+    /// load). See [`PipelineConfig::rust_extensions`].
+    rust_extensions: bool,
     /// Resolved source class name (empty string = let engine decide per row).
     source_class: Option<String>,
     /// Cross-table join lookup index, built once when the pipeline runs in
@@ -355,21 +366,44 @@ impl CompiledPlan {
             target_schema_path,
             source_class_hint,
             false,
+            false,
+        )
+    }
+
+    /// [`Self::load`] with the port's own extensions on (see
+    /// [`PipelineConfig::rust_extensions`]): the spec may set their fields, and every
+    /// per-row engine applies them.
+    // gate:internal — pipeline entry, not part of the binding-consumed surface.
+    pub fn load_with_rust_extensions(
+        spec_path: &Path,
+        schema_path: &Path,
+        target_schema_path: Option<&Path>,
+        source_class_hint: Option<&str>,
+    ) -> Result<Self> {
+        Self::load_with(
+            spec_path,
+            schema_path,
+            target_schema_path,
+            source_class_hint,
+            false,
+            true,
         )
     }
 
     /// [`Self::load`]; with `lazy`, a failure of the derived specification is kept for
-    /// [`Self::check_derived_specification`] instead of failing the load.
+    /// [`Self::check_derived_specification`] instead of failing the load; with
+    /// `rust_extensions`, the spec is loaded and run with the port's own extensions.
     fn load_with(
         spec_path: &Path,
         schema_path: &Path,
         target_schema_path: Option<&Path>,
         source_class_hint: Option<&str>,
         lazy: bool,
+        rust_extensions: bool,
     ) -> Result<Self> {
         // Load + normalise the transformation spec first so we can extract
         // source_schema_patches before loading the source schema.
-        let mut spec = load_transform_spec(spec_path)
+        let mut spec = load_transform_spec_with(spec_path, rust_extensions)
             .with_context(|| format!("loading spec {}", spec_path.display()))?;
 
         // Load source schema, applying any source_schema_patches from the spec
@@ -498,6 +532,7 @@ impl CompiledPlan {
             source_slots,
             strict: false,
             unrestricted_eval: false,
+            rust_extensions,
             source_class,
             lookup_index: None,
             blocks,
@@ -748,7 +783,8 @@ impl CompiledPlan {
             .with_resolved_derivations(&self.resolved_derivations)
             .with_source_slots(&self.source_slots)
             .with_strict_exprs(self.strict)
-            .with_unrestricted_eval(self.unrestricted_eval);
+            .with_unrestricted_eval(self.unrestricted_eval)
+            .with_rust_extensions(self.rust_extensions);
         if let Some(ids) = &self.content_ids {
             engine = engine.with_content_ids(ids);
         }
@@ -974,8 +1010,8 @@ pub async fn run_pipeline(config: PipelineConfig) -> Result<PipelineStats> {
 ///
 /// PARITY: cli.py::map_data — any other input (a YAML / JSON / JSONL file) is
 /// single-object input, upstream's `_map_data_single`: one source class, one
-/// derivation looked up by it, no constant-block handling. JSONL input is a Rust
-/// extension on that route.
+/// derivation looked up by it, no constant-block handling. With
+/// [`PipelineConfig::rust_extensions`], JSONL input is streamed on that route instead.
 ///
 /// When `continue_on_error` is enabled, every failed row is reported to stderr
 /// as soon as the collector observes it.  A clean run that saw any such errors
@@ -1016,6 +1052,7 @@ pub async fn run_pipeline_with_options(
         config.target_schema_path.as_deref().map(Path::new),
         config.source_class.as_deref(),
         true,
+        config.rust_extensions,
     )
     .context("compiling plan")?;
     plan.set_strict(config.strict);
@@ -1040,7 +1077,8 @@ pub async fn run_pipeline_with_options(
     // not a block reads a table.
     let loader = streaming_input
         .then(|| DataLoader::new(&config.source_path, config.source_class.as_deref()))
-        .transpose()?;
+        .transpose()?
+        .map(|loader| loader.with_jsonl_tables(config.rust_extensions));
 
     // PARITY: cli.py::map_data — with no `--output-format`, the format comes from the
     // output extension and falls back to YAML for an unknown extension or for stdout
@@ -1053,15 +1091,16 @@ pub async fn run_pipeline_with_options(
         }
     });
 
-    // PARITY: cli.py::map_data — `_map_data_single` reads any extension (`.txt`, none, `.tab`)
-    // with `yaml.safe_load`, then `json.loads`. `.jsonl`/`.ndjson` is the Rust extension:
-    // streamed line by line, with the stream writers and `-O`. Only YAML / JSON single-object
-    // input is written by `dump_output` (`_map_data_single`), which ignores `-O`.
+    // PARITY: cli.py::map_data L230-245 — `_map_data_single` reads any extension (`.jsonl`,
+    // `.txt`, none, `.tab`) with `yaml.safe_load`, then `json.loads` (cli.py L389-396), and
+    // writes the one object with `dump_output`, which ignores `-O`. With `--rust-extensions`
+    // (or `--input-format jsonl`), `.jsonl`/`.ndjson` is instead streamed line by line, with
+    // the stream writers and `-O`.
     let single_format = (!streaming_input).then(|| {
         config
             .source_format
             .unwrap_or_else(|| match Format::from_path(&config.source_path) {
-                Ok(Format::Jsonl) => Format::Jsonl,
+                Ok(Format::Jsonl) if config.rust_extensions => Format::Jsonl,
                 Ok(Format::Json) => Format::Json,
                 _ => Format::Yaml,
             })
@@ -1363,8 +1402,19 @@ fn load_schema(path: &Path, patch: Option<&serde_json::Value>) -> Result<SchemaV
 
 // ── Transform spec loader (mirrors linkml-map-conformance) ────────────────────
 
-/// Load and normalise a transformation spec YAML (map → list for class_derivations).
+/// Load and normalise a transformation spec YAML (map → list for class_derivations), as
+/// upstream's model does.
 pub fn load_transform_spec(path: &Path) -> Result<TransformationSpecification> {
+    load_transform_spec_with(path, false)
+}
+
+/// [`load_transform_spec`]; with `rust_extensions`, the spec may also set the port's own
+/// fields (see [`linkml_map_core::datamodel::mark_rust_extension_fields`]).
+// gate:internal — pipeline entry, not part of the binding-consumed surface.
+pub fn load_transform_spec_with(
+    path: &Path,
+    rust_extensions: bool,
+) -> Result<TransformationSpecification> {
     let text = std::fs::read_to_string(path)
         .with_context(|| format!("reading spec {}", path.display()))?;
     // `yaml.safe_load` (`transformer.py::load_transformer_specification`): YAML 1.1,
@@ -1384,6 +1434,9 @@ pub fn load_transform_spec(path: &Path) -> Result<TransformationSpecification> {
         .map_err(anyhow::Error::msg)
         .with_context(|| format!("parsing spec {}", path.display()))?;
     linkml_map_core::datamodel::normalise_spec_json(&mut obj);
+    if rust_extensions {
+        linkml_map_core::datamodel::mark_rust_extension_fields(&mut obj);
+    }
     serde_json::from_value(obj).with_context(|| format!("parsing spec {}", path.display()))
 }
 
@@ -1463,6 +1516,7 @@ mod tests {
             write_options: Default::default(),
             strict: false,
             unrestricted_eval: false,
+            rust_extensions: false,
         };
 
         let stats = run_pipeline(cfg).await.expect("pipeline failed");
@@ -1699,6 +1753,8 @@ class_derivations:
             write_options: Default::default(),
             strict: false,
             unrestricted_eval: false,
+            // `.jsonl` tables are the port's extension.
+            rust_extensions: true,
         };
 
         let stats = run_pipeline(cfg)
@@ -1787,6 +1843,7 @@ class_derivations:
             write_options: Default::default(),
             strict: false,
             unrestricted_eval: false,
+            rust_extensions: false,
         };
 
         // No directory ⇒ no lookup index ⇒ the unbound join reference surfaces as
@@ -1861,6 +1918,7 @@ class_derivations:
             write_options: Default::default(),
             strict: false,
             unrestricted_eval: false,
+            rust_extensions: false,
         };
 
         let stats = run_pipeline(cfg).await.expect("pipeline failed");
@@ -1945,6 +2003,7 @@ classes:
             write_options: Default::default(),
             strict: false,
             unrestricted_eval,
+            rust_extensions: false,
         };
         run_pipeline(cfg).await?;
         Ok(std::fs::read_to_string(&out_path).unwrap())
@@ -2038,6 +2097,7 @@ classes:
             write_options: Default::default(),
             strict: false,
             unrestricted_eval: false,
+            rust_extensions: false,
         };
 
         // Verify the plan detects FK need.

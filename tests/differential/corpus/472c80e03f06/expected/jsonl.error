@@ -1,0 +1,5 @@
+{
+  "exit_code": 1,
+  "class": "FileNotFoundError",
+  "message": "No input data for any class derivation: expected one of ['Rec'], found []"
+}

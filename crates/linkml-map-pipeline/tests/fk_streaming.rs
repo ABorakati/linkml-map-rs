@@ -81,6 +81,7 @@ async fn run(file: &str, content: &str, slot: &str, source_class: &str) -> anyho
         channel_depth: 16,
         strict: false,
         unrestricted_eval: false,
+        rust_extensions: false,
         write_options: Default::default(),
     };
     run_pipeline_with_options(config, false).await?;
@@ -168,6 +169,7 @@ class_derivations:
         channel_depth: 16,
         strict: false,
         unrestricted_eval: false,
+        rust_extensions: false,
         write_options: Default::default(),
     };
     run_pipeline_with_options(config, false).await.unwrap();

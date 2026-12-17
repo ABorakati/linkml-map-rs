@@ -1,0 +1,11 @@
+id: https://example.org/t
+class_derivations:
+  Out:
+    populated_from: Rec
+    joins:
+      V: {source_key: k, lookup_key: vid}
+    slot_derivations:
+      id: {}
+      total:
+        populated_from: V.cost
+        aggregation_operation: {operator: SUM}

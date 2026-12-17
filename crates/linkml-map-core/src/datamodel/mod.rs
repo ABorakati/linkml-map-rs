@@ -8,6 +8,9 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 mod reference_strings;
+mod rust_extensions;
+
+pub use rust_extensions::mark_rust_extension_fields;
 
 fn deserialize_stringish_option<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
 where
@@ -251,8 +254,12 @@ pub struct KeyVal {
 /// Configuration for unit conversion.
 ///
 /// Mirrors Python `UnitConversionConfiguration`.
-#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
-#[serde(deny_unknown_fields)]
+///
+/// `molecular_weight` and `valence` are this port's extension: a spec may set them only
+/// when it is loaded with `--rust-extensions` (see [`mark_rust_extension_fields`]);
+/// otherwise they are unknown fields, as upstream. Deserialisation lives in
+/// [`rust_extensions`].
+#[derive(Debug, Clone, Serialize, Default, PartialEq)]
 pub struct UnitConversionConfiguration {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub target_unit: Option<String>,

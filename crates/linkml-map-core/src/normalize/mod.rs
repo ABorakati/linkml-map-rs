@@ -387,8 +387,9 @@ fn inherited_join_declared(
 /// `populated_from` is resolved without raising, and nested `class_derivations` are skipped.
 /// The range itself is not ported: the engine reads target ranges from the target schema.
 ///
-/// The induction of `populated_from` is [`inheritance`]'s; unlike it this check also covers
-/// `_source_class`, the engine's own virtual slot (#193), for which upstream has no slot either.
+/// The induction of `populated_from` is [`inheritance`]'s. `_source_class` (the engine's virtual
+/// slot under `--rust-extensions`, #193) is checked like any other name, as upstream has no slot
+/// of that name either: the extension needs an explicit `range` (or no source schema).
 ///
 /// # Errors
 /// [`Error::Python`] with the `ValueError` `induced_slot` raises.

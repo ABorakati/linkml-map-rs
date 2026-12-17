@@ -226,15 +226,11 @@ impl<'a> Inheritance<'a> {
 /// nested `class_derivations` are never visited, so both stay bare and keep their `sources`.
 /// Induction also infers `range` from the source slot's class range; that step is not ported.
 ///
-/// A slot named `_source_class` is left bare: `populated_from: _source_class` is the engine's own
-/// virtual slot (#193), which upstream does not have, so upstream reads a source slot of that name.
-///
 /// "Unset" is `None`, not falsy, as in upstream: `populated_from: ""` or `expr: ""` is set,
 /// so it is not induced, and (being falsy) it matches no arm at run time.
 fn induce_populated_from(cd: &mut ClassDerivation) {
     for sd in cd.slot_derivations.iter_mut().flat_map(|m| m.values_mut()) {
         if sd.populated_from.is_none()
-            && sd.name != "_source_class"
             && sd.expr.is_none()
             && sd.value.is_none()
             && sd.class_derivations.as_ref().is_none_or(Vec::is_empty)

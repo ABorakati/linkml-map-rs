@@ -210,9 +210,11 @@ whole library:
 
 - **No** SchemaMapper, inverter, Python/SQL compilers, or JSON-schema validation
   exposed to Python.
-- **Unit conversion** uses a finite (medically-extended) table — not pint's full
-  universe. Within-table units (incl. molar↔mass via `molecular_weight` and
-  equivalents↔molar via `valence`) match; unknown units error loudly.
+- **Unit conversion** follows pint and ucumvert from their own registries; the few
+  unit expressions it cannot evaluate error loudly. The CLI's `--rust-extensions`
+  (`molecular_weight` / `valence` bridges, `aggregation_operation`, `_source_class`)
+  is not exposed to Python: the bindings behave as upstream, so a spec that sets
+  `molecular_weight` or `valence` fails to load, as it does upstream.
 - The shim covers `ObjectTransformer.map_object` and `load_specification`; other
   upstream classes/methods (`DuckDBTransformer`, `derived_specification`, ...)
   are not shimmed.
