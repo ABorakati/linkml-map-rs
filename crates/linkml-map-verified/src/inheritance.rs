@@ -6,11 +6,17 @@
 //! The specification is `upstream_ancestors`, a line-by-line transcription of
 //! upstream `Transformer._class_derivation_ancestors` (recursion without a
 //! visited set, Python dictionary insertion order, `KeyError`, and a recursion
-//! budget standing for Python's recursion limit). [`resolve_ancestors`] is
+//! budget standing for Python's recursion limit). `resolve_ancestors` is
 //! proved to return exactly upstream's keys in upstream's order, the same
 //! `KeyError`, or `Cycle` exactly where upstream recurses forever; the DFS
 //! itself shares no code with the specification. Minimality, closure,
 //! acyclicity and the genuineness of a reported cycle follow as theorems.
+//!
+//! [`resolve_named_ancestors`] is the entry point production uses. It takes the
+//! class derivations as a list of interned names and builds the graph itself
+//! (first-match name lookup included); it is proved against `named_ancestors`,
+//! which transcribes `_class_derivation_ancestors` together with
+//! `_find_class_derivation_by_name` over that list, keyed by name.
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -33,6 +39,20 @@ pub struct ClassParents {
     pub mixins: Vec<ParentRef>,
     /// Optional `is_a` parent reference, traversed after `mixins`.
     pub is_a: Option<ParentRef>,
+}
+
+/// One class derivation as upstream's inheritance walk reads it, with every
+/// name interned to an integer by the caller (equal names, equal ids).
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClassDecl {
+    /// `cd.name`.
+    pub name: usize,
+    /// `cd.mixins`, in order.
+    pub mixins: Vec<usize>,
+    /// `cd.is_a`, or `None` where upstream's `if cd.is_a` is false (unset or
+    /// the empty string).
+    pub is_a: Option<usize>,
 }
 
 /// Error returned when inheritance graph resolution fails.
@@ -479,7 +499,9 @@ crate::verus_only! {
 // - A class derivation is its index; a `Node(p)` edge is the first derivation
 //   with that name (`_find_class_derivation_by_name` returns the first match) and
 //   a `Missing(id)` edge is a name with no derivation. The dictionary is keyed by
-//   name, so two edges to the same index are the same key.
+//   name, so two edges to the same index are the same key. For the graph that
+//   `resolve_named_ancestors` builds, this choice is proved rather than assumed:
+//   see the model by name below.
 // - Only the keys of `ancestors` are modelled, as a sequence in insertion order;
 //   each value is `graph[key]`, so the keys determine the dictionary.
 // - `depth` is Python's remaining recursion budget. Upstream has no visited set,
@@ -1785,6 +1807,482 @@ crate::verus_only! {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Upstream model by name: `_class_derivation_ancestors` together with
+// `_find_class_derivation_by_name`, over the list of class derivations itself.
+//
+// UPSTREAM: transformer/transformer.py::Transformer._find_class_derivation_by_name
+//
+//     for cd in self.specification.class_derivations:
+//         if cd.name == name:
+//             return cd
+//     raise KeyError(f"No class derivation named '{name}'")
+//
+// The graph model above takes the name lookup as given. This one does not: the
+// walk starts from the `cd` it is handed (which need not be in the list, and
+// whose own name is never looked up), and every parent is looked up by name,
+// first match. Dictionary keys are names, as upstream's are.
+// `lemma_named_simulates` proves the graph that `build_graph` makes from the
+// list (the root as an extra node no edge points to) behaves exactly like it.
+// ---------------------------------------------------------------------------
+crate::verus_only! {
+    /// A class derivation as upstream's walk reads it: its name, `mixins` and `is_a`.
+    pub struct NamedClass {
+        pub name: usize,
+        pub mixins: Seq<usize>,
+        pub is_a: Option<usize>,
+    }
+
+    pub open spec fn named_class(d: ClassDecl) -> NamedClass {
+        NamedClass { name: d.name, mixins: d.mixins@, is_a: d.is_a }
+    }
+
+    pub open spec fn named_classes(ds: Seq<ClassDecl>) -> Seq<NamedClass> {
+        ds.map_values(|d: ClassDecl| named_class(d))
+    }
+
+    /// `_find_class_derivation_by_name(key)` over `cds`: the index of the derivation
+    /// it returns, or `None` where it raises `KeyError`.
+    pub open spec fn find_first(cds: Seq<NamedClass>, key: usize) -> Option<usize>
+        decreases cds.len(),
+    {
+        if cds.len() == 0 {
+            None
+        } else {
+            match find_first(cds.drop_last(), key) {
+                Some(i) => Some(i),
+                None => if cds.last().name == key {
+                    Some((cds.len() - 1) as usize)
+                } else {
+                    None
+                },
+            }
+        }
+    }
+
+    /// `parents = cd.mixins + ([cd.is_a] if cd.is_a else [])`.
+    pub open spec fn named_parents(cd: NamedClass) -> Seq<usize> {
+        match cd.is_a {
+            Some(p) => cd.mixins.push(p),
+            None => cd.mixins,
+        }
+    }
+
+    /// What one call of upstream `_class_derivation_ancestors` does; keys are names.
+    pub enum NamedResult {
+        Returns(Seq<usize>),
+        KeyError(usize),
+        RecursionError,
+    }
+
+    /// `_class_derivation_ancestors(cd)` against the list `cds`, with `depth` levels of
+    /// recursion left.
+    pub open spec fn named_ancestors(cds: Seq<NamedClass>, cd: NamedClass, depth: nat) -> NamedResult
+        decreases depth, 0nat,
+    {
+        if depth == 0 {
+            NamedResult::RecursionError
+        } else {
+            named_loop(cds, named_parents(cd), (depth - 1) as nat)
+        }
+    }
+
+    /// The state after `for parent in parents` has run over `parents`.
+    pub open spec fn named_loop(cds: Seq<NamedClass>, parents: Seq<usize>, depth: nat) -> NamedResult
+        decreases depth, parents.len(),
+    {
+        if parents.len() == 0 {
+            NamedResult::Returns(Seq::empty())
+        } else {
+            match named_loop(cds, parents.drop_last(), depth) {
+                NamedResult::Returns(ancestors) => {
+                    let parent = parents.last();
+                    match find_first(cds, parent) {
+                        None => NamedResult::KeyError(parent),
+                        Some(i) => match named_ancestors(cds, cds[i as int], depth) {
+                            NamedResult::Returns(sub) =>
+                                NamedResult::Returns(dict_update(dict_set(ancestors, parent), sub)),
+                            err => err,
+                        },
+                    }
+                },
+                err => err,
+            }
+        }
+    }
+
+    /// Upstream returns a dictionary keyed by `names`, in that order, given a deep
+    /// enough recursion limit.
+    pub open spec fn named_returns(cds: Seq<NamedClass>, cd: NamedClass, names: Seq<usize>) -> bool {
+        exists|depth: nat| named_ancestors(cds, cd, depth) == NamedResult::Returns(names)
+    }
+
+    /// Upstream raises `KeyError` for the parent name `name` given a deep enough limit.
+    pub open spec fn named_key_error(cds: Seq<NamedClass>, cd: NamedClass, name: usize) -> bool {
+        exists|depth: nat| named_ancestors(cds, cd, depth) == NamedResult::KeyError(name)
+    }
+
+    /// Upstream raises `RecursionError` whatever the recursion limit.
+    pub open spec fn named_diverges(cds: Seq<NamedClass>, cd: NamedClass) -> bool {
+        forall|depth: nat| named_ancestors(cds, cd, depth) == NamedResult::RecursionError
+    }
+
+    // ---- The graph `build_graph` makes from the list --------------------------
+
+    /// A parent name as an edge: the first derivation with that name, else missing
+    /// (carrying the name).
+    pub open spec fn resolve_name(cds: Seq<NamedClass>, p: usize) -> ParentRef {
+        match find_first(cds, p) {
+            Some(i) => ParentRef::Node(i),
+            None => ParentRef::Missing(p),
+        }
+    }
+
+    pub open spec fn resolve_names(cds: Seq<NamedClass>, ps: Seq<usize>) -> Seq<ParentRef> {
+        ps.map_values(|p: usize| resolve_name(cds, p))
+    }
+
+    /// Node `i < cds.len()` is `cds[i]`; node `cds.len()` is the root.
+    pub open spec fn class_at(cds: Seq<NamedClass>, root: NamedClass, i: int) -> NamedClass {
+        if i < cds.len() {
+            cds[i]
+        } else {
+            root
+        }
+    }
+
+    pub open spec fn named_graph(cds: Seq<NamedClass>, root: NamedClass) -> Seq<Seq<ParentRef>> {
+        Seq::new(cds.len() + 1, |i: int| resolve_names(cds, named_parents(class_at(cds, root, i))))
+    }
+
+    /// `k` is what `_find_class_derivation_by_name` returns for its own name.
+    pub open spec fn is_first(cds: Seq<NamedClass>, k: usize) -> bool {
+        (k as int) < cds.len() && find_first(cds, cds[k as int].name) == Some(k)
+    }
+
+    pub open spec fn all_first(cds: Seq<NamedClass>, keys: Seq<usize>) -> bool {
+        forall|j: int| 0 <= j < keys.len() ==> #[trigger] is_first(cds, keys[j])
+    }
+
+    pub open spec fn key_names(cds: Seq<NamedClass>, keys: Seq<usize>) -> Seq<usize> {
+        keys.map_values(|k: usize| cds[k as int].name)
+    }
+
+    /// A graph-model outcome and a name-model outcome agree: the same exception, or
+    /// node keys whose names are the name keys (each node the first of its name).
+    pub open spec fn simulates(cds: Seq<NamedClass>, r: UpstreamResult, s: NamedResult) -> bool {
+        match r {
+            UpstreamResult::Returns(a) => match s {
+                NamedResult::Returns(b) => all_first(cds, a) && b == key_names(cds, a),
+                _ => false,
+            },
+            UpstreamResult::KeyError(x) => s == NamedResult::KeyError(x),
+            UpstreamResult::RecursionError => s == NamedResult::RecursionError,
+        }
+    }
+
+    // ---- Lemmas ------------------------------------------------------------------
+
+    /// `find_first` is the first match: `Some(i)` is the lowest index named `key`,
+    /// and `None` means no derivation is named `key`.
+    pub proof fn lemma_find_first(cds: Seq<NamedClass>, key: usize)
+        requires
+            cds.len() <= usize::MAX,
+        ensures
+            match find_first(cds, key) {
+                Some(i) => (i as int) < cds.len() && cds[i as int].name == key
+                    && forall|j: int| 0 <= j < i ==> cds[j].name != key,
+                None => forall|j: int| 0 <= j < cds.len() ==> cds[j].name != key,
+            },
+        decreases cds.len(),
+    {
+        if cds.len() > 0 {
+            lemma_find_first(cds.drop_last(), key);
+            match find_first(cds.drop_last(), key) {
+                Some(i) => {
+                    assert(cds.drop_last()[i as int] == cds[i as int]);
+                    assert forall|j: int| 0 <= j < i implies cds[j].name != key by {
+                        assert(cds.drop_last()[j] == cds[j]);
+                    };
+                },
+                None => {
+                    assert forall|j: int| 0 <= j < cds.len() - 1 implies cds[j].name != key by {
+                        assert(cds.drop_last()[j] == cds[j]);
+                    };
+                },
+            }
+        }
+    }
+
+    proof fn lemma_key_names_has(cds: Seq<NamedClass>, keys: Seq<usize>, k: usize)
+        requires
+            all_first(cds, keys),
+            is_first(cds, k),
+        ensures
+            dict_has(key_names(cds, keys), cds[k as int].name) <==> dict_has(keys, k),
+        decreases keys.len(),
+    {
+        if keys.len() > 0 {
+            let init = keys.drop_last();
+            assert(key_names(cds, keys).drop_last() =~= key_names(cds, init));
+            assert forall|j: int| 0 <= j < init.len() implies #[trigger] is_first(cds, init[j]) by {
+                assert(is_first(cds, keys[j]));
+            };
+            lemma_key_names_has(cds, init, k);
+            assert(is_first(cds, keys[keys.len() - 1]));
+        }
+    }
+
+    /// Renaming node keys to names commutes with `d[k] = v`, the renaming being
+    /// injective on first matches.
+    proof fn lemma_key_names_set(cds: Seq<NamedClass>, keys: Seq<usize>, k: usize)
+        requires
+            all_first(cds, keys),
+            is_first(cds, k),
+        ensures
+            all_first(cds, dict_set(keys, k)),
+            key_names(cds, dict_set(keys, k)) == dict_set(key_names(cds, keys), cds[k as int].name),
+    {
+        lemma_key_names_has(cds, keys, k);
+        if !dict_has(keys, k) {
+            assert(key_names(cds, keys.push(k)) =~= key_names(cds, keys).push(cds[k as int].name));
+            assert forall|j: int| 0 <= j < keys.len() + 1 implies #[trigger] is_first(cds, keys.push(k)[j]) by {
+                if j < keys.len() {
+                    assert(is_first(cds, keys[j]));
+                }
+            };
+        }
+    }
+
+    proof fn lemma_key_names_update(cds: Seq<NamedClass>, keys: Seq<usize>, other: Seq<usize>)
+        requires
+            all_first(cds, keys),
+            all_first(cds, other),
+        ensures
+            all_first(cds, dict_update(keys, other)),
+            key_names(cds, dict_update(keys, other)) == dict_update(key_names(cds, keys), key_names(cds, other)),
+        decreases other.len(),
+    {
+        if other.len() > 0 {
+            let init = other.drop_last();
+            assert forall|j: int| 0 <= j < init.len() implies #[trigger] is_first(cds, init[j]) by {
+                assert(is_first(cds, other[j]));
+            };
+            lemma_key_names_update(cds, keys, init);
+            assert(is_first(cds, other[other.len() - 1]));
+            lemma_key_names_set(cds, dict_update(keys, init), other.last());
+            assert(key_names(cds, other).drop_last() =~= key_names(cds, init));
+        }
+    }
+
+    /// The graph model on `named_graph` simulates the name model, call for call.
+    proof fn lemma_simulates_ancestors(cds: Seq<NamedClass>, root: NamedClass, x: usize, d: nat)
+        requires
+            cds.len() <= usize::MAX,
+            (x as int) <= cds.len(),
+        ensures
+            simulates(
+                cds,
+                upstream_ancestors(named_graph(cds, root), x, d),
+                named_ancestors(cds, class_at(cds, root, x as int), d),
+            ),
+        decreases d, 0nat,
+    {
+        if d > 0 {
+            lemma_simulates_loop(cds, root, named_parents(class_at(cds, root, x as int)), (d - 1) as nat);
+        }
+    }
+
+    proof fn lemma_simulates_loop(cds: Seq<NamedClass>, root: NamedClass, ns: Seq<usize>, d: nat)
+        requires
+            cds.len() <= usize::MAX,
+        ensures
+            simulates(
+                cds,
+                upstream_loop(named_graph(cds, root), resolve_names(cds, ns), d),
+                named_loop(cds, ns, d),
+            ),
+        decreases d, ns.len(),
+    {
+        if ns.len() == 0 {
+            assert(key_names(cds, Seq::empty()) =~= Seq::empty());
+        } else {
+            let pg = named_graph(cds, root);
+            let ps = resolve_names(cds, ns);
+            assert(ps.drop_last() =~= resolve_names(cds, ns.drop_last()));
+            lemma_simulates_loop(cds, root, ns.drop_last(), d);
+            if let UpstreamResult::Returns(a) = upstream_loop(pg, ps.drop_last(), d) {
+                let p = ns.last();
+                assert(ps.last() == resolve_name(cds, p));
+                if let Some(i) = find_first(cds, p) {
+                    lemma_find_first(cds, p);
+                    assert(is_first(cds, i));
+                    lemma_simulates_ancestors(cds, root, i, d);
+                    if let UpstreamResult::Returns(sub) = upstream_ancestors(pg, i, d) {
+                        lemma_key_names_set(cds, a, i);
+                        lemma_key_names_update(cds, dict_set(a, i), sub);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Every edge of `named_graph` points at a derivation of the list, never at the root.
+    proof fn lemma_named_graph_edge(cds: Seq<NamedClass>, root: NamedClass, u: usize, v: usize)
+        requires
+            cds.len() <= usize::MAX,
+            (u as int) <= cds.len(),
+            parent_edge(named_graph(cds, root), u, v),
+        ensures
+            (v as int) < cds.len(),
+    {
+        let pg = named_graph(cds, root);
+        let i = choose|i: int| 0 <= i < pg[u as int].len() && pg[u as int][i] == ParentRef::Node(v);
+        let ns = named_parents(class_at(cds, root, u as int));
+        assert(pg[u as int][i] == resolve_name(cds, ns[i]));
+        lemma_find_first(cds, ns[i]);
+    }
+
+    proof fn lemma_named_graph_path(cds: Seq<NamedClass>, root: NamedClass, path: Seq<usize>)
+        requires
+            cds.len() <= usize::MAX,
+            path.len() >= 2,
+            (path[0] as int) <= cds.len(),
+            edge_path(named_graph(cds, root), path),
+        ensures
+            (path.last() as int) < cds.len(),
+        decreases path.len(),
+    {
+        let pg = named_graph(cds, root);
+        assert(edge_at(pg, path, 0));
+        lemma_named_graph_edge(cds, root, path[0], path[1]);
+        if path.len() > 2 {
+            let rest = path.drop_first();
+            assert forall|j: int| 0 <= j < rest.len() - 1 implies #[trigger] edge_at(pg, rest, j) by {
+                assert(edge_at(pg, path, j + 1));
+            };
+            lemma_named_graph_path(cds, root, rest);
+        }
+    }
+
+    /// The name model is as deterministic as the graph model: its three outcomes
+    /// exclude one another, and each is unique.
+    pub proof fn lemma_named_outcome_unique(cds: Seq<NamedClass>, cd: NamedClass, d1: nat, d2: nat)
+        requires
+            cds.len() <= usize::MAX,
+            named_ancestors(cds, cd, d1) != NamedResult::RecursionError,
+            named_ancestors(cds, cd, d2) != NamedResult::RecursionError,
+        ensures
+            named_ancestors(cds, cd, d1) == named_ancestors(cds, cd, d2),
+    {
+        let n = cds.len() as usize;
+        assert(class_at(cds, cd, n as int) == cd);
+        lemma_simulates_ancestors(cds, cd, n, d1);
+        lemma_simulates_ancestors(cds, cd, n, d2);
+        lemma_upstream_outcome_unique(named_graph(cds, cd), n, d1, d2);
+    }
+
+    // ---- Loop invariants of `build_graph` ------------------------------------------
+
+    /// Every derivation's name id is below the number of derivations.
+    pub open spec fn names_bounded(decls: Seq<ClassDecl>) -> bool {
+        forall|i: int| 0 <= i < decls.len() ==> (#[trigger] decls[i].name as int) < decls.len()
+    }
+
+    pub open spec fn all_none(table: Seq<Option<usize>>) -> bool {
+        forall|k: int| 0 <= k < table.len() ==> table[k] is None
+    }
+
+    /// `table` is the first-match table of the first `i` derivations.
+    pub open spec fn first_match_prefix(decls: Seq<ClassDecl>, table: Seq<Option<usize>>, i: int) -> bool {
+        table.len() == decls.len()
+            && forall|k: int| 0 <= k < decls.len()
+                ==> #[trigger] table[k] == find_first(named_classes(decls).take(i), k as usize)
+    }
+
+    pub open spec fn first_match(decls: Seq<ClassDecl>, table: Seq<Option<usize>>) -> bool {
+        table.len() == decls.len()
+            && forall|k: int| 0 <= k < decls.len()
+                ==> #[trigger] table[k] == find_first(named_classes(decls), k as usize)
+    }
+
+    /// `edges` are the first `j` of `names`, resolved, each pointing into `decls`.
+    pub open spec fn edges_prefix(decls: Seq<ClassDecl>, edges: Seq<ParentRef>, names: Seq<usize>, j: int) -> bool {
+        edges == resolve_names(named_classes(decls), names.take(j))
+            && forall|t: int| 0 <= t < edges.len() ==> edge_valid(#[trigger] edges[t], decls.len())
+    }
+
+    /// `graph` holds the first `i` nodes of `named_graph`, each pointing into `decls`.
+    pub open spec fn graph_prefix(decls: Seq<ClassDecl>, root: ClassDecl, graph: Seq<ClassParents>, i: int) -> bool {
+        graph.len() == i
+            && forall|u: int| 0 <= u < i
+                ==> upstream_parents(#[trigger] graph[u].mixins@, graph[u].is_a)
+                    == named_graph(named_classes(decls), named_class(root))[u]
+                    && class_parents_valid(graph[u], decls.len())
+    }
+
+    pub open spec fn table_init_inv(decls: Seq<ClassDecl>, table: Seq<Option<usize>>, i: usize, n: usize) -> bool {
+        i <= n && n == decls.len() && table.len() == i && all_none(table)
+    }
+
+    pub open spec fn table_fill_inv(decls: Seq<ClassDecl>, table: Seq<Option<usize>>, i: usize, n: usize) -> bool {
+        i <= n && n == decls.len() && names_bounded(decls) && first_match_prefix(decls, table, i as int)
+    }
+
+    pub open spec fn edges_loop_inv(
+        decls: Seq<ClassDecl>,
+        table: Seq<Option<usize>>,
+        edges: Seq<ParentRef>,
+        names: Seq<usize>,
+        j: usize,
+        m: usize,
+    ) -> bool {
+        j <= m && m == names.len() && names_bounded(decls) && first_match(decls, table)
+            && edges_prefix(decls, edges, names, j as int)
+    }
+
+    pub open spec fn graph_loop_inv(
+        decls: Seq<ClassDecl>,
+        root: &ClassDecl,
+        table: Seq<Option<usize>>,
+        graph: Seq<ClassParents>,
+        i: usize,
+        n: usize,
+    ) -> bool {
+        i <= n && n == decls.len() && names_bounded(decls) && first_match(decls, table)
+            && graph_prefix(decls, *root, graph, i as int)
+    }
+
+    // ---- Example: the root shares its name with an earlier derivation ------------
+
+    /// X=0 is_a Q; X=0 is_a P; P=1 is_a X; Q=2 (names in brackets are ids).
+    pub open spec fn example_duplicate_root() -> Seq<NamedClass> {
+        seq![
+            NamedClass { name: 0, mixins: seq![], is_a: Some(2) },
+            NamedClass { name: 0, mixins: seq![], is_a: Some(1) },
+            NamedClass { name: 1, mixins: seq![], is_a: Some(0) },
+            NamedClass { name: 2, mixins: seq![], is_a: None },
+        ]
+    }
+
+    /// From the second X, the walk P -> X finds the *first* X, whose parent is Q: the
+    /// keys are P, X, Q and there is no cycle. Treating the root as the node for its
+    /// own name would close P -> X into a cycle instead. From the first X alone the
+    /// walk never comes back to X.
+    proof fn example_duplicate_root_continues_from_first_match()
+        ensures
+            named_ancestors(example_duplicate_root(), example_duplicate_root()[1], 4)
+                == NamedResult::Returns(seq![1usize, 0, 2]),
+            named_ancestors(example_duplicate_root(), example_duplicate_root()[0], 2)
+                == NamedResult::Returns(seq![2usize]),
+    {
+        assert(named_ancestors(example_duplicate_root(), example_duplicate_root()[1], 4)
+            == NamedResult::Returns(seq![1usize, 0, 2])) by (compute_only);
+        assert(named_ancestors(example_duplicate_root(), example_duplicate_root()[0], 2)
+            == NamedResult::Returns(seq![2usize])) by (compute_only);
+    }
+}
+
 /// Update `state[idx] = val` with Verus-verified sequence and unvisited-count postconditions.
 #[allow(clippy::ptr_arg)]
 #[cfg_attr(verus_keep_ghost, verus_spec(
@@ -1798,12 +2296,7 @@ crate::verus_only! {
             ==> count_unvisited(final(state)@) == count_unvisited(old(state)@),
 ))]
 fn set_visit_state(state: &mut Vec<VisitState>, idx: usize, val: VisitState) {
-    #[cfg(verus_keep_ghost)]
-    state.set(idx, val);
-    #[cfg(not(verus_keep_ghost))]
-    {
-        state[idx] = val;
-    }
+    state[idx] = val;
     #[cfg(verus_keep_ghost)]
     proof! {
         lemma_count_unvisited_update(old(state)@, idx as int, val);
@@ -2142,7 +2635,7 @@ fn dfs_node(
                 upstream_key_error(parent_graph(graph@), root, id),
         },
 ))]
-pub fn resolve_ancestors(
+pub(crate) fn resolve_ancestors(
     graph: &[ClassParents],
     root: usize,
 ) -> Result<Vec<usize>, InheritanceError> {
@@ -2232,6 +2725,277 @@ pub fn resolve_ancestors(
     }
 
     Ok(order)
+}
+
+/// `table[k]` is the index of the first class derivation named `k`, as
+/// upstream `_find_class_derivation_by_name` picks it.
+#[cfg_attr(verus_keep_ghost, verus_spec(table =>
+    requires
+        names_bounded(decls@),
+    ensures
+        first_match(decls@, table@),
+))]
+fn first_match_table(decls: &[ClassDecl]) -> Vec<Option<usize>> {
+    let n = decls.len();
+    let mut table: Vec<Option<usize>> = Vec::with_capacity(n);
+    let mut i: usize = 0;
+    while i < n {
+        #[cfg(verus_keep_ghost)]
+        invariant([table_init_inv(decls.view(), table.view(), i, n)]);
+        #[cfg(verus_keep_ghost)]
+        decreases(n - i);
+
+        table.push(None);
+        i += 1;
+    }
+
+    let mut i: usize = 0;
+    while i < n {
+        #[cfg(verus_keep_ghost)]
+        invariant([table_fill_inv(decls.view(), table.view(), i, n)]);
+        #[cfg(verus_keep_ghost)]
+        decreases(n - i);
+
+        // PARITY: upstream returns the first match, so a later derivation with
+        // the same name never displaces an earlier one.
+        let k = decls[i].name;
+        if table[k].is_none() {
+            table[k] = Some(i);
+        }
+
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let cds = named_classes(decls@);
+            assert(cds.take(i + 1).drop_last() =~= cds.take(i as int));
+            assert(cds.take(i + 1).last() == named_class(decls@[i as int]));
+        }
+        i += 1;
+    }
+
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(named_classes(decls@).take(n as int) =~= named_classes(decls@));
+    }
+    table
+}
+
+/// The edge for parent name `p`: the first class derivation named `p`, or
+/// missing (carrying `p`) when none is.
+#[allow(clippy::ptr_arg)]
+#[cfg_attr(verus_keep_ghost, verus_spec(r =>
+    requires
+        names_bounded(decls@),
+        first_match(decls@, table@),
+    ensures
+        r == resolve_name(named_classes(decls@), p),
+        edge_valid(r, decls@.len()),
+))]
+fn resolve_parent(decls: &[ClassDecl], table: &Vec<Option<usize>>, p: usize) -> ParentRef {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        let cds = named_classes(decls@);
+        lemma_find_first(cds, p);
+        if let Some(i) = find_first(cds, p) {
+            assert(cds[i as int].name == decls@[i as int].name);
+        }
+    }
+    if p < decls.len() {
+        match table[p] {
+            Some(i) => ParentRef::Node(i),
+            None => ParentRef::Missing(p),
+        }
+    } else {
+        // Every derivation's name id is below `decls.len()`, so none has this one.
+        ParentRef::Missing(p)
+    }
+}
+
+/// The parent edges of `d`: `mixins` in order, then `is_a`, each resolved by name.
+#[allow(clippy::ptr_arg)]
+#[cfg_attr(verus_keep_ghost, verus_spec(cp =>
+    requires
+        names_bounded(decls@),
+        first_match(decls@, table@),
+    ensures
+        upstream_parents(cp.mixins@, cp.is_a)
+            == resolve_names(named_classes(decls@), named_parents(named_class(*d))),
+        class_parents_valid(cp, decls@.len()),
+))]
+fn decl_edges(decls: &[ClassDecl], table: &Vec<Option<usize>>, d: &ClassDecl) -> ClassParents {
+    let m = d.mixins.len();
+    let mut mixins: Vec<ParentRef> = Vec::with_capacity(m);
+    let mut j: usize = 0;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(mixins@ =~= resolve_names(named_classes(decls@), d.mixins@.take(0)));
+    }
+    while j < m {
+        #[cfg(verus_keep_ghost)]
+        invariant([edges_loop_inv(
+            decls.view(),
+            table.view(),
+            mixins.view(),
+            d.mixins.view(),
+            j,
+            m,
+        )]);
+        #[cfg(verus_keep_ghost)]
+        decreases(m - j);
+
+        let r = resolve_parent(decls, table, d.mixins[j]);
+        mixins.push(r);
+
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let cds = named_classes(decls@);
+            assert(d.mixins@.take(j + 1) =~= d.mixins@.take(j as int).push(d.mixins@[j as int]));
+            assert(mixins@ =~= resolve_names(cds, d.mixins@.take(j + 1)));
+        }
+        j += 1;
+    }
+    // A `match`, not `Option::map`: Verus cannot pass `resolve_parent`'s
+    // precondition into a closure here.
+    #[allow(clippy::manual_map)]
+    let is_a = match d.is_a {
+        Some(p) => Some(resolve_parent(decls, table, p)),
+        None => None,
+    };
+
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        let cds = named_classes(decls@);
+        assert(d.mixins@.take(m as int) =~= d.mixins@);
+        if let Some(p) = d.is_a {
+            assert(mixins@.push(resolve_name(cds, p)) =~= resolve_names(cds, d.mixins@.push(p)));
+        }
+    }
+    ClassParents { mixins, is_a }
+}
+
+/// The inheritance graph upstream walks: node `i < decls.len()` is `decls[i]`,
+/// node `decls.len()` is `root`, and each parent name is an edge to the first
+/// derivation of that name (never to the root node) or a missing edge.
+#[cfg_attr(verus_keep_ghost, verus_spec(graph =>
+    requires
+        names_bounded(decls@),
+    ensures
+        graph@.len() == decls@.len() + 1,
+        graph_valid(graph@),
+        parent_graph(graph@) == named_graph(named_classes(decls@), named_class(*root)),
+))]
+fn build_graph(decls: &[ClassDecl], root: &ClassDecl) -> Vec<ClassParents> {
+    let table = first_match_table(decls);
+    let n = decls.len();
+    let mut graph: Vec<ClassParents> = Vec::with_capacity(n);
+    let mut i: usize = 0;
+    while i < n {
+        #[cfg(verus_keep_ghost)]
+        invariant([graph_loop_inv(
+            decls.view(),
+            root,
+            table.view(),
+            graph.view(),
+            i,
+            n,
+        )]);
+        #[cfg(verus_keep_ghost)]
+        decreases(n - i);
+
+        graph.push(decl_edges(decls, &table, &decls[i]));
+        i += 1;
+    }
+    graph.push(decl_edges(decls, &table, root));
+
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        let pg = named_graph(named_classes(decls@), named_class(*root));
+        assert(parent_graph(graph@) =~= pg);
+        assert forall|u: int| 0 <= u < graph@.len() implies class_parents_valid(graph@[u], graph@.len()) by {
+            let cp = graph@[u];
+            assert(class_parents_valid(cp, n as nat));
+            assert forall|t: int| 0 <= t < cp.mixins@.len() implies edge_valid(cp.mixins@[t], graph@.len()) by {
+                assert(edge_valid(cp.mixins@[t], n as nat));
+            };
+        };
+    }
+    graph
+}
+
+/// All `is_a` / `mixins` ancestors of `root`, resolved by name against `decls`
+/// exactly as upstream `Transformer._class_derivation_ancestors` resolves them
+/// with `_find_class_derivation_by_name`: returns the derivation indices, one
+/// per dictionary key, in upstream's insertion order.
+///
+/// `root` is the `cd` upstream is handed; it need not be in `decls`, and only
+/// its parents are read. Every parent name, the root's included, is looked up
+/// in `decls`, first match, so a walk that comes back to the root's own name
+/// continues from the first derivation of that name.
+///
+/// Verified against `named_ancestors`, the name-level transcription (see the
+/// model's comment), with `cds = named_classes(decls)`:
+/// - `Ok(order)`: upstream returns a dictionary whose keys are the names of
+///   `order`, in that order, and whose value for each key is the derivation at
+///   that index (each is the first of its name). `order` has no duplicates.
+/// - `Err(Cycle(c))`: upstream recurses until `RecursionError` whatever the
+///   recursion limit; `c < decls.len()` indexes a derivation (one on the cycle,
+///   by `resolve_ancestors`'s contract, though only the bound is restated here).
+/// - `Err(MissingParent(name))`: upstream raises `KeyError` for the parent
+///   name `name` (the first missing one its walk meets).
+///
+/// The caller interns names: equal names must get equal ids, and every
+/// derivation's name id must be below `decls.len()` (true when derivation
+/// names are interned first, densely).
+#[cfg_attr(verus_keep_ghost, verus_spec(res =>
+    requires
+        names_bounded(decls@),
+    ensures
+        match res {
+            Ok(order) =>
+                named_returns(named_classes(decls@), named_class(*root),
+                    key_names(named_classes(decls@), order@))
+                && all_first(named_classes(decls@), order@)
+                && no_duplicates(order@),
+            Err(InheritanceError::Cycle(c)) =>
+                (c as int) < decls@.len()
+                && named_diverges(named_classes(decls@), named_class(*root)),
+            Err(InheritanceError::MissingParent(name)) =>
+                named_key_error(named_classes(decls@), named_class(*root), name),
+        },
+))]
+pub fn resolve_named_ancestors(
+    decls: &[ClassDecl],
+    root: &ClassDecl,
+) -> Result<Vec<usize>, InheritanceError> {
+    let graph = build_graph(decls, root);
+    let root_idx = decls.len();
+    let res = resolve_ancestors(graph.as_slice(), root_idx);
+
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        let cds = named_classes(decls@);
+        let cd = named_class(*root);
+        let pg = named_graph(cds, cd);
+        assert(class_at(cds, cd, root_idx as int) == cd);
+        match &res {
+            Ok(order) => {
+                let d = choose|d: nat| upstream_ancestors(pg, root_idx, d) == UpstreamResult::Returns(order@);
+                lemma_simulates_ancestors(cds, cd, root_idx, d);
+            },
+            Err(InheritanceError::Cycle(c)) => {
+                let path = choose|path: Seq<usize>|
+                    path.len() >= 2 && path[0] == root_idx && path.last() == *c && #[trigger] edge_path(pg, path);
+                lemma_named_graph_path(cds, cd, path);
+                assert forall|d: nat| named_ancestors(cds, cd, d) == NamedResult::RecursionError by {
+                    lemma_simulates_ancestors(cds, cd, root_idx, d);
+                };
+            },
+            Err(InheritanceError::MissingParent(name)) => {
+                let d = choose|d: nat| upstream_ancestors(pg, root_idx, d) == UpstreamResult::KeyError(*name);
+                lemma_simulates_ancestors(cds, cd, root_idx, d);
+            },
+        }
+    }
+    res
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]
@@ -2334,6 +3098,66 @@ mod tests {
         assert_eq!(
             resolve_ancestors(&graph, 0),
             Err(InheritanceError::Cycle(0))
+        );
+    }
+
+    fn decl(name: usize, mixins: &[usize], is_a: Option<usize>) -> ClassDecl {
+        ClassDecl {
+            name,
+            mixins: mixins.to_vec(),
+            is_a,
+        }
+    }
+
+    #[test]
+    fn named_walk_continues_from_the_first_match_of_the_root_name() {
+        // Names: X=0, P=1, Q=2. decls: X is_a Q; X is_a P; P is_a X; Q.
+        let decls = vec![
+            decl(0, &[], Some(2)),
+            decl(0, &[], Some(1)),
+            decl(1, &[], Some(0)),
+            decl(2, &[], None),
+        ];
+        // P, then the first X (index 0), then its parent Q (index 3).
+        assert_eq!(
+            resolve_named_ancestors(&decls, &decls[1]),
+            Ok(vec![2, 0, 3])
+        );
+        assert_eq!(resolve_named_ancestors(&decls, &decls[0]), Ok(vec![3]));
+        // A root outside the list: only its parents matter.
+        assert_eq!(
+            resolve_named_ancestors(&decls, &decl(7, &[], Some(1))),
+            Ok(vec![2, 0, 3])
+        );
+    }
+
+    #[test]
+    fn named_missing_parent_carries_the_name_and_cycles_name_a_derivation() {
+        // Names: X=0, P=1, Nope=5. X is_a Nope; X mixins [P]; P is_a X.
+        let decls = vec![
+            decl(0, &[], Some(5)),
+            decl(0, &[1], None),
+            decl(1, &[], Some(0)),
+        ];
+        assert_eq!(
+            resolve_named_ancestors(&decls, &decls[1]),
+            Err(InheritanceError::MissingParent(5))
+        );
+        // A name id below `decls.len()` that no derivation has is missing too.
+        let decls = vec![decl(0, &[], Some(1)), decl(0, &[], None)];
+        assert_eq!(
+            resolve_named_ancestors(&decls, &decls[0]),
+            Err(InheritanceError::MissingParent(1))
+        );
+        // X is_a P; X is_a P; P is_a X: the first X loops.
+        let decls = vec![
+            decl(0, &[], Some(1)),
+            decl(0, &[], Some(1)),
+            decl(1, &[], Some(0)),
+        ];
+        assert_eq!(
+            resolve_named_ancestors(&decls, &decls[1]),
+            Err(InheritanceError::Cycle(2))
         );
     }
 }

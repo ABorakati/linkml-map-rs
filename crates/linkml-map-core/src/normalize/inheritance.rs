@@ -14,9 +14,7 @@
 use std::collections::HashMap;
 
 use indexmap::IndexMap;
-use linkml_map_verified::inheritance::{
-    ClassParents, InheritanceError, ParentRef, resolve_ancestors,
-};
+use linkml_map_verified::inheritance::{ClassDecl, InheritanceError, resolve_named_ancestors};
 
 use crate::datamodel::ClassDerivation;
 use crate::error::{Error, Result};
@@ -40,12 +38,46 @@ pub fn find_class_derivation_by_name<'a>(
         })
 }
 
+/// Interns names to dense ids: equal names get equal ids, in first-seen order.
+#[derive(Default)]
+struct Interner<'a> {
+    ids: HashMap<&'a str, usize>,
+    names: Vec<&'a str>,
+}
+
+impl<'a> Interner<'a> {
+    fn id(&mut self, name: &'a str) -> usize {
+        *self.ids.entry(name).or_insert_with(|| {
+            self.names.push(name);
+            self.names.len() - 1
+        })
+    }
+
+    fn decl(&mut self, cd: &'a ClassDerivation) -> ClassDecl {
+        ClassDecl {
+            name: self.id(&cd.name),
+            mixins: cd.mixins.iter().flatten().map(|m| self.id(m)).collect(),
+            // PARITY: upstream builds `[cd.is_a] if cd.is_a else []`, so an
+            // empty `is_a` means no parent. Mixins get no such test: an empty
+            // mixin name is looked up, and missing.
+            is_a: cd
+                .is_a
+                .as_deref()
+                .filter(|p| !p.is_empty())
+                .map(|p| self.id(p)),
+        }
+    }
+}
+
 /// All `is_a` / `mixins` ancestors of `cd`, keyed by name in upstream's
 /// insertion order: each parent (mixins first, then `is_a`) followed by that
 /// parent's own ancestors.
 ///
 /// Mirrors `Transformer._class_derivation_ancestors`. Ancestors are the raw
-/// entries of `all`, not merged copies.
+/// entries of `all`, not merged copies. Only `cd`'s parents are read: every
+/// parent name, `cd`'s own included, is looked up in `all` (first match), so
+/// `cd` need not be an entry of `all`, and a walk that comes back to `cd`'s
+/// name continues from the first derivation of that name.
 ///
 /// # Errors
 /// [`Error::NoClassDerivation`] for an unknown parent name;
@@ -55,77 +87,28 @@ pub fn class_derivation_ancestors<'a>(
     cd: &ClassDerivation,
     all: &'a [ClassDerivation],
 ) -> Result<IndexMap<String, &'a ClassDerivation>> {
-    // First-match index table matching `find_class_derivation_by_name`.
-    let mut name_to_idx: HashMap<&str, usize> = HashMap::with_capacity(all.len());
-    for (i, c) in all.iter().enumerate() {
-        name_to_idx.entry(c.name.as_str()).or_insert(i);
-    }
-
-    fn resolve_ref<'b>(
-        name: &'b str,
-        name_to_idx: &HashMap<&str, usize>,
-        missing: &mut Vec<&'b str>,
-    ) -> ParentRef {
-        if let Some(&idx) = name_to_idx.get(name) {
-            ParentRef::Node(idx)
-        } else {
-            let id = missing.len();
-            missing.push(name);
-            ParentRef::Missing(id)
-        }
-    }
-
-    fn build_parents<'b>(
-        c: &'b ClassDerivation,
-        name_to_idx: &HashMap<&str, usize>,
-        missing: &mut Vec<&'b str>,
-    ) -> ClassParents {
-        ClassParents {
-            mixins: c
-                .mixins
-                .iter()
-                .flatten()
-                .map(|m| resolve_ref(m.as_str(), name_to_idx, missing))
-                .collect(),
-            // PARITY: upstream builds `[cd.is_a] if cd.is_a else []`, so an
-            // empty `is_a` means no parent. Mixins get no such test: an empty
-            // mixin name is looked up, and missing.
-            is_a: c
-                .is_a
-                .as_deref()
-                .filter(|p| !p.is_empty())
-                .map(|p| resolve_ref(p, name_to_idx, missing)),
-        }
-    }
-
-    let mut missing_names: Vec<&str> = Vec::new();
-    let mut graph: Vec<ClassParents> = Vec::with_capacity(all.len() + 1);
+    // Name lookup, first-match resolution and the walk are the verified
+    // `resolve_named_ancestors`. All that is left here is interning: the
+    // derivations' own names first, so each gets an id below `all.len()` as the
+    // kernel requires, then the parent names.
+    let mut interner = Interner::default();
     for c in all {
-        graph.push(build_parents(c, &name_to_idx, &mut missing_names));
+        interner.id(&c.name);
     }
+    debug_assert!(interner.names.len() <= all.len());
+    let decls: Vec<ClassDecl> = all.iter().map(|c| interner.decl(c)).collect();
+    let root = interner.decl(cd);
 
-    let root = if let Some(&idx) = name_to_idx.get(cd.name.as_str()) {
-        // Use `cd`'s own parent edges at `idx` (matching upstream walking `cd`
-        // first while detecting any cycle back to `cd.name`).
-        graph[idx] = build_parents(cd, &name_to_idx, &mut missing_names);
-        idx
-    } else {
-        let idx = graph.len();
-        graph.push(build_parents(cd, &name_to_idx, &mut missing_names));
-        idx
-    };
-
-    let order = resolve_ancestors(&graph, root).map_err(|err| match err {
-        InheritanceError::Cycle(c) => {
-            let name = if c < all.len() {
-                all[c].name.clone()
-            } else {
-                cd.name.clone()
-            };
-            Error::CyclicInheritance(name)
-        }
-        InheritanceError::MissingParent(id) => Error::NoClassDerivation {
-            source_type: missing_names[id].to_string(),
+    // PARITY: upstream raises `RecursionError` once the walk is about 1000
+    // calls deep (Python's recursion limit, less however deep the caller
+    // already is), even on an acyclic chain. That depth is not a property of
+    // the specification, so it cannot be reproduced faithfully; Rust returns
+    // `Ok` for any acyclic chain, and reports `CyclicInheritance` exactly where
+    // upstream would recurse at every limit.
+    let order = resolve_named_ancestors(&decls, &root).map_err(|err| match err {
+        InheritanceError::Cycle(c) => Error::CyclicInheritance(all[c].name.clone()),
+        InheritanceError::MissingParent(name) => Error::NoClassDerivation {
+            source_type: interner.names[name].to_string(),
             count: 0,
         },
     })?;
@@ -348,7 +331,11 @@ mod tests {
     #[test]
     fn empty_is_a_means_no_parent() {
         let all = spec(json!({"C": {"is_a": "", "slot_derivations": {"x": {"value": 1}}}}));
-        assert!(class_derivation_ancestors(&all[0], &all).unwrap().is_empty());
+        assert!(
+            class_derivation_ancestors(&all[0], &all)
+                .unwrap()
+                .is_empty()
+        );
         assert_eq!(with_inherited_fields(&all[0], &all).unwrap(), all[0]);
         let all = spec(json!({"C": {"mixins": [""]}}));
         assert!(with_inherited_fields(&all[0], &all).is_err());
@@ -358,6 +345,69 @@ mod tests {
     fn no_ancestors_is_a_plain_copy() {
         let all = spec(json!({"Solo": {"slot_derivations": {"x": {"value": 1}}}}));
         assert_eq!(with_inherited_fields(&all[0], &all).unwrap(), all[0]);
+    }
+
+    fn ancestor_names(cd: &ClassDerivation, all: &[ClassDerivation]) -> Result<Vec<String>> {
+        Ok(class_derivation_ancestors(cd, all)?.into_keys().collect())
+    }
+
+    /// Upstream walks from the `cd` it was given, but every parent it meets is
+    /// looked up by name, first match. A walk that comes back to `cd`'s own name
+    /// therefore continues from the *first* derivation of that name, not from
+    /// `cd`; it is no cycle unless that first derivation loops too.
+    #[test]
+    fn duplicate_root_name_continues_from_the_first_match() {
+        let all = spec(json!([
+            {"name": "X", "is_a": "Q"},
+            {"name": "X", "is_a": "P"},
+            {"name": "P", "is_a": "X"},
+            {"name": "Q"},
+        ]));
+        // Upstream: P, then X (the first one, `all[0]`), then its parent Q.
+        assert_eq!(ancestor_names(&all[1], &all).unwrap(), ["P", "X", "Q"]);
+        let ancestors = class_derivation_ancestors(&all[1], &all).unwrap();
+        assert!(std::ptr::eq(ancestors["X"], &all[0]));
+        // From the first X the walk never comes back to X.
+        assert_eq!(ancestor_names(&all[0], &all).unwrap(), ["Q"]);
+
+        // The first X has a missing parent: upstream raises `KeyError` for it.
+        let all = spec(json!([
+            {"name": "X", "is_a": "Nope"},
+            {"name": "X", "mixins": ["P"]},
+            {"name": "P", "is_a": "X"},
+        ]));
+        assert!(matches!(
+            class_derivation_ancestors(&all[1], &all),
+            Err(Error::NoClassDerivation { ref source_type, .. }) if source_type == "Nope"
+        ));
+
+        // The first X loops through P: upstream recurses until `RecursionError`.
+        let all = spec(json!([
+            {"name": "X", "is_a": "P"},
+            {"name": "X", "is_a": "P"},
+            {"name": "P", "is_a": "X"},
+        ]));
+        assert!(matches!(
+            class_derivation_ancestors(&all[1], &all),
+            Err(Error::CyclicInheritance(_))
+        ));
+    }
+
+    /// `cd` need not be an entry of `all` (upstream passes a derivation from
+    /// `derived_specification` and looks parents up in `specification`): its
+    /// name is never looked up, only its parents are.
+    #[test]
+    fn root_outside_all_is_only_a_source_of_parents() {
+        let all = spec(json!([
+            {"name": "X", "is_a": "Q"},
+            {"name": "P", "is_a": "X"},
+            {"name": "Q"},
+        ]));
+        let mut cd = all[0].clone();
+        cd.is_a = Some("P".into());
+        assert_eq!(ancestor_names(&cd, &all).unwrap(), ["P", "X", "Q"]);
+        cd.name = "Elsewhere".into();
+        assert_eq!(ancestor_names(&cd, &all).unwrap(), ["P", "X", "Q"]);
     }
 
     #[test]
