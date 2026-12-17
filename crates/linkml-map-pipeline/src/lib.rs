@@ -249,6 +249,26 @@ fn class_derivation_reads_dotted_path(cd: &linkml_map_core::datamodel::ClassDeri
         })
 }
 
+/// Whether `cd` (or a nested derivation of it) evaluates an expression: an `expr:` or an
+/// `expression_mappings` entry.
+fn class_derivation_has_expression(cd: &linkml_map_core::datamodel::ClassDerivation) -> bool {
+    cd.slot_derivations
+        .iter()
+        .flat_map(|sds| sds.values())
+        .any(|sd| {
+            sd.expr.is_some()
+                || sd
+                    .expression_mappings
+                    .as_ref()
+                    .is_some_and(|m| !m.is_empty())
+                || sd
+                    .class_derivations
+                    .iter()
+                    .flatten()
+                    .any(class_derivation_has_expression)
+        })
+}
+
 impl CompiledPlan {
     /// Number of `expr:` derivations in the spec (slots with an `expr:`).
     /// Benchmarks use this to confirm the fixture actually exercises the cache.
@@ -320,6 +340,11 @@ impl CompiledPlan {
             load_schema(schema_path, spec.source_schema_patches.as_ref())
                 .with_context(|| format!("loading source schema {}", schema_path.display()))?,
         );
+
+        // PARITY: `derived_specification` runs `induce_missing_values` before join synthesis,
+        // and before any row: its range inference raises `ValueError` for a slot derivation
+        // whose `populated_from` names no slot of its block's source class.
+        linkml_map_core::normalize::check_induced_ranges(&spec, source_provider.as_ref())?;
 
         // Synthesize implicit cross-table joins ONCE, now that the source schema
         // is available — mirrors upstream `Transformer.derived_specification`,
@@ -728,6 +753,23 @@ impl CompiledPlan {
                     None => false,
                 })
         })
+    }
+
+    /// Whether single-object input is transformed through an [`ObjectIndex`]: when it
+    /// [requires one](Self::requires_object_index) for a foreign key, or when the spec evaluates
+    /// an expression at all.
+    ///
+    /// PARITY: upstream indexes every single-object input (`cli.py::_map_data_single`), after
+    /// which `Bindings` binds the slots an expression reads through a `ProxyObject`: a reference
+    /// or an inlined object is a proxy (`{boss} == "B"` is false), and so is `src` of a statement
+    /// block (`str(src)` is `ProxyFor: {...}`). Without an expression the index is never read.
+    pub fn reads_through_object_index(&self) -> bool {
+        self.requires_object_index()
+            || self
+                .spec
+                .class_derivations
+                .as_deref()
+                .is_some_and(|cds| cds.iter().any(class_derivation_has_expression))
     }
 
     /// The [`ObjectIndex`] over a single-object input (upstream's `tr.index(input_obj,
@@ -1645,9 +1687,12 @@ class_derivations:
         let err = run_pipeline(cfg)
             .await
             .expect_err("single-file join without data should not silently succeed");
+        // Single-object input reads through the object index, which stops at the first failed
+        // row (fail-fast), with upstream's `ValueError` from `_resolve_joined_row`.
         let full = format!("{err:#}");
         assert!(
-            full.contains("failed to transform"),
+            full.contains("transform error at row 0")
+                && full.contains("lookup_index has not been initialized"),
             "expected a transform failure in single-file join mode, got: {full}"
         );
     }
@@ -1752,6 +1797,82 @@ class_derivations:
                 other => panic!("unexpected type: {other:?}"),
             }
         }
+    }
+
+    // ── Single-object input reads through upstream's index ─────────────────────
+
+    const PERSON_SCHEMA: &str = "id: https://example.org/src
+name: src
+prefixes: {linkml: https://w3id.org/linkml/, ex: https://example.org/}
+default_prefix: ex
+imports: [linkml:types]
+classes:
+  Person:
+    tree_root: true
+    attributes:
+      id: {range: string, identifier: true}
+      name: {range: string}
+";
+
+    /// Run `spec` over the single `Person` `{id: A, name: ann}` (YAML in, YAML out).
+    async fn run_on_one_person(spec: &str, unrestricted_eval: bool) -> Result<String> {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = |name: &str, text: &str| {
+            let p = tmp.path().join(name);
+            std::fs::write(&p, text).unwrap();
+            p.to_str().unwrap().to_owned()
+        };
+        let out_path = tmp.path().join("out.yaml");
+        let cfg = PipelineConfig {
+            source_path: path("data.yaml", "id: A\nname: ann\n"),
+            source_format: Some(Format::Yaml),
+            schema_path: path("schema.yaml", PERSON_SCHEMA),
+            target_schema_path: None,
+            spec_path: path("spec.yaml", spec),
+            out_path: out_path.to_str().unwrap().to_owned(),
+            out_format: Some(Format::Yaml),
+            source_class: Some("Person".to_owned()),
+            workers: 1,
+            ordered: true,
+            channel_depth: 64,
+            write_options: Default::default(),
+            strict: false,
+            unrestricted_eval,
+        };
+        run_pipeline(cfg).await?;
+        Ok(std::fs::read_to_string(&out_path).unwrap())
+    }
+
+    // PARITY: `cli.py::_map_data_single` indexes the input, so `src` of a statement block is the
+    // row's `ProxyObject`, even when no slot of the schema is a reference.
+    #[tokio::test]
+    async fn single_object_src_is_a_proxy() {
+        let spec = "class_derivations:
+  Agent:
+    populated_from: Person
+    slot_derivations:
+      x: {expr: 'target = str(src)'}
+";
+        let out = run_on_one_person(spec, true).await.unwrap();
+        assert_eq!(out, "x: 'ProxyFor: {''id'': ''A'', ''name'': ''ann''}'\n");
+    }
+
+    // PARITY: `inference.py::induce_missing_values` (run by `derived_specification`) raises for
+    // a bare slot derivation the source class lacks, before any row (corpus case 008987290990).
+    #[tokio::test]
+    async fn bare_slot_the_source_class_lacks_fails_the_spec() {
+        let spec = "class_derivations:
+  Agent:
+    populated_from: Person
+    slot_derivations:
+      src_0: {}
+";
+        let err = run_on_one_person(spec, false).await.unwrap_err();
+        assert_eq!(
+            err.root_cause().to_string(),
+            "ValueError: No such slot src_0 as an attribute of Person ancestors or as a slot \
+             definition in the schema"
+        );
     }
 
     // ── FK pipeline: flattening golden fixture ─────────────────────────────────

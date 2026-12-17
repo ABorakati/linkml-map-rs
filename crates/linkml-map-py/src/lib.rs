@@ -363,6 +363,15 @@ fn value_to_bound<'py>(py: Python<'py>, val: &Value) -> PyResult<Bound<'py, PyAn
             }
             dict.into_any()
         }
+        // The engine refuses a proxy in a target object, so none is returned.
+        Value::Proxy(p) => {
+            return Err(PyValueError::new_err(
+                p.getattr("_asdict").err().map_or_else(
+                    || "ProxyObject is not representable".to_owned(),
+                    |e| e.message,
+                ),
+            ));
+        }
     })
 }
 
@@ -595,6 +604,19 @@ fn derive_spec(
     mut spec: TransformationSpecification,
     source: &SchemaViewProvider,
 ) -> PyResult<TransformationSpecification> {
+    // `induce_missing_values` runs first; its `ValueError` is raised as one.
+    linkml_map_core::normalize::check_induced_ranges(
+        &spec,
+        source as &dyn linkml_map_core::schema::SchemaProvider,
+    )
+    .map_err(|e| {
+        let message = e.to_string();
+        PyValueError::new_err(
+            message
+                .strip_prefix("ValueError: ")
+                .map_or_else(|| message.clone(), str::to_owned),
+        )
+    })?;
     linkml_map_core::normalize::synthesize_implicit_joins(
         &mut spec,
         source as &dyn linkml_map_core::schema::SchemaProvider,

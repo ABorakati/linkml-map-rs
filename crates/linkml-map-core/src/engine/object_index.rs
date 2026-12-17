@@ -48,6 +48,10 @@
 //! `(class, None)`), and the last object registered under a key wins. A dict-keyed collection
 //! injects the dict key as the object's identifier (`dynamic_object`'s `setattr`).
 //!
+//! That index is the [`ProxyWorld`] expressions read through: over typed input the engine binds
+//! a row's slots as upstream's `Bindings` does, through `ProxyObject`s
+//! ([`ObjectIndex::proxy_row`]), which dereference a reference on attribute access, to any depth.
+//!
 //! # Schema-optional
 //! Without a [`SchemaProvider`] (or when the container's class is unknown to it) the index
 //! degrades gracefully: any container slot whose value is a *map of maps* or a *list of
@@ -55,103 +59,49 @@
 //! to "scalar value that is a known index id".
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use indexmap::IndexMap;
 
 use crate::{
     schema::{RangeKind, SchemaProvider},
-    value::Value,
+    value::{
+        DynNode, KeyPart, ObjKey, ProxyRow, ProxyWorld, SlotShape, Value, camelcase, derive_node,
+    },
 };
 
-/// A non-string identifier, as a Python dict key: numbers compare by value (`True == 1 == 1.0`).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-enum IdKey {
-    /// `None`: an object without its identifier is keyed `(class, None)`.
-    Null,
-    Int(i64),
-    Big(String),
-    Float(u64),
-}
+/// The identity of the indexed root object.
+const ROOT_NODE: u64 = 0;
 
-/// The identifier of a lookup or registration, borrowed.
-enum KeyRef<'a> {
-    Str(&'a str),
-    Other(IdKey),
-}
-
-/// `value` as a dict key; `None` for a kind of value never used as an identifier here.
-fn key_of(value: &Value) -> Option<KeyRef<'_>> {
-    Some(match value {
-        Value::Str(s) => KeyRef::Str(s),
-        Value::Null => KeyRef::Other(IdKey::Null),
-        Value::Bool(b) => KeyRef::Other(IdKey::Int(i64::from(*b))),
-        Value::Int(i) => KeyRef::Other(IdKey::Int(*i)),
-        Value::BigInt(n) => KeyRef::Other(IdKey::Big(n.to_string())),
-        Value::Float(f) if f.fract() == 0.0 && f.abs() < 9.0e18 => {
-            KeyRef::Other(IdKey::Int(*f as i64))
-        }
-        Value::Float(f) => KeyRef::Other(IdKey::Float(f.to_bits())),
-        _ => return None,
-    })
-}
-
-/// The objects of one class, by identifier.
-#[derive(Debug, Default, Clone)]
-struct ClassObjects {
-    /// String identifiers, so a lookup by `&str` allocates nothing.
-    by_str: HashMap<String, Value>,
-    other: HashMap<IdKey, Value>,
-}
-
-impl ClassObjects {
-    fn get(&self, key: &KeyRef<'_>) -> Option<&Value> {
-        match key {
-            KeyRef::Str(s) => self.by_str.get(*s),
-            KeyRef::Other(k) => self.other.get(k),
-        }
-    }
-
-    fn insert(&mut self, key: KeyRef<'_>, obj: Value) {
-        match key {
-            KeyRef::Str(s) => {
-                self.by_str.insert(s.to_owned(), obj);
-            }
-            KeyRef::Other(k) => {
-                self.other.insert(k, obj);
-            }
-        }
-    }
-}
-
-/// How far a reached object's own references are followed (see [`ObjectIndex::with_expansion`]).
-#[derive(Debug, Default, Clone)]
-struct Expansion {
-    /// Attribute names the spec's expressions access (`x.<name>`).
-    names: HashSet<String>,
-    /// References followed below the bound value.
-    depth: usize,
+/// What `_index` collects while [`ObjectIndex::register_object`] walks the tree, in visiting
+/// order: an object is visited (numbered) before its children, as `_index` does, though it is
+/// built after them.
+struct TypedWalk {
+    world: ProxyWorld,
+    /// The object of each visit, once built.
+    nodes: Vec<Option<Arc<DynNode>>>,
+    /// Per visit: the object's key, the slot holding it and the visit of its holder.
+    parent_links: Vec<(usize, ObjKey, Option<String>, Option<usize>)>,
 }
 
 /// An index over a source container, mapping identifiers to their objects.
 ///
-/// `ObjectIndex` is `Send + Sync` — its fields contain only `String` and
-/// [`Value`] (which are themselves `Send + Sync`), so a single built index
-/// can be wrapped in `Arc` and shared across rayon / tokio worker threads
-/// without any per-row cloning of the index data.
+/// `ObjectIndex` is `Send + Sync` — its fields hold only `String`s, [`Value`]s and the shared,
+/// immutable [`ProxyWorld`] — so a single built index can be wrapped in `Arc` and shared across
+/// rayon / tokio worker threads without any per-row cloning of the index data. The proxy cache
+/// of upstream's index is per thread (see [`crate::value::ProxyObject`]).
 #[derive(Debug, Default, Clone)]
 pub struct ObjectIndex {
     /// Flat `identifier -> resolved object` (object carries its id field).
     by_id: HashMap<String, Value>,
     /// Typed `(class_name, identifier) -> resolved object`, identifiers as strings.
     by_class_id: HashMap<(String, String), Value>,
-    /// Upstream's `_source_object_cache`: `class name -> identifier -> object`, built from the
-    /// schema (see the module docs); empty when the index was built structurally.
-    typed: HashMap<String, ClassObjects>,
-    /// Whether [`ObjectIndex::typed`] was built (a schema and a container class were known).
+    /// Upstream's `ObjectIndex` proper: `_source_object_cache` (`class name -> key -> object`),
+    /// `_child_to_parent` and the schema facts its `ProxyObject`s read, built from the schema
+    /// (see the module docs); empty when the index was built structurally.
+    world: Arc<ProxyWorld>,
+    /// Whether [`ObjectIndex::world`] was built (a schema and a container class were known).
     typed_built: bool,
-    /// Per class, the slots whose range is a class: `class -> slot -> range class`.
-    ref_slots: HashMap<String, HashMap<String, String>>,
-    expansion: Expansion,
 }
 
 // Compile-time proof that ObjectIndex is Send + Sync.
@@ -175,6 +125,18 @@ impl ObjectIndex {
         container_type: Option<&str>,
         schema: Option<&dyn SchemaProvider>,
     ) -> Self {
+        Self::build_reading(container, container_type, schema, &HashSet::new())
+    }
+
+    /// [`ObjectIndex::build`] for expressions that read the attributes `names` (`x.<name>`):
+    /// a name that is no slot of an object's class but a top-level slot definition is one
+    /// `induced_slot` resolves, which a proxy must know (see `fk_expansion`).
+    pub fn build_reading(
+        container: &Value,
+        container_type: Option<&str>,
+        schema: Option<&dyn SchemaProvider>,
+        names: &HashSet<String>,
+    ) -> Self {
         let mut idx = ObjectIndex::default();
         let map = match container {
             Value::Map(m) => m,
@@ -184,7 +146,7 @@ impl ObjectIndex {
         if let (Some(sp), Some(class)) = (schema, container_type)
             && sp.get_class(class).is_ok()
         {
-            idx.index_typed(sp, container, class);
+            idx.index_typed(sp, container, class, names);
             return idx;
         }
 
@@ -217,54 +179,102 @@ impl ObjectIndex {
         idx
     }
 
-    /// Follow references below a bound value: `names` are the attributes the spec's expressions
-    /// access and `depth` the longest chain of accesses (see `fk_expansion`).
-    ///
-    /// Upstream's `ProxyObject` dereferences a reference on **every** attribute access, so
-    /// `{boss.boss.label}` reads the boss's boss. A [`Value`] cannot dereference lazily, so the
-    /// referenced objects are expanded eagerly instead, only along the attributes the
-    /// expressions name and only as deep as their longest chain.
-    #[must_use]
-    pub fn with_expansion(mut self, names: HashSet<String>, depth: usize) -> Self {
-        self.expansion = Expansion { names, depth };
-        self
-    }
-
     // ── typed index (`ObjectIndex._index` over `dynamic_object`) ───────────────
 
-    fn index_typed(&mut self, sp: &dyn SchemaProvider, container: &Value, class: &str) {
+    fn index_typed(
+        &mut self,
+        sp: &dyn SchemaProvider,
+        container: &Value,
+        class: &str,
+        names: &HashSet<String>,
+    ) {
+        let mut world = ProxyWorld::default();
         for name in sp.all_class_names() {
-            let refs: HashMap<String, String> = sp
+            let shapes: HashMap<String, SlotShape> = sp
                 .induced_slots(&name)
                 .unwrap_or_default()
                 .into_iter()
-                .filter_map(|s| s.range_class().map(|rc| (s.name.clone(), rc.to_owned())))
+                .map(|s| {
+                    let shape = SlotShape {
+                        range: s.range.name().unwrap_or_default().to_owned(),
+                        multivalued: s.multivalued,
+                    };
+                    (s.name, shape)
+                })
                 .collect();
-            if !refs.is_empty() {
-                self.ref_slots.insert(name, refs);
+            world.slots.insert(name.clone(), shapes);
+            if let Some(id) = sp.identifier_slot_without_key(&name) {
+                world.id_slots.insert(name.clone(), id);
             }
+            if let Some(key) = sp.identifier_slot(&name).ok().flatten() {
+                world.key_slots.insert(name.clone(), key.name);
+            }
+            world.class_map.insert(camelcase(&name));
+            world.classes.insert(name);
         }
+        world.top_level_slots = names
+            .iter()
+            .filter(|n| sp.has_slot_definition(n))
+            .cloned()
+            .collect();
+        let mut walk = TypedWalk {
+            world,
+            nodes: Vec::new(),
+            parent_links: Vec::new(),
+        };
+        self.register_object(sp, container, class, None, ROOT_NODE, None, &mut walk);
+        // `_child_to_parent`, in the order `_index` visits the children.
+        let TypedWalk {
+            mut world,
+            nodes,
+            mut parent_links,
+        } = walk;
+        parent_links.sort_by_key(|link| link.0);
+        for (visit, key, slot, parent) in parent_links {
+            // PARITY: `_index` stores each object under its key in visiting order (the last
+            // one wins) and appends `(parent_key, parent)` to `_child_to_parent[key]`.
+            if let Some(Some(node)) = nodes.get(visit) {
+                world
+                    .objects
+                    .entry(key.0.clone())
+                    .or_default()
+                    .insert(key.1.clone(), Arc::clone(node));
+            }
+            let parent = parent.and_then(|i| nodes.get(i).cloned().flatten());
+            world.parents.entry(key).or_default().push((slot, parent));
+        }
+        self.world = Arc::new(world);
         self.typed_built = true;
-        self.register_object(sp, container, class, None);
     }
 
     /// `dynamic_object` + `_index` for one object: its slots are indexed (children first, as the
     /// objects of a dict-keyed collection take their identifier from the key), then the object
-    /// itself under `(class, identifier)`. Returns the object as `dynamic_object` builds it.
+    /// itself under `(class, key)`. Returns the object as `dynamic_object` builds it.
+    ///
+    /// `node` is the object's identity, `parent` the visit number of the object holding it and
+    /// the slot it is held in.
+    #[allow(clippy::too_many_arguments)]
     fn register_object(
         &mut self,
         sp: &dyn SchemaProvider,
         obj: &Value,
         class: &str,
         key_as_id: Option<(&str, &str)>,
+        node: u64,
+        parent: Option<(usize, &str)>,
+        walk: &mut TypedWalk,
     ) -> Value {
         let Value::Map(m) = obj else {
             return obj.clone();
         };
+        // PARITY: `_index` records the object's parent before it visits the children.
+        let visit = walk.nodes.len();
+        walk.nodes.push(None);
         let mut built: IndexMap<String, Value> = IndexMap::with_capacity(m.len() + 1);
         for (k, v) in m {
+            let child = derive_node(node, k);
             let nv = match sp.induced_slot(k, class) {
-                Ok(slot) => self.register_slot_value(sp, v, &slot),
+                Ok(slot) => self.register_slot_value(sp, v, &slot, child, (visit, k), walk),
                 // `dynamic_object` raises on a slot the schema does not know; keep the data
                 // reachable the way the structural index would.
                 Err(_) => {
@@ -279,14 +289,27 @@ impl ObjectIndex {
             built.insert(id_slot.to_owned(), Value::Str(key.to_owned()));
         }
         let built = Value::Map(built);
+        let dyn_node = Arc::new(DynNode::new(class, built.clone(), node));
+        let key = walk.world.key(&dyn_node);
+        walk.parent_links.push((
+            visit,
+            key.clone(),
+            parent.map(|(_, slot)| slot.to_owned()),
+            parent.map(|(i, _)| i),
+        ));
+        walk.nodes[visit] = Some(Arc::clone(&dyn_node));
         // PARITY: `_key` uses `get_identifier_slot(cls.name)` (a `key` slot does not count) and
-        // `getattr` answers a missing identifier with `None`.
+        // `getattr` answers a missing identifier with `None`; the last object under a key wins.
         if let Some(id_slot) = sp.identifier_slot_without_key(class) {
             let id = match &built {
                 Value::Map(b) => b.get(&id_slot).unwrap_or(&Value::Null),
                 _ => &Value::Null,
             };
-            self.insert_typed(class, id, &built);
+            if let Some(id_str) = value_as_id_string(id) {
+                self.by_class_id
+                    .insert((class.to_owned(), id_str.clone()), built.clone());
+                self.by_id.entry(id_str).or_insert_with(|| built.clone());
+            }
         }
         built
     }
@@ -296,6 +319,9 @@ impl ObjectIndex {
         sp: &dyn SchemaProvider,
         v: &Value,
         slot: &crate::schema::SlotDef,
+        node: u64,
+        parent: (usize, &str),
+        walk: &mut TypedWalk,
     ) -> Value {
         // A type or an enum is returned as it is; so is a class the schema does not define.
         let Some(range) = slot.range_class().filter(|rc| sp.get_class(rc).is_ok()) else {
@@ -303,7 +329,7 @@ impl ObjectIndex {
         };
         if !slot.multivalued {
             return match v {
-                Value::Map(_) => self.register_object(sp, v, range, None),
+                Value::Map(_) => self.register_object(sp, v, range, None, node, Some(parent), walk),
                 other => other.clone(),
             };
         }
@@ -311,7 +337,11 @@ impl ObjectIndex {
             Value::List(items) => Value::List(
                 items
                     .iter()
-                    .map(|item| self.register_object(sp, item, range, None))
+                    .enumerate()
+                    .map(|(i, item)| {
+                        let child = derive_node(node, &i.to_string());
+                        self.register_object(sp, item, range, None, child, Some(parent), walk)
+                    })
                     .collect(),
             ),
             Value::Map(entries) => {
@@ -328,6 +358,9 @@ impl ObjectIndex {
                                 item,
                                 range,
                                 key_as_id.filter(|_| item_is_object),
+                                derive_node(node, key),
+                                Some(parent),
+                                walk,
                             );
                             (key.clone(), built)
                         })
@@ -338,79 +371,17 @@ impl ObjectIndex {
         }
     }
 
-    fn insert_typed(&mut self, class: &str, id: &Value, obj: &Value) {
-        let Some(key) = key_of(id) else { return };
-        if let Some(id_str) = value_as_id_string(id) {
-            self.by_class_id
-                .insert((class.to_owned(), id_str.clone()), obj.clone());
-            self.by_id.entry(id_str).or_insert_with(|| obj.clone());
-        }
-        self.typed
-            .entry(class.to_owned())
-            .or_default()
-            .insert(key, obj.clone());
-    }
-
     // ── lookups ──────────────────────────────────────────────────────────────────
 
-    /// Upstream's `_source_object_cache.get((class, id))`: the object of exactly this class whose
-    /// identifier is exactly `id` (`1` is not `"1"`). `None` when the index was built without a
-    /// schema, whose lookups are by identifier string: [`ObjectIndex::get`].
-    pub fn get_typed(&self, class: &str, id: &Value) -> Option<&Value> {
-        let key = key_of(id)?;
-        self.typed.get(class)?.get(&key)
+    /// The proxy world of the typed index: what `ProxyObject`s over this input reach.
+    pub fn proxy_world(&self) -> Option<&Arc<ProxyWorld>> {
+        self.typed_built.then_some(&self.world)
     }
 
-    /// `ProxyObject._map` for a reference: the object `v` refers to, or `v` itself when the
-    /// reference is dangling (a null one is); an inlined object and a list are mapped in turn. `range` is the
-    /// slot's range class and `depth` how many references to follow below the result.
-    pub fn map_reference(&self, v: &Value, range: &str, depth: usize) -> Value {
-        match v {
-            Value::List(items) => Value::List(
-                items
-                    .iter()
-                    .map(|item| self.map_reference(item, range, depth))
-                    .collect(),
-            ),
-            Value::Map(_) => self.expand(v, range, depth),
-            Value::Str(_) | Value::Int(_) | Value::BigInt(_) | Value::Float(_) | Value::Bool(_) => {
-                match self.get_typed(range, v) {
-                    Some(obj) => self.expand(obj, range, depth),
-                    None => v.clone(),
-                }
-            }
-            other => other.clone(),
-        }
-    }
-
-    /// [`ObjectIndex::map_reference`] for the bound value of a source slot, followed as deep as
-    /// [`ObjectIndex::with_expansion`] says.
-    pub fn bind_reference(&self, v: &Value, range: &str) -> Value {
-        self.map_reference(v, range, self.expansion.depth)
-    }
-
-    /// `obj` (of class `class`) with the references it holds along the accessed attributes
-    /// replaced by their objects, `depth` levels deep.
-    fn expand(&self, obj: &Value, class: &str, depth: usize) -> Value {
-        let (Value::Map(m), true) = (obj, depth > 0) else {
-            return obj.clone();
-        };
-        let Some(refs) = self.ref_slots.get(class) else {
-            return obj.clone();
-        };
-        let follow = |attr: &String| self.expansion.names.contains(attr) && m.contains_key(attr);
-        if !refs.keys().any(follow) {
-            return obj.clone();
-        }
-        let mut out = m.clone();
-        for (attr, range) in refs {
-            if follow(attr)
-                && let Some(slot) = out.get_mut(attr)
-            {
-                *slot = self.map_reference(slot, range, depth - 1);
-            }
-        }
-        Value::Map(out)
+    /// Upstream's `Bindings` over `row`, an object of `class` of this (typed) input.
+    pub fn proxy_row(&self, class: &str, row: &IndexMap<String, Value>) -> Option<ProxyRow> {
+        let world = self.proxy_world()?;
+        Some(ProxyRow::new(Arc::clone(world), class, row.clone()))
     }
 
     /// Index a single collection value (dict-of-objects or list-of-objects).
@@ -480,7 +451,8 @@ impl ObjectIndex {
         if self.typed_built {
             // The key is the *string* `str(fk_value)`: an object whose identifier is an integer
             // is never found by it.
-            return self.typed.get(class)?.by_str.get(id);
+            let key = KeyPart::Py(crate::value::PyKey::Str(id.to_owned()));
+            return self.world.objects.get(class)?.get(&key).map(|n| n.attrs());
         }
         self.by_class_id.get(&(class.to_string(), id.to_string()))
     }
@@ -498,7 +470,7 @@ impl ObjectIndex {
 
     /// True if the index holds no objects.
     pub fn is_empty(&self) -> bool {
-        self.by_id.is_empty() && self.typed.is_empty()
+        self.by_id.is_empty() && self.world.objects.is_empty()
     }
 
     /// Number of objects in the flat index.

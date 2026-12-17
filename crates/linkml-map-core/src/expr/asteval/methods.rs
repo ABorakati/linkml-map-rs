@@ -134,6 +134,13 @@ pub(crate) fn get_attr(obj: &Py, name: &str) -> PyRes<Py> {
     if let Py::Obj(o) = obj {
         return Ok(o.borrow().get(name).cloned().unwrap_or(Py::None));
     }
+    if let Py::Proxy(p) = obj {
+        // `ProxyObject.__getattr__`.
+        let got = p.borrow().getattr(name);
+        return got
+            .map(|v| super::value::from_value(&v))
+            .map_err(|e| exc(e.class, e.message));
+    }
     // Data attributes.
     match (obj, name) {
         (Py::Int(_) | Py::BigInt(_) | Py::Bool(_), "real" | "numerator") => {
@@ -173,6 +180,12 @@ pub(crate) fn set_attr(obj: &Py, name: &str, val: Py) -> PyRes<()> {
     match obj {
         Py::Obj(o) => {
             o.borrow_mut().insert(name.to_string(), val);
+            Ok(())
+        }
+        // `ProxyObject.__setattr__`: `setattr(self._shadowed, key, value)`.
+        Py::Proxy(p) => {
+            let updated = p.borrow().with_attr(name, super::value::to_value(&val, 0));
+            *p.borrow_mut() = updated;
             Ok(())
         }
         Py::Proc(_) => type_err("procedure is read-only"),

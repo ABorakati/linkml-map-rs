@@ -33,7 +33,7 @@ use super::pymethods;
 use super::stmt::{Program, SingleOrProgram, parse_single_or_program};
 use super::syntax;
 use crate::pynum::{self, BigInt, IntRef};
-use crate::value::{Value, dict_value, set_value};
+use crate::value::{Value, current_proxy_row, dict_value, set_value};
 use linkml_map_verified::expr_gate::{PrivateAttr, PublicAttr};
 use num_traits::Signed;
 
@@ -240,12 +240,23 @@ fn is_declared_slot(name: &str) -> bool {
     DECLARED_SLOTS.with(|d| d.borrow().as_ref().is_some_and(|s| s.contains(name)))
 }
 
+/// A slot of the indexed row being evaluated, bound through a proxy on its first read
+/// (`Bindings.__getitem__`, see [`crate::value::ProxyRow`]); `None` without such a row or slot.
+fn row_binding(name: &str) -> Option<Value> {
+    current_proxy_row()?.binding(name)
+}
+
+/// Whether the indexed row being evaluated has the slot `name` (without binding it).
+fn has_row_binding(name: &str) -> bool {
+    current_proxy_row().is_some_and(|row| row.contains(name))
+}
+
 /// The value `vars` binds `name` to: the row's own, else null for a declared
 /// slot the row lacks, else unbound.
 pub(super) fn bound_value(vars: &Bindings, name: &str) -> Option<Value> {
     match vars.get(name) {
         Some(v) => Some(v.clone()),
-        None => is_declared_slot(name).then_some(Value::Null),
+        None => row_binding(name).or_else(|| is_declared_slot(name).then_some(Value::Null)),
     }
 }
 
@@ -253,6 +264,9 @@ pub(super) fn bound_value(vars: &Bindings, name: &str) -> Option<Value> {
 /// unbound name yields [`Value::Null`]; in strict mode it is an error.
 ///
 fn resolve_name(name: &str, vars: &Bindings) -> ExprResult<Value> {
+    if let Some(v) = vars.get(name).cloned().or_else(|| row_binding(name)) {
+        return Ok(v);
+    }
     match vars.get(name) {
         Some(v) => Ok(v.clone()),
         // PARITY: `Bindings.__getitem__` answers null for a declared slot the row
@@ -523,6 +537,7 @@ pub(super) fn attribute_receiver<'a>(
         && !INJECTED_EVAL_NAMES.contains(&root.as_str())
         && !is_function_name(root)
         && !vars.contains_key(root)
+        && !has_row_binding(root)
         && !is_declared_slot(root)
         && !is_ambiguous_name(root)
     {
@@ -547,6 +562,11 @@ pub(super) fn attribute_receiver<'a>(
         && let Some(bound) = vars.get(root.as_str())
     {
         return Ok(Cow::Borrowed(bound));
+    }
+    if let Ast::Name(root) = root_ast
+        && let Some(bound) = row_binding(root)
+    {
+        return Ok(Cow::Owned(bound));
     }
 
     Ok(Cow::Owned(eval_ast(value, vars)?))
@@ -834,10 +854,22 @@ pub(super) fn distribute_getattr(obj: &Value, attr: PublicAttr<'_>) -> ExprResul
             Ok(Value::List(out))
         }
         Value::Null => Ok(Value::Null),
+        // PARITY: linkml_runtime/index/object_index.py::ProxyObject.__getattr__: the slot
+        // check (a `ValueError`, which `_eval_expr` catches), the read and `_map`.
+        Value::Proxy(p) => p.getattr(attr.as_str()).map_err(proxy_error),
         // A scalar's attributes are those of the Python object (`s.upper`,
         // `x.real`); a missing one is an `AttributeError` upstream, which
         // `_eval_expr` does not catch (asteval's `safe_getattr` gives None).
         other => pymethods::scalar_getattr(other, attr.as_str()),
+    }
+}
+
+/// A `ProxyObject` exception as the evaluator raises it: a `ValueError` is one
+/// `_eval_expr` catches, a `KeyError` is not.
+pub(crate) fn proxy_error(e: crate::value::ProxyError) -> ExprError {
+    match e.class {
+        "ValueError" => ExprError::Eval(e.message),
+        _ => ExprError::Uncaught(e.message),
     }
 }
 
@@ -855,6 +887,7 @@ pub(super) fn type_name(v: &Value) -> &'static str {
         Value::Map(_) | Value::Dict(_) => "dict",
         Value::Tuple(_) => "tuple",
         Value::Set(_) => "set",
+        Value::Proxy(_) => "ProxyObject",
     }
 }
 
@@ -1561,22 +1594,25 @@ pub(crate) fn try_py_str(v: &Value) -> ExprResult<String> {
     match v {
         Value::Int(i) => Ok(i.to_string()),
         Value::Str(s) => Ok(s.clone()),
-        _ => Ok(render(v, false, true)?),
+        _ => render(v, false, true),
     }
 }
 
 /// `repr(v)`; see [`try_py_str`].
 pub(crate) fn try_py_repr(v: &Value) -> ExprResult<String> {
-    Ok(render(v, true, true)?)
+    render(v, true, true)
 }
 
-/// `str` or `repr` of `v`. `checked` applies CPython's digit limit to integers.
-fn render(v: &Value, repr: bool, checked: bool) -> Result<String, pynum::NumError> {
+/// `str` or `repr` of `v`. `checked` applies CPython's digit limit to integers
+/// and refuses a text that would hold an object's address (the `repr` of a
+/// `ProxyObject`, or the `str` of one shadowing a nested object), which differs
+/// from run to run upstream; unchecked, such text names the object's identity.
+fn render(v: &Value, repr: bool, checked: bool) -> ExprResult<String> {
     Ok(match v {
         Value::Null => "None".to_string(),
         Value::Bool(b) => if *b { "True" } else { "False" }.to_string(),
         Value::Int(i) => i.to_string(),
-        Value::BigInt(n) if checked => pynum::big_to_string(n)?,
+        Value::BigInt(n) if checked => pynum::big_to_string(n).map_err(ExprError::from)?,
         // Where `str()` would raise (see `checked`), a linear-time hexadecimal
         // spelling: the decimal one of a huge number takes quadratic time.
         Value::BigInt(n) if n.magnitude().bits() > 14_400 => format!("{:#x}", &**n),
@@ -1593,7 +1629,7 @@ fn render(v: &Value, repr: bool, checked: bool) -> Result<String, pynum::NumErro
             let parts = items
                 .iter()
                 .map(|item| render(item, true, checked))
-                .collect::<Result<Vec<_>, _>>()?;
+                .collect::<ExprResult<Vec<_>>>()?;
             format!("[{}]", parts.join(", "))
         }
         Value::Map(m) => {
@@ -1606,14 +1642,14 @@ fn render(v: &Value, repr: bool, checked: bool) -> Result<String, pynum::NumErro
                         render(v, true, checked)?
                     ))
                 })
-                .collect::<Result<Vec<_>, pynum::NumError>>()?;
+                .collect::<ExprResult<Vec<_>>>()?;
             format!("{{{}}}", parts.join(", "))
         }
         Value::Tuple(items) => {
             let parts = items
                 .iter()
                 .map(|item| render(item, true, checked))
-                .collect::<Result<Vec<_>, _>>()?;
+                .collect::<ExprResult<Vec<_>>>()?;
             match parts.as_slice() {
                 [only] => format!("({only},)"),
                 _ => format!("({})", parts.join(", ")),
@@ -1626,7 +1662,7 @@ fn render(v: &Value, repr: bool, checked: bool) -> Result<String, pynum::NumErro
             let parts = set
                 .iter()
                 .map(|item| render(item, true, checked))
-                .collect::<Result<Vec<_>, _>>()?;
+                .collect::<ExprResult<Vec<_>>>()?;
             format!("{{{}}}", parts.join(", "))
         }
         Value::Dict(d) => {
@@ -1639,9 +1675,24 @@ fn render(v: &Value, repr: bool, checked: bool) -> Result<String, pynum::NumErro
                         render(v, true, checked)?
                     ))
                 })
-                .collect::<Result<Vec<_>, pynum::NumError>>()?;
+                .collect::<ExprResult<Vec<_>>>()?;
             format!("{{{}}}", parts.join(", "))
         }
+        // PARITY: linkml_runtime/index/object_index.py::ProxyObject.__str__ is `ProxyFor: {str(self._shadowed)}`; it
+        // defines no `__repr__`, so `repr` is `object.__repr__` (an address).
+        Value::Proxy(p) if repr => {
+            if checked {
+                return Err(ExprError::unrepresentable("object address"));
+            }
+            format!(
+                "<linkml_runtime.index.object_index.ProxyObject object at 0x{:x}>",
+                p.identity()
+            )
+        }
+        Value::Proxy(p) if checked => p
+            .python_str()
+            .map_err(|_| ExprError::unrepresentable("object address"))?,
+        Value::Proxy(p) => p.python_str_lossy(),
     })
 }
 
@@ -1658,8 +1709,8 @@ pub(crate) fn py_int(v: &Value) -> ExprResult<Value> {
         Value::Float(f) => builtins::float_to_int(f.trunc()),
         Value::Str(s) => builtins::parse_int(s, 10),
         other => Err(ExprError::Eval(format!(
-            "int() argument must be a string or a number, not '{}'",
-            type_name(other)
+            "int() argument must be a string, a bytes-like object or a real number, not '{}'",
+            other.python_type_name()
         ))),
     }
 }
@@ -1677,8 +1728,8 @@ pub(crate) fn py_float(v: &Value) -> ExprResult<Value> {
             ))),
         },
         other => Err(ExprError::Eval(format!(
-            "float() argument must be a string or a number, not '{}'",
-            type_name(other)
+            "float() argument must be a string or a real number, not '{}'",
+            other.python_type_name()
         ))),
     }
 }

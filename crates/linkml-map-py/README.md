@@ -140,6 +140,17 @@ after it: in `{boss.label}` expressions and `populated_from: boss.label` paths; 
 unindexed transformer leaves a foreign key as its bare identifier), `.strict`,
 `.unrestricted_eval`, `load_specification()`.
 
+After `.index()` an expression sees a reference or an inlined object as upstream's
+`ProxyObject`: `{boss} == "B"` is false (a proxy equals only itself), `str({boss})` is
+`ProxyFor: {...}`, and `{boss.zzz}` raises `No such slot zzz ...`. A proxy left in a
+transformed object is an error (upstream returns the proxy object itself).
+
+As upstream's `derived_specification`, building a transformer raises `ValueError: No such
+slot <name> ...` when a slot derivation with no `range` reads (by its `populated_from`, or
+by its own name when it has no `populated_from`, `expr` or `value`) a slot its block's
+source class lacks, even in a parent block or one no row reaches. Upstream raises it at
+the first transform rather than at construction.
+
 `unrestricted_eval` is real, as upstream, and defaults to `False`: the safe
 evaluator has no `src`, runs only the first statement of an `expr:` block and
 refuses attribute access on comprehension variables. Pass

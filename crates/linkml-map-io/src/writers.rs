@@ -965,6 +965,14 @@ pub fn value_to_json(v: &Value) -> Result<serde_json::Value> {
             serde_json::Value::Array(items.iter().map(value_to_json).collect::<Result<_>>()?)
         }
         Value::Set(_) => anyhow::bail!("Object of type set is not JSON serializable"),
+        // The engine refuses a proxy in a target object; simplejson's `_asdict` probe fails.
+        Value::Proxy(p) => anyhow::bail!(
+            "{}",
+            p.getattr("_asdict").err().map_or_else(
+                || "Object of type ProxyObject is not JSON serializable".to_owned(),
+                |e| e.message,
+            )
+        ),
         Value::Dict(dict) => {
             let obj: serde_json::Map<String, serde_json::Value> = dict
                 .iter()
@@ -1081,7 +1089,12 @@ mod tests {
             ""
         );
         assert_eq!(
-            render(Format::Yaml, &WriteOptions::default(), vec![v(r#"{"id": "a"}"#)]).await,
+            render(
+                Format::Yaml,
+                &WriteOptions::default(),
+                vec![v(r#"{"id": "a"}"#)]
+            )
+            .await,
             "id: a\n"
         );
     }

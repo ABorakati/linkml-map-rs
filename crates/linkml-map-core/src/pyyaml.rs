@@ -452,6 +452,8 @@ fn represent_scalar(value: &Value) -> (Cow<'_, str>, Tag) {
         // `!!timestamp`; the text matches the timestamp resolver, so it is plain.
         Value::Temporal(t) => (Cow::Owned(t.to_string()), Tag::Timestamp),
         Value::Str(s) => (Cow::Borrowed(s.as_str()), Tag::Str),
+        // The engine never emits a proxy; its `str()` stands in.
+        Value::Proxy(p) => (Cow::Owned(p.python_str_lossy()), Tag::Str),
         Value::List(_) | Value::Map(_) | Value::Tuple(_) | Value::Set(_) | Value::Dict(_) => {
             unreachable!("collections are not scalars")
         }

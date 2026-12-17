@@ -46,6 +46,7 @@ use indexmap::IndexMap;
 
 use std::borrow::Cow;
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 /// A `HashMap` for the engine's read-only lookup tables: names looked up per row,
@@ -64,7 +65,7 @@ use crate::{
         eval_parsed_gated, parse_expr, with_ambiguous_names, with_declared_slots,
     },
     schema::{RangeKind, SchemaProvider, SlotDef},
-    value::Value,
+    value::{ProxyRow, Value, with_proxy_row},
 };
 use coerce::{TargetSlot, coerce_datatype};
 use merged_row::MergedRow;
@@ -270,6 +271,9 @@ struct RowBindings<'m>(
     /// The merge of the parent and joined rows, when the row is a nested
     /// derivation's over a join (see [`merged_row`]).
     Option<&'m MergedRow<'m>>,
+    /// Over a typed index, upstream's `Bindings` of the row's own slots (see [`ProxyRow`]),
+    /// made with the row's first `expr:`.
+    std::cell::OnceCell<Option<Rc<ProxyRow>>>,
 );
 
 /// Why [`ObjectTransformer::unresolved_join`] cannot resolve a join alias.
@@ -638,16 +642,15 @@ impl<'s> ObjectTransformer<'s> {
     }
 
     /// Upstream's `ObjectTransformer.index(container, target)`: the index over `container`, a
-    /// `source_type` object (default: the schema's tree-root class), followed as far as this
-    /// spec's expressions can reach (see [`ObjectIndex::with_expansion`]).
+    /// `source_type` object (default: the schema's tree-root class), through which expressions
+    /// see the objects of the input as `ProxyObject`s (see [`crate::value::ProxyObject`]).
     // gate:internal — engine entry used by the pipeline, not part of the binding-consumed surface.
     pub fn build_index(&self, container: &Value, source_type: Option<&str>) -> ObjectIndex {
         let root = source_type
             .map(str::to_owned)
             .or_else(|| self.source_schema.and_then(|ss| ss.tree_root_class()));
-        let (names, depth) = fk_expansion::expression_attribute_access(&self.spec);
-        ObjectIndex::build(container, root.as_deref(), self.source_schema)
-            .with_expansion(names, depth)
+        let names = fk_expansion::expression_attribute_names(&self.spec);
+        ObjectIndex::build_reading(container, root.as_deref(), self.source_schema, &names)
     }
 
     // ── Internal helpers ──────────────────────────────────────────────────────
@@ -750,6 +753,7 @@ impl<'s> ObjectTransformer<'s> {
             Default::default(),
             Default::default(),
             prejoin.as_ref(),
+            Default::default(),
         );
 
         for (_, slot_deriv) in slot_derivations {
@@ -780,6 +784,7 @@ impl<'s> ObjectTransformer<'s> {
                 tgt_attrs.shift_remove(slot_deriv.name.as_str());
             }
         }
+        reject_proxies(&tgt_attrs, class_deriv)?;
 
         self.with_synthesized_id(tgt_attrs, class_deriv)
     }
@@ -805,6 +810,7 @@ impl<'s> ObjectTransformer<'s> {
             Default::default(),
             Default::default(),
             merged,
+            Default::default(),
         );
         for (_, slot_deriv) in slot_derivations {
             let slot_name = slot_deriv.name.as_str();
@@ -833,6 +839,7 @@ impl<'s> ObjectTransformer<'s> {
                 tgt_attrs.shift_remove(slot_deriv.name.as_str());
             }
         }
+        reject_proxies(&tgt_attrs, class_deriv)?;
         self.with_synthesized_id(tgt_attrs, class_deriv)
     }
 
@@ -1690,7 +1697,11 @@ impl<'s> ObjectTransformer<'s> {
             "_source_class".to_string(),
             Value::Str(source_type.to_string()),
         );
-        for (k, v) in source_map {
+        // PARITY: object_transformer.py::Bindings.__getitem__: over a typed index the row's
+        // slots are not bound here; each is bound through a `ProxyObject` when an expression
+        // first reads it (see `ProxyRow`, which `eval_expr_for_slot` puts in scope).
+        let proxied = index.is_some_and(ObjectIndex::is_typed);
+        for (k, v) in source_map.iter().filter(|_| !proxied) {
             // FK dereference: when this source slot holds a foreign key (a
             // scalar identifier whose range is a class), replace the binding
             // with the *referenced object* from the index so attribute access
@@ -1698,7 +1709,6 @@ impl<'s> ObjectTransformer<'s> {
             // entity rather than failing on a bare string. Distributes over a
             // multivalued FK (list of ids → list of resolved objects).
             let bound = match index {
-                Some(idx) if idx.is_typed() => self.bind_reference_slot(k, source_type, v, idx),
                 Some(idx) if self.is_fk_slot(k, source_type, v, idx) => {
                     self.deref_fk_value(k, source_type, v, idx)
                 }
@@ -1959,9 +1969,17 @@ impl<'s> ObjectTransformer<'s> {
             }
         }
         let declared = row.2.get_or_init(|| self.declared_slots(source_type));
+        let proxy_row = row.4.get_or_init(|| {
+            index
+                .and_then(|idx| idx.proxy_row(source_type, source_map))
+                .map(Rc::new)
+        });
         let eval = || {
-            with_declared_slots(declared.as_ref(), || {
-                self.eval_gated(cached, expr, bindings)
+            with_declared_slots(declared.as_ref(), || match proxy_row {
+                Some(proxy_row) => {
+                    with_proxy_row(proxy_row, || self.eval_gated(cached, expr, bindings))
+                }
+                None => self.eval_gated(cached, expr, bindings),
             })
         };
         // PARITY: reading an ambiguous column of a merged row raises (see `merged_row`).
@@ -1974,23 +1992,6 @@ impl<'s> ObjectTransformer<'s> {
             slot: slot_name.to_string(),
             cause: e.to_string(),
         })
-    }
-
-    /// `Bindings.get_ctxt_obj_and_dict` over a typed index: `ProxyObject._map` maps the value
-    /// of a slot whose range is a class to the object it refers to (an identifier is looked up
-    /// by its class and its exact value), leaving a dangling reference as it is.
-    fn bind_reference_slot(
-        &self,
-        slot_name: &str,
-        source_type: &str,
-        value: &Value,
-        index: &ObjectIndex,
-    ) -> Value {
-        let slot = induced_slot_cow(self.source_schema, slot_name, source_type);
-        match slot.as_deref().and_then(SlotDef::range_class) {
-            Some(range) => index.bind_reference(value, range),
-            None => value.clone(),
-        }
     }
 
     /// Decide whether `(slot_name, value)` on `source_type` is a foreign-key
@@ -3298,6 +3299,37 @@ fn apply_aggregation(agg: &AggregationOperation, value: Value, slot: &str) -> Re
     Ok(v)
 }
 
+/// Refuse a target object that holds a `ProxyObject` (an expression's `{boss}` over indexed
+/// input, see [`crate::value::ProxyObject`]).
+///
+/// PARITY: upstream keeps the proxy in the target object and fails only when writing it as JSON
+/// (`ValueError: No such slot _asdict ...`, simplejson's probe); YAML dumps it as a
+/// `!!python/object` holding the whole index and schema view, and CSV / TSV write its `repr`, an
+/// address. Those outputs differ from run to run, so like any value Rust cannot represent the
+/// proxy is an error in every format.
+fn reject_proxies(
+    tgt_attrs: &IndexMap<String, Value>,
+    class_deriv: &ClassDerivation,
+) -> Result<()> {
+    fn holds_proxy(v: &Value) -> bool {
+        match v {
+            Value::Proxy(_) => true,
+            Value::List(items) | Value::Tuple(items) => items.iter().any(holds_proxy),
+            Value::Map(m) => m.values().any(holds_proxy),
+            Value::Dict(d) => d.iter().any(|(k, v)| holds_proxy(k) || holds_proxy(v)),
+            _ => false,
+        }
+    }
+    match tgt_attrs.iter().find(|(_, v)| holds_proxy(v)) {
+        Some((slot, _)) => Err(Error::SlotTransform {
+            class: class_deriv.name.clone(),
+            slot: slot.clone(),
+            cause: crate::expr::ExprError::unrepresentable("ProxyObject").to_string(),
+        }),
+        None => Ok(()),
+    }
+}
+
 /// Serialise a [`Value`] to a JSON string matching upstream's
 /// `dumps_json(vs, ensure_ascii=True)` (`utils/serialization.py`, which calls
 /// `simplejson.dumps(obj, use_decimal=True, allow_nan=True, ensure_ascii=True)`):
@@ -3373,6 +3405,14 @@ fn write_py_json(out: &mut String, v: &Value) -> std::result::Result<(), String>
             out.push('}');
         }
         Value::Set(_) => return Err("Object of type set is not JSON serializable".to_owned()),
+        // PARITY: simplejson probes `getattr(o, '_asdict', None)`, and
+        // `ProxyObject.__getattr__` raises for a name that is no slot.
+        Value::Proxy(p) => {
+            return Err(match p.getattr("_asdict") {
+                Err(e) => e.message,
+                Ok(_) => "Object of type ProxyObject is not JSON serializable".to_owned(),
+            });
+        }
     }
     Ok(())
 }

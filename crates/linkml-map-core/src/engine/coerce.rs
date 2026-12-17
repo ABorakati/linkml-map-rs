@@ -344,9 +344,14 @@ fn classify_input_val(v: &Value) -> InputValKind {
         Value::Decimal(_) => InputValKind::Decimal,
         Value::Str(_) => InputValKind::Str,
         Value::Temporal(_) => InputValKind::Temporal,
-        Value::List(_) | Value::Map(_) | Value::Dict(_) | Value::Tuple(_) | Value::Set(_) => {
-            InputValKind::Collection
-        }
+        Value::List(_)
+        | Value::Map(_)
+        | Value::Dict(_)
+        | Value::Tuple(_)
+        | Value::Set(_)
+        // A `ProxyObject` is, like a tuple or a set, an object no conversion
+        // keeps: `str()`, `int()` and `float()` are called on it.
+        | Value::Proxy(_) => InputValKind::Collection,
         Value::Complex(_) => InputValKind::Complex,
     }
 }

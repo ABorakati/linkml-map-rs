@@ -802,10 +802,10 @@ async fn test_map_data_personinfo_restricted_fails() {
     let err = run_map_data_config(personinfo_config(&out, false))
         .await
         .expect_err("restricted mode must fail on the example's statement blocks");
-    // The row error (`Agent.driving_since: 'NoneType' object is not iterable`) goes
-    // to stderr; the returned error only counts the failed rows.
+    // Fail-fast (no `--continue-on-error`): the first row error ends the run, as upstream's
+    // `TypeError: 'NoneType' object is not iterable` from `Agent.driving_since` does.
     assert!(
-        format!("{err:#}").contains("failed to transform"),
+        format!("{err:#}").contains("'NoneType' object is not iterable"),
         "{err:#}"
     );
 }

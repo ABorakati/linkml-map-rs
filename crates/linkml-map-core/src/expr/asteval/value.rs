@@ -16,7 +16,7 @@ use super::ast::FuncDef;
 use crate::pyfmt::{py_float_repr, py_repr_str};
 use crate::pynum::{self, BigInt, IntRef};
 use crate::temporal::Temporal;
-use crate::value::Value;
+use crate::value::{ProxyObject, Value};
 
 pub(crate) type Rf<T> = Rc<RefCell<T>>;
 
@@ -159,6 +159,9 @@ pub(crate) enum Py {
     Iter(Rf<PyIter>),
     /// A `DynObj`: the source object (`src`) and its nested objects.
     Obj(Rf<IndexMap<String, Py>>),
+    /// A `ProxyObject`: `src` and the objects read through it when the input is
+    /// indexed (see [`crate::value::ProxyObject`]).
+    Proxy(Rf<ProxyObject>),
     /// A built-in function.
     Builtin(&'static str),
     /// A built-in class (`int`, `str`, `ValueError`, ...).
@@ -243,6 +246,7 @@ impl Py {
             Py::Slice(_) => "slice".into(),
             Py::Iter(it) => it.borrow().kind.into(),
             Py::Obj(_) => "DynObj".into(),
+            Py::Proxy(_) => "ProxyObject".into(),
             Py::Builtin("type" | "open" | "uuid5" | "slot") => "function".into(),
             Py::Builtin("print") => "method".into(),
             Py::Builtin(_) => "builtin_function_or_method".into(),
@@ -298,6 +302,7 @@ impl Py {
             (Py::Set(a), Py::Set(b)) => Rc::ptr_eq(a, b),
             (Py::Iter(a), Py::Iter(b)) => Rc::ptr_eq(a, b),
             (Py::Obj(a), Py::Obj(b)) => Rc::ptr_eq(a, b),
+            (Py::Proxy(a), Py::Proxy(b)) => a.borrow().identity() == b.borrow().identity(),
             (Py::Proc(a), Py::Proc(b)) => Rc::ptr_eq(a, b),
             (Py::Exc(a), Py::Exc(b)) => Rc::ptr_eq(a, b),
             (Py::Slice(a), Py::Slice(b)) => Rc::ptr_eq(a, b),
@@ -323,6 +328,7 @@ impl Py {
             Py::Str(a) => a.as_ptr() as usize,
             Py::Int(i) => 0x7f00_0000_0000 + (*i as usize).wrapping_mul(32),
             Py::BigInt(a) => Rc::as_ptr(a) as *const u8 as usize,
+            Py::Proxy(p) => 0x7e00_0000_0000 + (p.borrow().identity() as usize).wrapping_mul(16),
             _ => 0x7f00_dead_0000,
         }
     }
@@ -754,6 +760,9 @@ pub(crate) fn to_str(v: &Py) -> String {
             write_map(&o.borrow(), &mut out, &mut seen);
             out
         }
+        // `ProxyObject.__str__`; a nested object's address is written as its
+        // identity, as a `DynObj`'s is above.
+        Py::Proxy(p) => p.borrow().python_str_lossy(),
         other => repr(other),
     }
 }
@@ -900,6 +909,10 @@ fn write_repr(v: &Py, out: &mut String, seen: &mut Vec<usize>, _top: bool) {
             "<linkml_map.utils.dynamic_object.DynObj object at 0x{:x}>",
             v.addr()
         )),
+        Py::Proxy(_) => out.push_str(&format!(
+            "<linkml_runtime.index.object_index.ProxyObject object at 0x{:x}>",
+            v.addr()
+        )),
         Py::Builtin(n) => out.push_str(&format!("<built-in function {n}>")),
         Py::Type(n) => out.push_str(&format!("<class '{n}'>")),
         Py::Method(m) => out.push_str(&format!(
@@ -970,6 +983,7 @@ pub(crate) fn from_value(v: &Value) -> Py {
         Value::Tuple(items) => Py::tuple(items.iter().map(from_value).collect()),
         Value::Set(s) => Py::Set(rf(s.map_items(from_value))),
         Value::Dict(d) => plain_dict(d.iter().map(|(k, v)| (from_value(k), from_value(v)))),
+        Value::Proxy(p) => Py::Proxy(rf((**p).clone())),
     }
 }
 
@@ -1027,6 +1041,7 @@ pub(crate) fn to_value(v: &Py, depth: usize) -> Value {
                 .map(|(k, v)| (k.clone(), to_value(v, depth + 1)))
                 .collect(),
         ),
+        Py::Proxy(p) => Value::Proxy(Box::new(p.borrow().clone())),
         other => Value::Str(repr(other)),
     }
 }

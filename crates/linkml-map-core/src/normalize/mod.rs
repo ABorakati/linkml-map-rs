@@ -354,6 +354,65 @@ fn inherited_join_declared(
         .any(|a| a.joins.as_ref().is_some_and(|j| j.contains_key(table))))
 }
 
+/// The `range` inference of upstream `induce_missing_values`, which fails for a slot derivation
+/// whose (possibly induced) `populated_from` names no slot of its block's source class.
+///
+/// PARITY: `inference.py::induce_missing_values`, run by `Transformer.derived_specification`
+/// before any object or row is transformed (and before join synthesis). For every top-level
+/// block, parents (`is_a` / `mixins` templates) and blocks that read no row included, a slot
+/// derivation with no `range` and a `populated_from` (its own, or its name when it has no
+/// `populated_from`, `expr` or `value`) has its range looked up with
+/// `induced_slot(populated_from, block source)`, which raises `ValueError` for a name that is
+/// neither a slot of the source class nor a slot definition of the schema. A dotted
+/// `populated_from` is resolved without raising, and nested `class_derivations` are skipped.
+/// The range itself is not ported: the engine reads target ranges from the target schema.
+///
+/// The induction of `populated_from` is [`inheritance`]'s; unlike it this check also covers
+/// `_source_class`, the engine's own virtual slot (#193), for which upstream has no slot either.
+///
+/// # Errors
+/// [`Error::Python`] with the `ValueError` `induced_slot` raises.
+pub fn check_induced_ranges(
+    spec: &TransformationSpecification,
+    sv: &dyn SchemaProvider,
+) -> Result<()> {
+    let source_classes: BTreeSet<String> = sv.all_class_names().into_iter().collect();
+    for cd in spec.class_derivations.iter().flatten() {
+        // `if not cd.populated_from and cd.name in source_classes: cd.populated_from = cd.name`.
+        let source = match cd.populated_from.as_deref().filter(|pf| !pf.is_empty()) {
+            Some(pf) => pf,
+            None if source_classes.contains(&cd.name) => cd.name.as_str(),
+            None => continue,
+        };
+        for sd in cd.slot_derivations.iter().flat_map(|m| m.values()) {
+            if sd.class_derivations.as_ref().is_some_and(|c| !c.is_empty()) {
+                continue;
+            }
+            let populated_from = match &sd.populated_from {
+                Some(pf) => pf.as_str(),
+                None if sd.expr.is_none() && sd.value.is_none() => sd.name.as_str(),
+                None => continue,
+            };
+            if sd.range.as_deref().is_some_and(|r| !r.is_empty())
+                || populated_from.is_empty()
+                || !source_classes.contains(source)
+                || populated_from.contains('.')
+            {
+                continue;
+            }
+            if sv.induced_slot(populated_from, source).is_err()
+                && !sv.has_slot_definition(populated_from)
+            {
+                return Err(Error::Python(format!(
+                    "ValueError: No such slot {populated_from} as an attribute of {source} \
+                     ancestors or as a slot definition in the schema"
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Fail fast on a cross-table reference with no class_derivation to host its
 /// join (top-level enum / permissible-value / slot derivations). Covers both an
 /// expression `{Table.col}` and a structural `populated_from: Table.col`.

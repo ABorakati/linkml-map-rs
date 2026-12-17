@@ -33,6 +33,8 @@ pub enum PyKey {
     /// A complex number with a non-zero imaginary part (the bits of both
     /// parts, a zero of either sign as `0.0`); one without is its real part.
     Complex(u64, u64),
+    /// An object that hashes by identity (a `ProxyObject`).
+    Object(u64),
 }
 
 /// `TypeError: unhashable type: '...'`.
@@ -57,6 +59,7 @@ impl Value {
             Value::Map(_) | Value::Dict(_) => "dict",
             Value::Tuple(_) => "tuple",
             Value::Set(_) => "set",
+            Value::Proxy(_) => "ProxyObject",
         }
     }
 
@@ -92,6 +95,9 @@ impl Value {
             Value::Tuple(items) => {
                 PyKey::Tuple(items.iter().map(Value::py_key).collect::<Result<_, _>>()?)
             }
+            // PARITY: `ProxyObject` (linkml_runtime/index/object_index.py) hashes and compares by
+            // identity.
+            Value::Proxy(p) => PyKey::Object(p.identity()),
             other => return Err(unhashable(other)),
         })
     }
@@ -125,6 +131,8 @@ impl Value {
                 }
                 deterministic.then(|| pyset::hash_tuple(&hashes))
             }
+            // By address.
+            Value::Proxy(_) => None,
             other => return Err(unhashable(other)),
         })
     }
@@ -360,7 +368,8 @@ impl Value {
             | Value::Complex(_)
             | Value::Str(_)
             | Value::Decimal(_)
-            | Value::Temporal(_) => self,
+            | Value::Temporal(_)
+            | Value::Proxy(_) => self,
             Value::List(mut items) => {
                 items
                     .iter_mut()
@@ -465,6 +474,9 @@ pub(super) fn py_eq_containers(a: &Value, b: &Value) -> bool {
         }
         (Value::Set(x), Value::Set(y)) => x.set_equal(y),
         (Value::Dict(x), Value::Dict(y)) => x.py_eq(y),
+        // PARITY: `ProxyObject` (linkml_runtime/index/object_index.py) has no `__eq__`: equal
+        // only to itself.
+        (Value::Proxy(x), Value::Proxy(y)) => x.identity() == y.identity(),
         // A dict built by an expression equals a record map with the same
         // string-keyed contents (the record is the same dict upstream unless
         // it is a `DynObj`, whose equality is identity).

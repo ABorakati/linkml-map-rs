@@ -24,7 +24,7 @@
 //! | JSONL bytes | no FK, JSONL in | [`jsonl_segment`]: raw lines, parallel serialise  |
 //!
 //! FK: single-object input (a YAML / JSON file) of a plan that reads through an
-//! [`ObjectIndex`] ([`CompiledPlan::requires_object_index`]); see [`RowSegment::is_indexed`].
+//! [`ObjectIndex`] ([`CompiledPlan::reads_through_object_index`]); see [`RowSegment::is_indexed`].
 //! A table or directory never is, as upstream's streaming path builds no index.
 
 use std::{
@@ -117,7 +117,7 @@ impl RowSegment {
     /// stays its bare identifier: `{boss.label}` raises `'str' object has no attribute
     /// 'label'` and `populated_from: boss.label` yields null (with a warning).
     pub(crate) fn is_indexed(&self, plan: &CompiledPlan) -> bool {
-        self.block.is_none() && plan.requires_object_index()
+        self.block.is_none() && plan.reads_through_object_index()
     }
 
     /// The error context for a failed row, as upstream's `_map_rows` enriches a
@@ -894,7 +894,15 @@ async fn fk_values_segment(
                 }
                 rows_out += 1;
             }
-            Err(e) => eprintln!("{}: {e:#}", seg.error_context(&input.plan, i)),
+            Err(e) => {
+                let ctx = seg.error_context(&input.plan, i);
+                // Without `--continue-on-error` the first failed row ends the run, as on the
+                // streaming path.
+                if row_error_is_fatal(&e, input.continue_on_error) {
+                    return Err(e.context(ctx));
+                }
+                eprintln!("{ctx}: {e:#}");
+            }
         }
     }
     Ok(SegmentStats {
@@ -926,41 +934,52 @@ async fn fk_jsonl_segment(
         Arc::clone(seg),
         Arc::clone(&input.pool),
     );
+    let continue_on_error = input.continue_on_error;
     let mut out = std::mem::take(buf);
-    let (out, rows_out) = tokio::task::spawn_blocking(move || {
+    let (out, rows_out, fatal) = tokio::task::spawn_blocking(move || {
         use rayon::prelude::*;
-        let outs: Vec<Option<String>> = install(&pool, || {
+        let outs: Vec<Result<Option<String>>> = install(&pool, || {
             rows.par_iter()
-                .enumerate()
-                .map(|(i, row)| {
-                    match plan.transform_segment_with_index(
+                .map(|row| {
+                    plan.transform_segment_with_index(
                         &seg2,
                         row,
                         &index,
                         lookup.as_ref(),
                         prejoined,
-                    ) {
-                        Ok(v) => jsonl_line(&v).map_err(|e| eprintln!("{e}")).ok(),
-                        Err(e) => {
-                            eprintln!("{}: {e:#}", seg2.error_context(&plan, i));
-                            None
-                        }
-                    }
+                    )
+                    .map(|v| jsonl_line(&v).map_err(|e| eprintln!("{e}")).ok())
                 })
                 .collect()
         });
         let mut n = 0usize;
         out.reserve(outs.len() * 64);
-        for o in outs.into_iter().flatten() {
-            out.push_str(&o);
-            out.push('\n');
-            n += 1;
+        for (i, o) in outs.into_iter().enumerate() {
+            match o {
+                Ok(Some(line)) => {
+                    out.push_str(&line);
+                    out.push('\n');
+                    n += 1;
+                }
+                Ok(None) => {}
+                Err(e) => {
+                    let ctx = seg2.error_context(&plan, i);
+                    // Without `--continue-on-error` the first failed row ends the run.
+                    if row_error_is_fatal(&e, continue_on_error) {
+                        return (out, n, Some(e.context(ctx)));
+                    }
+                    eprintln!("{ctx}: {e:#}");
+                }
+            }
         }
-        (out, n)
+        (out, n, None)
     })
     .await
     .context("FK transform task")?;
     *buf = out;
+    if let Some(e) = fatal {
+        return Err(e);
+    }
     Ok(SegmentStats {
         rows_in,
         rows_out,

@@ -255,6 +255,7 @@ fn tn(v: &Value) -> &'static str {
         Value::Map(_) | Value::Dict(_) => "dict",
         Value::Tuple(_) => "tuple",
         Value::Set(_) => "set",
+        Value::Proxy(_) => "ProxyObject",
     }
 }
 

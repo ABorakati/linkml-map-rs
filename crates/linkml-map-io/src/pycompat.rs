@@ -157,6 +157,14 @@ fn write_json(
             write_close(out, '}', indent, level);
         }
         Value::Set(_) => return Err("Object of type set is not JSON serializable".to_owned()),
+        // PARITY: simplejson probes `_asdict`, which `ProxyObject.__getattr__` refuses. The
+        // engine refuses a proxy in a target object first, so this is not reached from it.
+        Value::Proxy(p) => {
+            return Err(p.getattr("_asdict").err().map_or_else(
+                || "Object of type ProxyObject is not JSON serializable".to_owned(),
+                |e| e.message,
+            ));
+        }
     }
     Ok(())
 }
@@ -233,7 +241,7 @@ pub fn tabular_cell(value: &Value) -> Result<String, String> {
         Value::Str(s) => s.clone(),
         Value::List(_) | Value::Map(_) | Value::Dict(_) => dumps_json(value, None, false)?,
         // `str(tuple)` / `str(set)`: not a list or dict, so not JSON.
-        Value::Tuple(_) | Value::Set(_) => py_repr(value),
+        Value::Tuple(_) | Value::Set(_) | Value::Proxy(_) => py_repr(value),
     })
 }
 
@@ -277,6 +285,11 @@ pub fn py_repr(value: &Value) -> String {
                 _ => format!("({})", inner.join(", ")),
             }
         }
+        // `object.__repr__`, with the proxy's identity standing in for its address.
+        Value::Proxy(p) => format!(
+            "<linkml_runtime.index.object_index.ProxyObject object at 0x{:x}>",
+            p.identity()
+        ),
         Value::Set(set) => {
             if set.is_empty() {
                 "set()".to_owned()
@@ -339,7 +352,8 @@ pub fn strip_nulls(value: &Value) -> Value {
         | Value::Temporal(_)
         | Value::Str(_)
         | Value::Tuple(_)
-        | Value::Set(_)) => scalar.clone(),
+        | Value::Set(_)
+        | Value::Proxy(_)) => scalar.clone(),
     }
 }
 
@@ -376,7 +390,8 @@ pub fn strip_empty(value: &Value) -> Value {
         | Value::Temporal(_)
         | Value::Str(_)
         | Value::Tuple(_)
-        | Value::Set(_)) => scalar.clone(),
+        | Value::Set(_)
+        | Value::Proxy(_)) => scalar.clone(),
     }
 }
 
@@ -396,7 +411,8 @@ fn is_empty(value: &Value) -> bool {
         | Value::Temporal(_)
         | Value::Str(_)
         | Value::Tuple(_)
-        | Value::Set(_) => false,
+        | Value::Set(_)
+        | Value::Proxy(_) => false,
     }
 }
 
@@ -425,6 +441,7 @@ pub fn sort_keys(value: &Value) -> Value {
         | Value::Str(_)
         | Value::Tuple(_)
         | Value::Set(_)
+        | Value::Proxy(_)
         | Value::Dict(_)) => scalar.clone(),
     }
 }
@@ -486,7 +503,8 @@ fn flatten_value<'a>(
         | Value::Str(_)
         | Value::List(_)
         | Value::Tuple(_)
-        | Value::Set(_)) => {
+        | Value::Set(_)
+        | Value::Proxy(_)) => {
             flat.insert(flat_key, leaf);
         }
     }

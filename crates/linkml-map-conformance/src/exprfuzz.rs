@@ -160,6 +160,8 @@ pub fn encode(v: &Value) -> J {
         Value::Dict(d) => {
             json!({"$dict": d.iter().map(|(k, v)| json!([encode(k), encode(v)])).collect::<Vec<_>>()})
         }
+        // Expression cases bind no indexed row, so no proxy reaches here.
+        Value::Proxy(p) => json!({"$proxy": p.python_str_lossy()}),
     }
 }
 

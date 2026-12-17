@@ -36,7 +36,12 @@ fn value_to_key(v: &Value) -> String {
         Value::Temporal(t) => t.to_string(),
         Value::Bool(b) => b.to_string(),
         Value::Null => String::new(),
-        Value::List(_) | Value::Map(_) | Value::Tuple(_) | Value::Set(_) | Value::Dict(_) => {
+        Value::List(_)
+        | Value::Map(_)
+        | Value::Tuple(_)
+        | Value::Set(_)
+        | Value::Dict(_)
+        | Value::Proxy(_) => {
             format!("{v:?}")
         }
     }

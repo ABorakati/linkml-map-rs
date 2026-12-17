@@ -201,7 +201,13 @@ impl Program {
             Some(Value::Map(m)) => Some(m),
             _ => None,
         };
-        let src = asteval::build_src(vars.iter(), self.0.src_attrs.as_deref());
+        // PARITY: object_transformer.py::ObjectTransformer._eval_expr: over an indexed row `src`
+        // is `bindings.get_ctxt_obj_and_dict()[0]`, the row blessed into a `ProxyObject`, which
+        // also rebinds every slot of the row.
+        let src = match crate::value::current_proxy_row() {
+            Some(row) => asteval::src_from_value(&Value::Proxy(Box::new(row.context_object()))),
+            None => asteval::build_src(vars.iter(), self.0.src_attrs.as_deref()),
+        };
         self.run(src, slot_values, raise_undefined)
     }
 

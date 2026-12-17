@@ -1,38 +1,30 @@
-//! How far an [`super::ObjectIndex`] follows references below a bound value.
+//! The attribute names a spec's expressions read (`x.<name>`).
 //!
-//! Upstream's `ProxyObject` dereferences a foreign key on every attribute access, so
-//! `{boss.boss.label}` reads the label of the boss's boss and `src.boss.friends` yields the
-//! friends' objects. A [`crate::value::Value`] has no lazy reference, so the engine expands the
-//! referenced objects eagerly instead, and only as far as the spec's expressions can reach: along
-//! the attribute names they access, as deep as their longest chain of accesses.
+//! Upstream's `ProxyObject.__getattr__` resolves a name with `induced_slot(name, class)`, which
+//! also finds a top-level slot definition the object's class does not use. The proxy world of an
+//! [`super::ObjectIndex`] is built without the schema at hand during evaluation, so it records
+//! which of the names expressions can read are such definitions.
 
 use std::collections::HashSet;
 
 use crate::datamodel::{ClassDerivation, SlotDerivation, TransformationSpecification};
 
-/// Deepest chain of references followed; a longer chain in an expression is cut here.
-const MAX_DEPTH: usize = 6;
-
-/// The attribute names accessed (`x.<name>`) by the `expr:`s of `spec`, and the largest number of
-/// accesses in any one of them.
-pub(crate) fn expression_attribute_access(
-    spec: &TransformationSpecification,
-) -> (HashSet<String>, usize) {
+/// The attribute names accessed (`x.<name>`) by the `expr:`s of `spec`.
+pub(crate) fn expression_attribute_names(spec: &TransformationSpecification) -> HashSet<String> {
     let mut names = HashSet::new();
-    let mut depth = 0;
     for cd in spec.class_derivations.iter().flatten() {
-        scan_class_derivation(cd, &mut names, &mut depth);
+        scan_class_derivation(cd, &mut names);
     }
-    (names, depth.min(MAX_DEPTH))
+    names
 }
 
-fn scan_class_derivation(cd: &ClassDerivation, names: &mut HashSet<String>, depth: &mut usize) {
+fn scan_class_derivation(cd: &ClassDerivation, names: &mut HashSet<String>) {
     for sd in cd.slot_derivations.iter().flat_map(|sds| sds.values()) {
-        scan_slot_derivation(sd, names, depth);
+        scan_slot_derivation(sd, names);
     }
 }
 
-fn scan_slot_derivation(sd: &SlotDerivation, names: &mut HashSet<String>, depth: &mut usize) {
+fn scan_slot_derivation(sd: &SlotDerivation, names: &mut HashSet<String>) {
     let texts = sd.expr.as_deref().into_iter().chain(
         sd.expression_mappings
             .iter()
@@ -40,10 +32,10 @@ fn scan_slot_derivation(sd: &SlotDerivation, names: &mut HashSet<String>, depth:
             .filter_map(|kv| kv.value.as_ref()?.as_str()),
     );
     for text in texts {
-        *depth = (*depth).max(scan_attribute_accesses(text, names));
+        scan_attribute_accesses(text, names);
     }
     for nested in sd.class_derivations.iter().flatten() {
-        scan_class_derivation(nested, names, depth);
+        scan_class_derivation(nested, names);
     }
 }
 

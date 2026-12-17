@@ -22,6 +22,12 @@ use crate::pyset::PySet;
 pub(crate) use containers::complex_part_bits;
 pub use containers::{PyDict, PyKey, dict_value, json_key, set_value, simplejson_key};
 
+mod proxy;
+pub use proxy::{
+    AddressInText, ProxyError, ProxyObject, ProxyRow, ProxyWorld, current_proxy_row, with_proxy_row,
+};
+pub(crate) use proxy::{DynNode, KeyPart, ObjKey, SlotShape, camelcase, derive_node};
+
 /// A dynamically-typed value during transformation.
 ///
 /// Objects (dicts) are represented as [`Value::Map`]; an unbound variable
@@ -79,6 +85,11 @@ pub enum Value {
     /// `str()` text.
     #[serde(serialize_with = "serialize_complex")]
     Complex(Box<Complex64>),
+    /// Upstream's `ProxyObject`: an object of indexed input as an expression sees
+    /// it (see [`proxy`]). Only an expression builds one; it has no output form
+    /// (the engine refuses to emit it), and a generic serialisation is its `str()`.
+    #[serde(serialize_with = "serialize_proxy")]
+    Proxy(Box<ProxyObject>),
 }
 
 // `Value` is moved and cloned on every row: a new variant must not widen it.
@@ -86,6 +97,10 @@ const _: () = assert!(std::mem::size_of::<Value>() <= 72);
 
 fn serialize_bigint<S: serde::Serializer>(n: &BigInt, s: S) -> Result<S::Ok, S::Error> {
     s.collect_str(n)
+}
+
+fn serialize_proxy<S: serde::Serializer>(p: &ProxyObject, s: S) -> Result<S::Ok, S::Error> {
+    s.serialize_str(&p.python_str_lossy())
 }
 
 fn serialize_complex<S: serde::Serializer>(z: &Complex64, s: S) -> Result<S::Ok, S::Error> {
@@ -128,6 +143,7 @@ impl Value {
             Value::Tuple(items) => Value::Tuple(items.clone()),
             Value::Set(set) => Value::Set(set.clone()),
             Value::Dict(dict) => Value::Dict(dict.clone()),
+            Value::Proxy(p) => Value::Proxy(p.clone()),
         }
     }
 }
@@ -265,6 +281,9 @@ impl Value {
             Value::Tuple(items) => !items.is_empty(),
             Value::Set(set) => !set.is_empty(),
             Value::Dict(dict) => !dict.is_empty(),
+            // PARITY: `ProxyObject` (linkml_runtime/index/object_index.py) defines neither
+            // `__bool__` nor `__len__`.
+            Value::Proxy(_) => true,
         }
     }
 
@@ -446,6 +465,8 @@ impl From<&Value> for serde_json::Value {
                     .map(|(k, v)| (containers::json_key(k), serde_json::Value::from(v)))
                     .collect(),
             ),
+            // Generic form only: the engine never emits a proxy.
+            Value::Proxy(p) => serde_json::Value::String(p.python_str_lossy()),
         }
     }
 }
@@ -581,6 +602,7 @@ impl PartialEq for Value {
             (Tuple(a), Tuple(b)) => a == b,
             (Set(a), Set(b)) => a.set_equal(b),
             (Dict(a), Dict(b)) => a.py_eq(b),
+            (Proxy(a), Proxy(b)) => a.identity() == b.identity(),
             _ => false,
         }
     }

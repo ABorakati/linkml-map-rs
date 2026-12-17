@@ -1,0 +1,5 @@
+{
+  "exit_code": 1,
+  "class": "error",
+  "message": "1 of 1 rows failed to transform (see stderr for details)"
+}

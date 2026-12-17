@@ -780,3 +780,85 @@ mod join_conflicts {
         );
     }
 }
+
+// ── `induce_missing_values`: range inference ────────────────────────────────
+
+mod induced_ranges {
+    use super::*;
+
+    fn person_schema() -> InMemorySchema {
+        InMemorySchemaBuilder::new()
+            .add_class(class("Person"))
+            .add_slot("Person", slot("id", str_range(), true))
+            .add_slot("Person", slot("name", str_range(), false))
+            .build()
+    }
+
+    fn check(cds: Vec<ClassDerivation>) -> std::result::Result<(), String> {
+        check_induced_ranges(&spec_with(cds), &person_schema()).map_err(|e| e.to_string())
+    }
+
+    const NO_SUCH_SLOT: &str = "ValueError: No such slot src_0 as an attribute of Person \
+                                ancestors or as a slot definition in the schema";
+
+    // Corpus case 008987290990: a bare slot derivation of a parent (`is_a`) block, induced to
+    // `populated_from: src_0`, fails the spec before any row.
+    #[test]
+    fn bare_slot_the_source_class_lacks_fails() {
+        let mut child = cd("Agent", "Person", vec![sd_pf("out_a", "id")]);
+        child.is_a = Some("BaseT".into());
+        let base = cd("BaseT", "Person", vec![sd("id"), sd("src_0")]);
+        assert_eq!(check(vec![base, child]).unwrap_err(), NO_SUCH_SLOT);
+    }
+
+    #[test]
+    fn explicit_populated_from_the_source_class_lacks_fails() {
+        let err = check(vec![cd("Agent", "Person", vec![sd_pf("x", "src_0")])]).unwrap_err();
+        assert_eq!(err, NO_SUCH_SLOT);
+    }
+
+    // A block named after a source class reads it (`cd.populated_from = cd.name`).
+    #[test]
+    fn block_named_after_the_source_class_is_checked() {
+        let block = ClassDerivation {
+            name: "Person".into(),
+            slot_derivations: Some(slot_map(vec![sd("src_0")])),
+            ..Default::default()
+        };
+        assert_eq!(check(vec![block]).unwrap_err(), NO_SUCH_SLOT);
+    }
+
+    #[test]
+    fn what_upstream_does_not_infer_passes() {
+        let ranged = SlotDerivation {
+            range: Some("string".into()),
+            ..sd("src_0")
+        };
+        let nested = SlotDerivation {
+            class_derivations: Some(vec![cd("Inner", "Person", vec![sd("src_1")])]),
+            ..sd("src_2")
+        };
+        let blocks = vec![
+            // A known slot, a range given, an expression, a value, a dotted path, nested
+            // derivations: no `induced_slot` call that can fail.
+            cd(
+                "Agent",
+                "Person",
+                vec![
+                    sd("name"),
+                    ranged,
+                    sd_expr("e", "{nope}"),
+                    SlotDerivation {
+                        value: Some(serde_json::json!(1)),
+                        ..sd("v")
+                    },
+                    sd_pf("d", "nope.name"),
+                    nested,
+                ],
+            ),
+            // A block whose source is no class of the schema.
+            cd("Other", "Table", vec![sd("src_0")]),
+        ];
+        assert_eq!(check(blocks), Ok(()));
+    }
+}

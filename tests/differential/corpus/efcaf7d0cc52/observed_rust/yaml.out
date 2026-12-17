@@ -1,7 +1,0 @@
-persons:
-- id: A
-  x: B
-- id: B
-  x: C
-- id: C
-  x: A
