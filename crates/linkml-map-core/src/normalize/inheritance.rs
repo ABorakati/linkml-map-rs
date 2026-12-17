@@ -87,9 +87,13 @@ pub fn class_derivation_ancestors<'a>(
                 .flatten()
                 .map(|m| resolve_ref(m.as_str(), name_to_idx, missing))
                 .collect(),
+            // PARITY: upstream builds `[cd.is_a] if cd.is_a else []`, so an
+            // empty `is_a` means no parent. Mixins get no such test: an empty
+            // mixin name is looked up, and missing.
             is_a: c
                 .is_a
                 .as_deref()
+                .filter(|p| !p.is_empty())
                 .map(|p| resolve_ref(p, name_to_idx, missing)),
         }
     }
@@ -339,6 +343,15 @@ mod tests {
                 ..Default::default()
             }
         );
+    }
+
+    #[test]
+    fn empty_is_a_means_no_parent() {
+        let all = spec(json!({"C": {"is_a": "", "slot_derivations": {"x": {"value": 1}}}}));
+        assert!(class_derivation_ancestors(&all[0], &all).unwrap().is_empty());
+        assert_eq!(with_inherited_fields(&all[0], &all).unwrap(), all[0]);
+        let all = spec(json!({"C": {"mixins": [""]}}));
+        assert!(with_inherited_fields(&all[0], &all).is_err());
     }
 
     #[test]
