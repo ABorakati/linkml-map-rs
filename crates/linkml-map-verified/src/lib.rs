@@ -55,6 +55,7 @@ pub mod collection_cast;
 pub mod decimal_exp;
 pub mod enum_coerce;
 pub mod expr_gate;
+pub mod inherit_merge;
 pub mod inheritance;
 pub mod interner;
 pub mod inverter_rules;

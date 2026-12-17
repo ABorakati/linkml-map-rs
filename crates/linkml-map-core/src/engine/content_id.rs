@@ -638,9 +638,10 @@ impl<'s> ObjectTransformer<'s> {
     /// An `is_a` / `mixins` parent that is not a top-level class derivation.
     pub fn missing_identifiers(&self) -> Result<Vec<String>> {
         let all: &[ClassDerivation] = self.spec.class_derivations.as_deref().unwrap_or(&[]);
+        let mut inheritance = crate::normalize::inheritance::Inheritance::new(all);
         let top_level = all
             .iter()
-            .map(|cd| crate::normalize::inheritance::with_inherited_fields(cd, all))
+            .map(|cd| inheritance.with_inherited_fields(cd))
             .collect::<Result<Vec<_>>>()?;
         let mut flat = Vec::new();
         for cd in &top_level {

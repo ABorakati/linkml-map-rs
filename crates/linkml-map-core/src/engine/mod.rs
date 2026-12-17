@@ -45,7 +45,7 @@ pub use source_slots::SourceSlots;
 use indexmap::IndexMap;
 
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
@@ -64,6 +64,7 @@ use crate::{
         Bindings, DeclaredSlots, EvalMode, ExprResult, ParsedExpr, eval_enum_parsed,
         eval_parsed_gated, parse_expr, with_ambiguous_names, with_declared_slots,
     },
+    normalize::inheritance::Inheritance,
     schema::{RangeKind, SchemaProvider, SlotDef},
     value::{ProxyRow, Value, with_proxy_row},
 };
@@ -183,9 +184,11 @@ pub(crate) fn effective_class_derivations(
     spec: &TransformationSpecification,
 ) -> Vec<ClassDerivation> {
     let all: &[ClassDerivation] = spec.class_derivations.as_deref().unwrap_or(&[]);
+    let mut inheritance = Inheritance::new(all);
     all.iter()
         .map(|cd| {
-            crate::normalize::inheritance::with_inherited_fields(cd, all)
+            inheritance
+                .with_inherited_fields(cd)
                 .unwrap_or_else(|_| cd.clone())
         })
         .collect()
@@ -206,13 +209,27 @@ pub struct ResolvedDerivations {
 }
 
 impl ResolvedDerivations {
-    /// Resolve the derivation of every source type `spec` names.
-    pub fn build(spec: &TransformationSpecification) -> Self {
+    /// Resolve the derivation of every source type `spec` names, the classes
+    /// of the source schema being `source_classes` (see
+    /// [`ObjectTransformer::get_class_derivation`]).
+    // gate:internal — engine entry used by the pipeline, not part of the binding-consumed surface.
+    pub fn build(spec: &TransformationSpecification, source_classes: &BTreeSet<String>) -> Self {
+        let all = spec.class_derivations.as_deref().unwrap_or_default();
+        let mut inheritance = Inheritance::new(all);
         let mut by_source = FastMap::default();
-        for cd in spec.class_derivations.iter().flatten() {
-            let source_type = cd.populated_from.as_deref().unwrap_or(&cd.name);
+        for cd in all {
+            let source_type = cd
+                .populated_from
+                .as_deref()
+                .filter(|s| !s.is_empty())
+                .unwrap_or(&cd.name);
             if !by_source.contains_key(source_type)
-                && let Ok(resolved) = resolve_class_derivation(spec, source_type)
+                && let Ok(resolved) = resolve_class_derivation(
+                    all,
+                    &mut inheritance,
+                    source_type,
+                    source_classes.contains(source_type),
+                )
             {
                 by_source.insert(source_type.to_owned(), resolved);
             }
@@ -221,27 +238,24 @@ impl ResolvedDerivations {
     }
 }
 
-/// Find the unique `ClassDerivation` for `source_type`: see
-/// [`ObjectTransformer::get_class_derivation`].
-fn resolve_class_derivation(
-    spec: &TransformationSpecification,
+/// Find the unique `ClassDerivation` for `source_type` among `derivations` and
+/// merge it with its ancestors: see [`ObjectTransformer::get_class_derivation`].
+/// `source_class` says whether `source_type` is a class of the source schema.
+fn resolve_class_derivation<'a>(
+    derivations: &'a [ClassDerivation],
+    inheritance: &mut Inheritance<'a>,
     source_type: &str,
+    source_class: bool,
 ) -> Result<ClassDerivation> {
-    let derivations = match &spec.class_derivations {
-        Some(v) => v,
-        None => {
-            return Err(Error::NoClassDerivation {
-                source_type: source_type.to_string(),
-                count: 0,
-            });
-        }
-    };
-
+    // PARITY: upstream matches `deriv.populated_from == target_class_name or
+    // (not deriv.populated_from and target_class_name == deriv.name)`, so an
+    // empty `populated_from` matches by name like an absent one.
     let matching: Vec<&ClassDerivation> = derivations
         .iter()
         .filter(|cd| {
             cd.populated_from.as_deref() == Some(source_type)
-                || (cd.populated_from.is_none() && cd.name == source_type)
+                || (cd.populated_from.as_deref().is_none_or(str::is_empty)
+                    && cd.name == source_type)
         })
         .collect();
 
@@ -252,8 +266,10 @@ fn resolve_class_derivation(
         });
     }
 
-    // Python: `return self._with_inherited_fields(matching_tgt_class_derivs[0])`.
-    crate::normalize::inheritance::with_inherited_fields(matching[0], derivations)
+    // Python: `return self._with_inherited_fields(matching_tgt_class_derivs[0])`,
+    // on the derivation of `derived_specification`. One matched by name was
+    // given `populated_from = source_type` there if that is a source class.
+    inheritance.with_inherited_fields_as_derived(matching[0], source_class)
 }
 
 /// The restricted-eval [`Bindings`] of one source row, built on first use and
@@ -2917,7 +2933,11 @@ impl<'s> ObjectTransformer<'s> {
     /// Then resolves is_a / mixin inheritance by merging every ancestor field
     /// ([`crate::normalize::inheritance::with_inherited_fields`]).
     fn get_class_derivation(&self, source_type: &str) -> Result<ClassDerivation> {
-        resolve_class_derivation(&self.spec, source_type)
+        let all = self.spec.class_derivations.as_deref().unwrap_or_default();
+        let source_class = self
+            .source_schema
+            .is_some_and(|ss| ss.get_class(source_type).is_ok());
+        resolve_class_derivation(all, &mut Inheritance::new(all), source_type, source_class)
     }
 
     // ── Source type resolution ────────────────────────────────────────────────
@@ -4022,12 +4042,66 @@ mod tests {
         assert!(compiled.slot("Agent", "missing", "age_in_years").is_none());
     }
 
+    /// Upstream looks derivations up in `derived_specification`, where
+    /// `induce_missing_values` gives one named after a source class that class
+    /// as its `populated_from` (when it has none, or `""`): so it keeps it
+    /// rather than taking its parent's, and `populated_from: ""` still matches
+    /// by name (`not deriv.populated_from and target == deriv.name`).
+    #[test]
+    fn test_derivation_named_after_a_source_class_reads_that_class() {
+        let schema = make_person_schema();
+        let source_classes: std::collections::BTreeSet<String> =
+            schema.all_class_names().into_iter().collect();
+        let spec = |person: ClassDerivation| TransformationSpecification {
+            class_derivations: Some(vec![
+                ClassDerivation {
+                    name: "Base".into(),
+                    populated_from: Some("Other".into()),
+                    ..Default::default()
+                },
+                person,
+            ]),
+            ..Default::default()
+        };
+        for populated_from in [None, Some(String::new())] {
+            let spec = spec(ClassDerivation {
+                name: "Person".into(),
+                is_a: Some("Base".into()),
+                populated_from: populated_from.clone(),
+                ..Default::default()
+            });
+            let engine = ObjectTransformer::new_borrowed(&spec, Some(&schema), None);
+            let cd = engine.get_class_derivation("Person").unwrap();
+            assert_eq!(
+                cd.populated_from.as_deref(),
+                Some("Person"),
+                "{populated_from:?}"
+            );
+            let resolved = ResolvedDerivations::build(&spec, &source_classes);
+            assert_eq!(
+                resolved.by_source.get("Person"),
+                Some(&cd),
+                "{populated_from:?}"
+            );
+        }
+        // Without a source schema nothing is induced: the parent's is taken.
+        let spec = spec(ClassDerivation {
+            name: "Person".into(),
+            is_a: Some("Base".into()),
+            ..Default::default()
+        });
+        let engine = ObjectTransformer::new_borrowed(&spec, None, None);
+        let cd = engine.get_class_derivation("Person").unwrap();
+        assert_eq!(cd.populated_from.as_deref(), Some("Other"));
+    }
+
     #[test]
     fn test_resolved_derivations_match_the_per_row_lookup() {
         let schema = make_person_schema();
         let spec = inherited_expr_spec();
         let compiled = CompiledExprs::build(&spec).expect("compile exprs");
-        let resolved = ResolvedDerivations::build(&spec);
+        let source_classes = schema.all_class_names().into_iter().collect();
+        let resolved = ResolvedDerivations::build(&spec, &source_classes);
         let mut m = IndexMap::new();
         m.insert("age_in_years".into(), Value::Int(33));
         let src = Value::Map(m);

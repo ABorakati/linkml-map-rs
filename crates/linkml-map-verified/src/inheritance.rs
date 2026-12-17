@@ -3841,6 +3841,282 @@ pub fn resolve_ancestors_by_name<'a>(
     }
 }
 
+// ---------------------------------------------------------------------------
+// Many roots against one list: the interned names and the graph built once.
+//
+// `resolve_ancestors_by_name` interns every name and builds the whole graph for
+// each root, so resolving every derivation of a list costs time quadratic in
+// its length. `AncestorIndex` interns the list's names and builds its nodes
+// once; `resolve` interns only the root's names (the interner keeps them, which
+// changes no id it gave before) and adds the root's node for the walk. It is
+// proved to answer as `resolve_ancestors_by_name` is: against an interning of
+// the whole list and the root.
+// ---------------------------------------------------------------------------
+
+/// The class derivations of a list, with their names interned and their
+/// inheritance graph built once, for resolving the ancestors of many roots
+/// against that list ([`AncestorIndex::resolve`]).
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub struct AncestorIndex<'a> {
+    decls: Vec<ClassDecl>,
+    table: Vec<Option<usize>>,
+    /// Node `i` is `decls[i]`; `resolve` adds the root's node after them for its walk.
+    graph: Vec<ClassParents>,
+    interner: Interner<'a>,
+    /// The list the index was built from.
+    #[cfg(verus_keep_ghost_body)]
+    all: Ghost<Seq<DeclNames<'a>>>,
+}
+
+crate::verus_only! {
+    /// `graph` is the nodes of the derivations `decls`, each pointing into `decls`.
+    pub open spec fn decl_nodes(decls: Seq<ClassDecl>, graph: Seq<ClassParents>) -> bool {
+        graph.len() == decls.len()
+            && forall|u: int| 0 <= u < graph.len()
+                ==> upstream_parents(#[trigger] graph[u].mixins@, graph[u].is_a)
+                    == resolve_names(named_classes(decls), named_parents(named_classes(decls)[u]))
+                    && class_parents_valid(graph[u], decls.len())
+    }
+
+    impl<'a> AncestorIndex<'a> {
+        /// The list the index was built from.
+        pub closed spec fn spec_all(&self) -> Seq<DeclNames<'a>> {
+            self.all@
+        }
+
+        /// The list's names are interned and its nodes built.
+        pub closed spec fn wf(&self) -> bool {
+            &&& self.interner.wf()
+            &&& self.decls@.len() == self.all@.len()
+            &&& forall|i: int| 0 <= i < self.decls@.len()
+                ==> interned_decl(self.interner.spec_names(), self.all@[i], #[trigger] self.decls@[i])
+            &&& names_bounded(self.decls@)
+            &&& first_match(self.decls@, self.table@)
+            &&& decl_nodes(self.decls@, self.graph@)
+        }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl<'a> AncestorIndex<'a> {
+    /// Intern the names of `all` and build their nodes.
+    #[cfg_attr(verus_keep_ghost, verus_spec(r =>
+        ensures
+            r.wf(),
+            r.spec_all() == all@,
+    ))]
+    pub fn new(all: &[DeclNames<'a>]) -> AncestorIndex<'a> {
+        // A root with no parents, whose name is interned last: it adds nothing
+        // the walk of another root reads.
+        let none: &'a [String] = &[];
+        let (decls, _, interner) = intern_decls(
+            all,
+            &DeclNames {
+                name: "",
+                mixins: none,
+                is_a: None,
+            },
+        );
+        let table = first_match_table(&decls);
+        let n = decls.len();
+        let mut graph: Vec<ClassParents> = Vec::with_capacity(n);
+        let mut i: usize = 0;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                i <= n,
+                n == decls@.len(),
+                names_bounded(decls@),
+                first_match(decls@, table@),
+                graph@.len() == i,
+                forall|u: int| 0 <= u < i
+                    ==> upstream_parents(#[trigger] graph@[u].mixins@, graph@[u].is_a)
+                        == resolve_names(named_classes(decls@), named_parents(named_classes(decls@)[u]))
+                        && class_parents_valid(graph@[u], decls@.len()),
+            decreases n - i,
+        ))]
+        while i < n {
+            graph.push(decl_edges(&decls, &table, &decls[i]));
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(named_classes(decls@)[i as int] == named_class(decls@[i as int]));
+            }
+            i += 1;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof_with! { all: Ghost(all@) }
+        AncestorIndex {
+            decls,
+            table,
+            graph,
+            interner,
+        }
+    }
+
+    /// The ancestors of `root` among the list the index was built from, as
+    /// [`resolve_ancestors_by_name`] returns them for that list: proved with
+    /// the same postcondition, against an interning of the list and `root`.
+    ///
+    /// Linear in the size of `root`'s ancestry and in the length of the list
+    /// (the walk marks each derivation unvisited first), with no interning of
+    /// the list's names and no rebuilding of its nodes.
+    #[cfg_attr(verus_keep_ghost, verus_spec(res =>
+        requires
+            old(self).wf(),
+        ensures
+            final(self).wf(),
+            final(self).spec_all() == old(self).spec_all(),
+            exists|nm: Seq<Seq<char>>, decls: Seq<ClassDecl>, rd: ClassDecl|
+                #[trigger] interning(nm, final(self).spec_all(), *root, decls, rd)
+                && match res {
+                    Ok(order) =>
+                        named_returns(named_classes(decls), named_class(rd), key_names(named_classes(decls), order@))
+                        && all_first(named_classes(decls), order@)
+                        && no_duplicates(order@),
+                    Err(NamedInheritanceError::Cycle(c)) =>
+                        (c as int) < final(self).spec_all().len()
+                        && reaches(named_graph(named_classes(decls), named_class(rd)), c, c)
+                        && named_diverges(named_classes(decls), named_class(rd)),
+                    Err(NamedInheritanceError::MissingParent(name)) =>
+                        exists|id: usize| interned_id(nm, id, name@)
+                            && #[trigger] named_key_error(named_classes(decls), named_class(rd), id),
+                },
+    ))]
+    pub fn resolve(
+        &mut self,
+        root: &DeclNames<'a>,
+    ) -> Result<Vec<usize>, NamedInheritanceError<'a>> {
+        #[cfg(verus_keep_ghost)]
+        proof_decl! {
+            let ghost nm0 = self.interner.spec_names();
+            let ghost graph0 = self.graph@;
+        }
+        let root_name = self.interner.intern(root.name);
+        #[cfg(verus_keep_ghost)]
+        proof_decl! {
+            let ghost nm1 = self.interner.spec_names();
+        }
+        let rd = intern_parents(&mut self.interner, root, root_name);
+        #[cfg(verus_keep_ghost)]
+        proof_decl! {
+            let ghost nm = self.interner.spec_names();
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            lemma_names_with_grows(nm0, root.name@);
+            assert forall|i: int| 0 <= i < self.decls@.len()
+                implies interned_decl(nm, self.all@[i], #[trigger] self.decls@[i])
+            by {
+                lemma_interned_decl_grows(nm0, nm1, self.all@[i], self.decls@[i]);
+                lemma_interned_decl_grows(nm1, nm, self.all@[i], self.decls@[i]);
+            };
+            self.interner.lemma_distinct();
+            assert(interning(nm, self.all@, *root, self.decls@, rd));
+        }
+        let n = self.decls.len();
+        let edges = decl_edges(&self.decls, &self.table, &rd);
+        self.graph.push(edges);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let cds = named_classes(self.decls@);
+            let pg = named_graph(cds, named_class(rd));
+            assert(parent_graph(self.graph@) =~= pg) by {
+                assert forall|u: int| 0 <= u < self.graph@.len()
+                    implies #[trigger] parent_graph(self.graph@)[u] == pg[u]
+                by {
+                    if u < n {
+                        assert(self.graph@[u] == graph0[u]);
+                        assert(class_at(cds, named_class(rd), u) == cds[u]);
+                    }
+                };
+            };
+            assert forall|u: int| 0 <= u < self.graph@.len()
+                implies class_parents_valid(#[trigger] self.graph@[u], self.graph@.len())
+            by {
+                let cp = self.graph@[u];
+                if u < n {
+                    assert(cp == graph0[u]);
+                }
+                assert(class_parents_valid(cp, n as nat));
+                assert forall|t: int| 0 <= t < cp.mixins@.len() implies edge_valid(cp.mixins@[t], self.graph@.len()) by {
+                    assert(edge_valid(cp.mixins@[t], n as nat));
+                };
+            };
+        }
+        let res = resolve_ancestors(self.graph.as_slice(), n);
+        self.graph.pop();
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(self.graph@ =~= graph0);
+            let cds = named_classes(self.decls@);
+            let cd = named_class(rd);
+            let pg = named_graph(cds, cd);
+            assert(class_at(cds, cd, n as int) == cd);
+            match &res {
+                Ok(order) => {
+                    let d = choose|d: nat| upstream_ancestors(pg, n, d) == UpstreamResult::Returns(order@);
+                    lemma_simulates_ancestors(cds, cd, n, d);
+                },
+                Err(InheritanceError::Cycle(c)) => {
+                    let path = choose|path: Seq<usize>|
+                        path.len() >= 2 && path[0] == n && path.last() == *c && #[trigger] edge_path(pg, path);
+                    lemma_named_graph_path(cds, cd, path);
+                    assert forall|d: nat| named_ancestors(cds, cd, d) == NamedResult::RecursionError by {
+                        lemma_simulates_ancestors(cds, cd, n, d);
+                    };
+                },
+                Err(InheritanceError::MissingParent(name)) => {
+                    let d = choose|d: nat| upstream_ancestors(pg, n, d) == UpstreamResult::KeyError(*name);
+                    lemma_simulates_ancestors(cds, cd, n, d);
+                },
+            }
+        }
+        match res {
+            Ok(order) => {
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    assert(interning(nm, self.all@, *root, self.decls@, rd));
+                    assert(named_returns(named_classes(self.decls@), named_class(rd), key_names(named_classes(self.decls@), order@)));
+                    assert(all_first(named_classes(self.decls@), order@));
+                    assert(no_duplicates(order@));
+                }
+                Ok(order)
+            }
+            Err(InheritanceError::Cycle(c)) => {
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    assert(interning(nm, self.all@, *root, self.decls@, rd));
+                    assert((c as int) < self.all@.len());
+                    assert(reaches(named_graph(named_classes(self.decls@), named_class(rd)), c, c));
+                    assert(named_diverges(named_classes(self.decls@), named_class(rd)));
+                }
+                Err(NamedInheritanceError::Cycle(c))
+            }
+            Err(InheritanceError::MissingParent(id)) => {
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    let cds = named_classes(self.decls@);
+                    lemma_key_error_is_parent(cds, named_class(rd), id);
+                    if named_parents(named_class(rd)).contains(id) {
+                        lemma_interned_parents(nm, *root, rd, id);
+                    } else {
+                        let i = choose|i: int| 0 <= i < cds.len() && #[trigger] named_parents(cds[i]).contains(id);
+                        assert(cds[i] == named_class(self.decls@[i]));
+                        lemma_interned_parents(nm, self.all@[i], self.decls@[i], id);
+                    }
+                }
+                let name = self.interner.name(id);
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    assert(interned_id(nm, id, name@));
+                    assert(interning(nm, self.all@, *root, self.decls@, rd));
+                    assert(named_key_error(named_classes(self.decls@), named_class(rd), id));
+                }
+                Err(NamedInheritanceError::MissingParent(name))
+            }
+        }
+    }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
@@ -4015,6 +4291,39 @@ mod tests {
         assert_eq!(
             resolve_ancestors_by_name(&cyc, &cyc[0]),
             Err(NamedInheritanceError::Cycle(1))
+        );
+    }
+
+    #[test]
+    fn ancestor_index_agrees_with_resolving_each_root_by_name() {
+        let m = vec!["M".to_string()];
+        let nope = vec!["Nope".to_string()];
+        let all = [
+            names("G", &[], None),
+            names("P", &[], Some("G")),
+            names("M", &[], Some("")),
+            names("C", &m, Some("P")),
+            names("G", &[], Some("Nope")),
+            names("A", &[], Some("B")),
+            names("B", &[], Some("A")),
+            names("X", &nope, Some("C")),
+        ];
+        let outside = [
+            names("C", &[], Some("P")),
+            names("New", &m, Some("Other")),
+            names("New", &[], Some("A")),
+            names("", &[], Some("G")),
+        ];
+        let mut index = AncestorIndex::new(&all);
+        // Twice over, so names interned by an earlier root change nothing.
+        for _ in 0..2 {
+            for root in all.iter().chain(outside.iter()) {
+                assert_eq!(index.resolve(root), resolve_ancestors_by_name(&all, root));
+            }
+        }
+        assert_eq!(
+            AncestorIndex::new(&[]).resolve(&all[1]),
+            resolve_ancestors_by_name(&[], &all[1])
         );
     }
 

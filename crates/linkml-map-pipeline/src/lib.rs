@@ -392,9 +392,12 @@ impl CompiledPlan {
             .as_deref()
             .map(|target| TargetCoercions::build(&spec, target));
 
+        let source_classes: BTreeSet<String> =
+            source_provider.all_class_names().into_iter().collect();
+
         // Resolve each source type's class derivation (with its `is_a` /
         // `mixins` ancestors merged) ONCE, so the per-row engines only look it up.
-        let resolved_derivations = ResolvedDerivations::build(&spec);
+        let resolved_derivations = ResolvedDerivations::build(&spec, &source_classes);
 
         // Resolve the slots each source class declares ONCE, for the `expr:`
         // bindings (upstream `Bindings._schema_slots`).
@@ -403,8 +406,6 @@ impl CompiledPlan {
         // Classify every block once, as upstream `transform_spec` does before it
         // streams anything: merge `is_a`/`mixins`, then tell constants-only
         // blocks (emitted once, reading no input) from row blocks.
-        let source_classes: BTreeSet<String> =
-            source_provider.all_class_names().into_iter().collect();
         let blocks = classify_blocks(&spec, &source_classes)
             .with_context(|| format!("resolving is_a/mixins in spec {}", spec_path.display()))?;
 

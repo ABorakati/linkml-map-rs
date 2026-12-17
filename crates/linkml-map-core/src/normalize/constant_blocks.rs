@@ -12,14 +12,15 @@ use std::collections::BTreeSet;
 use crate::datamodel::{ClassDerivation, SlotDerivation, TransformationSpecification};
 use crate::error::Result;
 
-use super::inheritance::with_inherited_fields;
+use super::inheritance::Inheritance;
 
 /// One class derivation of the spec as `transform_spec` sees it: `is_a` /
 /// `mixins` ancestors merged in, plus its constant-block classification.
 #[derive(Debug, Clone)]
 pub struct Block {
     /// The derivation with its ancestors merged
-    /// ([`with_inherited_fields`], upstream `transformer._with_inherited_fields`).
+    /// ([`Inheritance::with_inherited_fields_as_derived`], upstream
+    /// `transformer._with_inherited_fields`).
     pub class_derivation: ClassDerivation,
     /// `true` when the block is emitted once and reads no input.
     pub constant: bool,
@@ -51,10 +52,14 @@ impl Block {
 ///
 /// `source_classes` stands in for upstream's `induce_missing_values`, which
 /// gives a block named after a source class that class as its `populated_from`
-/// (so it reads input); Rust does not rewrite the spec.
+/// (so it reads input, and takes no ancestor's); Rust does not rewrite the
+/// spec, and merges each block as `derived_specification` would hold it
+/// ([`Inheritance::with_inherited_fields_as_derived`]). The name graph is
+/// built once for all the blocks.
 ///
 /// # Errors
-/// As [`with_inherited_fields`]: an unknown `is_a` / `mixins` parent.
+/// As [`Inheritance::with_inherited_fields`]: an unknown `is_a` / `mixins`
+/// parent, a cycle, or a `TypeError` of the merge.
 pub fn classify_blocks(
     spec: &TransformationSpecification,
     source_classes: &BTreeSet<String>,
@@ -66,9 +71,11 @@ pub fn classify_blocks(
         .map(String::as_str)
         .filter(|name| !name.is_empty())
         .collect();
+    let mut inheritance = Inheritance::new(all);
     all.iter()
         .map(|cd| {
-            let merged = with_inherited_fields(cd, all)?;
+            let merged = inheritance
+                .with_inherited_fields_as_derived(cd, source_classes.contains(&cd.name))?;
             let is_parent = parents.contains(cd.name.as_str());
             let constant = !is_parent && reads_no_input(&merged, source_classes.contains(&cd.name));
             Ok(Block {
@@ -159,6 +166,25 @@ mod tests {
             .into_iter()
             .map(|b| (b.class_derivation.name, b.constant))
             .collect()
+    }
+
+    /// Upstream merges the blocks of `derived_specification`, where a block
+    /// named after a source class already reads that class
+    /// (`induce_missing_values`), so it keeps its own table rather than taking
+    /// its parent's `populated_from`.
+    #[test]
+    fn block_named_after_a_source_class_keeps_its_own_table() {
+        let got = blocks(
+            json!({
+                "Base": {"populated_from": "Other", "slot_derivations": {"id": null}},
+                "Child": {"is_a": "Base", "slot_derivations": {"v": null}},
+                "Plain": {"is_a": "Base"},
+                "Empty": {"is_a": "Base", "populated_from": ""},
+            }),
+            &["Child", "Other", "Empty"],
+        );
+        let tables: Vec<&str> = got.iter().map(Block::table).collect();
+        assert_eq!(tables, ["Other", "Child", "Other", "Empty"]);
     }
 
     #[test]
