@@ -187,23 +187,15 @@ crate::verus_only! {
     {}
 }
 
-/// Dual-compilation in-place vector element update (uses `vstd`'s `Vec::set` under Verus
-/// and standard indexing under `cargo`).
+/// In-place vector element update, verified as written (no Cargo-only branch).
 #[cfg_attr(verus_keep_ghost, verus_spec(
     requires idx < old(v).len(),
     ensures
         final(v).len() == old(v).len(),
         final(v)@ == old(v)@.update(idx as int, val),
 ))]
-// Verus's `Vec::set` needs a `Vec`, not a slice.
-#[allow(clippy::ptr_arg)]
-fn set_bool(v: &mut Vec<bool>, idx: usize, val: bool) {
-    #[cfg(verus_keep_ghost)]
-    v.set(idx, val);
-    #[cfg(not(verus_keep_ghost))]
-    {
-        v[idx] = val;
-    }
+fn set_bool(v: &mut [bool], idx: usize, val: bool) {
+    v[idx] = val;
 }
 
 /// Apply a `CopyDirective`'s 4-phase membership rule in-place (`copy_all` -> `exclude` ->
@@ -236,7 +228,7 @@ fn set_bool(v: &mut Vec<bool>, idx: usize, val: bool) {
         },
 ))]
 pub fn apply_copy_directive_strict(
-    present: &mut Vec<bool>,
+    present: &mut [bool],
     flags: CopyDirectiveFlags,
     exclude: &[usize],
     include: &[usize],

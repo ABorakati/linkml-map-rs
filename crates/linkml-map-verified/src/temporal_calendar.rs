@@ -33,9 +33,15 @@ pub enum CalendarOrd {
     Greater,
 }
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl CalendarOrd {
-    /// Convert to [`core::cmp::Ordering`].
+    /// Convert to [`core::cmp::Ordering`], variant for variant.
+    #[cfg_attr(verus_keep_ghost, verus_spec(r =>
+        ensures
+            (self == CalendarOrd::Less) == (r == core::cmp::Ordering::Less),
+            (self == CalendarOrd::Equal) == (r == core::cmp::Ordering::Equal),
+            (self == CalendarOrd::Greater) == (r == core::cmp::Ordering::Greater),
+    ))]
     #[inline]
     pub const fn to_ordering(self) -> core::cmp::Ordering {
         match self {
