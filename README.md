@@ -140,7 +140,8 @@ CSV/TSV flatten nested objects with `__`. `-f/--output-format` overrides the
 format inferred from the output extension (upstream's list: `.yaml`, `.yml`, `.json`,
 `.jsonl`, `.tsv`, `.csv`, `.parquet`, `.duckdb`; YAML for any other or none), `-O FILE`
 (repeatable) writes further copies in other formats, and `--chunk-size N` sets the
-records written per chunk. `--source-class` is accepted as an alias of
+records written per chunk (as upstream, `0` writes only each output's empty framing and a
+negative size fails with `islice`'s `ValueError`). `--source-class` is accepted as an alias of
 `--source-type`.
 
 Input is read as upstream reads it. YAML data and transformation specs are YAML 1.1

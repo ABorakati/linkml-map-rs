@@ -48,6 +48,15 @@ use linkml_map_core::pyyaml::{self, DumpOptions};
 /// `--chunk-size` default).
 pub const DEFAULT_CHUNK_SIZE: usize = 1000;
 
+/// CPython's `islice` errors for a negative stop, which upstream's
+/// `more_itertools.chunked` raises for a negative `--chunk-size`.  PARITY:
+/// `Modules/itertoolsmodule.c::islice_new` reads `-1` as a failed conversion
+/// ("Stop argument") and rejects any other negative stop as `stop < -1` ("Indices").
+const ISLICE_STOP_ERROR: &str =
+    "Stop argument for islice() must be None or an integer: 0 <= x <= sys.maxsize.";
+const ISLICE_INDICES_ERROR: &str =
+    "Indices for islice() must be None or an integer: 0 <= x <= sys.maxsize.";
+
 // ─── Options ─────────────────────────────────────────────────────────────────
 
 /// Options for [`write_all_with`] / [`write_all_writer_with`]; mirrors the
@@ -59,8 +68,10 @@ pub struct WriteOptions {
     /// by every other format.
     pub table_name: Option<String>,
     /// `--chunk-size`: records per `write_chunk` call.  `None` uses
-    /// [`DEFAULT_CHUNK_SIZE`].
-    pub chunk_size: Option<usize>,
+    /// [`DEFAULT_CHUNK_SIZE`].  Like click's `INT`, any integer is accepted:
+    /// `0` writes no record and a negative size fails as `islice` does (see
+    /// [`MultiStreamWriter::write_all`]).
+    pub chunk_size: Option<i64>,
     /// `-O/--additional-output`: further files that receive the same records;
     /// the format of each is inferred from its extension.
     pub additional_outputs: Vec<PathBuf>,
@@ -523,16 +534,18 @@ impl<'a> MultiStreamWriter<'a> {
 
     /// Consume *stream* once, writing records to every output in chunks of
     /// *chunk_size*.
-    pub async fn write_all<S>(self, chunk_size: usize, stream: S) -> Result<()>
+    ///
+    /// PARITY: cli.py::_map_data_streaming L521 passes `chunked(transform_iter,
+    /// chunk_size)` to `MultiStreamWriter.write_all` (output_streams.py L738-780),
+    /// which opens every output first and then pulls the chunks.  `more_itertools.chunked`
+    /// takes `islice(it, n)` per chunk, so `--chunk-size 0` yields no chunk at all (the
+    /// records are never pulled and every output gets only its empty framing), and a
+    /// negative size raises `islice`'s `ValueError` on the first pull, leaving each
+    /// opened output empty.  Both are suggested upstream issues.
+    pub async fn write_all<S>(self, chunk_size: i64, stream: S) -> Result<()>
     where
         S: Stream<Item = Result<Value>> + Unpin,
     {
-        if chunk_size == 0 {
-            // PARITY: upstream's `more_itertools.chunked(it, 0)` yields no chunks, so
-            // `--chunk-size 0` silently writes an empty result.  Failing loudly instead
-            // is a deliberate divergence (suggested upstream issue).
-            bail!("--chunk-size must be at least 1");
-        }
         let mut writers: Vec<Box<dyn StreamWriter>> = Vec::new();
         let mut sinks: Vec<BufWriter<BoxedSink<'a>>> = Vec::new();
         let mut finish: Vec<Option<(PathBuf, Option<PathBuf>)>> = Vec::new();
@@ -575,7 +588,7 @@ impl<'a> MultiStreamWriter<'a> {
     }
 
     async fn run<S>(
-        chunk_size: usize,
+        chunk_size: i64,
         mut stream: S,
         mut writers: Vec<Box<dyn StreamWriter>>,
         mut sinks: Vec<BufWriter<BoxedSink<'a>>>,
@@ -584,8 +597,18 @@ impl<'a> MultiStreamWriter<'a> {
     where
         S: Stream<Item = Result<Value>> + Unpin,
     {
+        if chunk_size == -1 {
+            bail!("{ISLICE_STOP_ERROR}");
+        }
+        if chunk_size < 0 {
+            bail!("{ISLICE_INDICES_ERROR}");
+        }
+        // `chunked(it, 0)` stops before pulling anything.
+        let chunk_size = usize::try_from(chunk_size).unwrap_or(usize::MAX);
         let mut chunk: Vec<Value> = Vec::with_capacity(chunk_size.min(DEFAULT_CHUNK_SIZE));
-        while let Some(item) = stream.next().await {
+        while chunk_size > 0
+            && let Some(item) = stream.next().await
+        {
             chunk.push(item?);
             if chunk.len() >= chunk_size {
                 fan_out(&mut writers, &mut sinks, &chunk).await?;
@@ -778,7 +801,7 @@ where
         )];
         let rows = futures::stream::iter(rows.into_iter().map(Ok::<Value, anyhow::Error>));
         return MultiStreamWriter::new(outputs)
-            .write_all(usize::MAX, rows)
+            .write_all(i64::MAX, rows)
             .await;
     }
     if options.single_object {
@@ -799,7 +822,10 @@ where
     )];
     outputs.extend(additional_outputs(options)?);
     MultiStreamWriter::new(outputs)
-        .write_all(options.chunk_size.unwrap_or(DEFAULT_CHUNK_SIZE), stream)
+        .write_all(
+            options.chunk_size.unwrap_or(DEFAULT_CHUNK_SIZE as i64),
+            stream,
+        )
         .await
 }
 
@@ -851,7 +877,10 @@ where
     )];
     outputs.extend(additional_outputs(options)?);
     MultiStreamWriter::new(outputs)
-        .write_all(options.chunk_size.unwrap_or(DEFAULT_CHUNK_SIZE), stream)
+        .write_all(
+            options.chunk_size.unwrap_or(DEFAULT_CHUNK_SIZE as i64),
+            stream,
+        )
         .await
 }
 
@@ -1278,17 +1307,61 @@ mod tests {
         }
     }
 
+    /// `chunked(it, 0)` yields no chunk: nothing is pulled and each output gets only
+    /// its empty framing (`[\n\n]\n` for JSON, nothing for the others).
     #[tokio::test]
-    async fn chunk_size_zero_is_rejected() {
+    async fn chunk_size_zero_pulls_no_record() {
+        let rows = vec![v(r#"{"id": 1}"#), v(r#"{"id": 2}"#)];
+        for (format, expected) in [
+            (Format::Json, "[\n\n]\n"),
+            (Format::Jsonl, ""),
+            (Format::Yaml, ""),
+            (Format::Tsv, ""),
+            (Format::Csv, ""),
+        ] {
+            let options = WriteOptions {
+                chunk_size: Some(0),
+                ..WriteOptions::default()
+            };
+            assert_eq!(
+                render(format, &options, rows.clone()).await,
+                expected,
+                "{format:?}"
+            );
+        }
+        // A failing record is never reached either.
         let mut buf: Vec<u8> = Vec::new();
         let options = WriteOptions {
             chunk_size: Some(0),
             ..WriteOptions::default()
         };
+        let failing = futures::stream::iter(vec![Err(anyhow::anyhow!("never pulled"))]);
+        write_all_writer_with(&mut buf, Format::Jsonl, &options, failing)
+            .await
+            .unwrap();
+    }
+
+    /// A negative size fails as `islice` does, before any record is pulled.
+    #[tokio::test]
+    async fn negative_chunk_size_fails_as_islice_does() {
+        let mut buf: Vec<u8> = Vec::new();
+        let options = WriteOptions {
+            chunk_size: Some(-1),
+            ..WriteOptions::default()
+        };
         let err = write_all_writer_with(&mut buf, Format::Jsonl, &options, stream_of(vec![]))
             .await
             .unwrap_err();
-        assert!(err.to_string().contains("--chunk-size"), "{err:#}");
+        assert_eq!(err.to_string(), ISLICE_STOP_ERROR);
+        assert!(buf.is_empty());
+        let options = WriteOptions {
+            chunk_size: Some(-2),
+            ..WriteOptions::default()
+        };
+        let err = write_all_writer_with(&mut buf, Format::Jsonl, &options, stream_of(vec![]))
+            .await
+            .unwrap_err();
+        assert_eq!(err.to_string(), ISLICE_INDICES_ERROR);
     }
 
     /// `-O`: every output receives the same records in its own format.

@@ -160,8 +160,15 @@ struct MapDataArgs {
     output_format: String,
 
     /// Number of records to process per chunk (for streaming output).
-    #[arg(long = "chunk-size", value_name = "N", default_value_t = 1000)]
-    chunk_size: usize,
+    // PARITY: click's `INT` accepts any integer; `0` and negative sizes reach
+    // `more_itertools.chunked` (see `MultiStreamWriter::write_all`).
+    #[arg(
+        long = "chunk-size",
+        value_name = "N",
+        default_value_t = 1000,
+        allow_negative_numbers = true
+    )]
+    chunk_size: i64,
 
     /// Table name for DuckDB output. Defaults to the output file's stem.
     #[arg(long = "table-name", value_name = "NAME")]

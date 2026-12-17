@@ -1130,6 +1130,25 @@ pub async fn run_pipeline_with_options(
     // the writer pulls the first chunk (engine.py L138): after the identifier, input-path and
     // output checks above, and before "No input data", any constants-only block or any row.
     // Single-object input reads it per object (see `CompiledPlan::transform_segment`).
+    //
+    // PARITY: `chunked(transform_iter, n)` with `n <= 0` never pulls the generator
+    // (`--chunk-size 0` yields no chunk; a negative size fails in `islice` first), so
+    // nothing past this point runs: no derived specification, no "No input data", no
+    // block. The writer opens each output and writes its empty framing, or fails.
+    if streaming_input && config.write_options.chunk_size.is_some_and(|n| n <= 0) {
+        let nothing = futures::stream::empty::<Result<Value>>();
+        // No context: upstream's `ValueError` from `islice` is the whole message.
+        write_stream_to_output(&config.out_path, out_format, &write_options, nothing).await?;
+        if identifier_errors > 0 {
+            anyhow::bail!("{identifier_errors} transformation error(s)");
+        }
+        return Ok(PipelineStats {
+            rows_in: 0,
+            rows_out: 0,
+            elapsed: start.elapsed(),
+            rows_per_sec: 0.0,
+        });
+    }
     if streaming_input {
         plan.check_derived_specification()?;
     }

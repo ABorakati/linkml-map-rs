@@ -231,7 +231,8 @@ The pin-drift reviews [`upstream-sync-2026-10-27.md`](upstream-sync-2026-10-27.m
   `!!python/complex '1.7e-16+2.83j'` (the full `yaml.Dumper`, which also emits `!!python/tuple`/`!!set`, and a file
   `safe_load` then refuses) and the delimited writers write `str(z)`. An integer above 4300 digits likewise aborts
   every writer with CPython's `ValueError: Exceeds the limit (4300 digits)`.
-- `-O` is silently ignored for single-object input; `chunked(it, 0)` (`--chunk-size 0`) drops all output.
+- `-O` is silently ignored for single-object input; `chunked(it, 0)` (`--chunk-size 0`) drops all output without reading any row, and a negative size
+  surfaces as `islice`'s `ValueError` (click's `INT` should be `IntRange(min=1)`). The port mirrors both.
 
 ## derive-schema (`SchemaMapper`)
 
