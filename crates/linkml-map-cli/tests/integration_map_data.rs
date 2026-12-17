@@ -75,16 +75,10 @@ class_derivations:
     )
     .expect("writing spec");
 
-    let input = dir.join("input.yaml");
-    std::fs::write(
-        &input,
-        r#"- id: bad
-  age: not-a-number
-- id: good
-  age: "7"
-"#,
-    )
-    .expect("writing input");
+    // A table: rows are mapped one by one (upstream `_map_data_streaming`). A YAML
+    // list would be single-object input, which upstream returns unchanged.
+    let input = dir.join("input.tsv");
+    std::fs::write(&input, "id\tage\nbad\tnot-a-number\ngood\t7\n").expect("writing input");
 
     (schema, spec, input)
 }
@@ -102,7 +96,7 @@ fn continue_on_error_config(
         target_schema: Some(schema.to_string_lossy().into_owned()),
         output: output.to_string_lossy().into_owned(),
         source_class: Some("Person".to_owned()),
-        input_format: "yaml".to_owned(),
+        input_format: "auto".to_owned(),
         output_format: "json".to_owned(),
         workers: 1,
         unordered: false,

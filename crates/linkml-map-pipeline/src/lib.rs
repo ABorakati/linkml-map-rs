@@ -229,6 +229,9 @@ pub struct CompiledPlan {
     /// Emit records whose identifier is neither derived nor minted instead of
     /// failing (`--continue-on-error`; see [`CompiledPlan::missing_identifiers`]).
     emit_without_identifiers: bool,
+    /// The `induce_missing_values` error of a single-object plan, raised only when
+    /// the object is mapped through a derivation (see [`Self::deferred_spec_error`]).
+    deferred_induced_range_error: Option<String>,
 }
 
 /// Whether any slot derivation of `cd` (nested class derivations included) has a
@@ -328,6 +331,24 @@ impl CompiledPlan {
         target_schema_path: Option<&Path>,
         source_class_hint: Option<&str>,
     ) -> Result<Self> {
+        Self::load_with(
+            spec_path,
+            schema_path,
+            target_schema_path,
+            source_class_hint,
+            false,
+        )
+    }
+
+    /// [`Self::load`]; with `single_object`, an `induce_missing_values` error is
+    /// kept for [`Self::deferred_spec_error`] instead of failing the load.
+    fn load_with(
+        spec_path: &Path,
+        schema_path: &Path,
+        target_schema_path: Option<&Path>,
+        source_class_hint: Option<&str>,
+        single_object: bool,
+    ) -> Result<Self> {
         // Load + normalise the transformation spec first so we can extract
         // source_schema_patches before loading the source schema.
         let mut spec = load_transform_spec(spec_path)
@@ -344,7 +365,16 @@ impl CompiledPlan {
         // PARITY: `derived_specification` runs `induce_missing_values` before join synthesis,
         // and before any row: its range inference raises `ValueError` for a slot derivation
         // whose `populated_from` names no slot of its block's source class.
-        linkml_map_core::normalize::check_induced_ranges(&spec, source_provider.as_ref())?;
+        // PARITY: `derived_specification` is lazy, and `_map_data_single` first reads it in
+        // `map_object`'s derivation lookup (`_pre_flight_validate` only reports its error), so
+        // for single-object input the error waits for an object that is mapped.
+        let deferred_induced_range_error =
+            match linkml_map_core::normalize::check_induced_ranges(&spec, source_provider.as_ref())
+            {
+                Ok(()) => None,
+                Err(e) if single_object => Some(e.to_string()),
+                Err(e) => return Err(e.into()),
+            };
 
         // Synthesize implicit cross-table joins ONCE, now that the source schema
         // is available — mirrors upstream `Transformer.derived_specification`,
@@ -446,7 +476,26 @@ impl CompiledPlan {
             source_class_hint: source_class_hint.map(str::to_owned),
             content_ids,
             emit_without_identifiers: false,
+            deferred_induced_range_error,
         })
+    }
+
+    /// The deferred `induce_missing_values` error of a single-object plan, if mapping
+    /// `row` reads the derived specification.
+    ///
+    /// PARITY: `map_object` returns a value of a type unchanged and a non-dict for a
+    /// class unchanged without touching the specification; a dict (`_get_class_derivation`)
+    /// and a value of an enum (`_enum_derivations_from`) read `derived_specification`.
+    fn deferred_spec_error(&self, row: &Value, source_type: Option<&str>) -> Result<()> {
+        let Some(message) = &self.deferred_induced_range_error else {
+            return Ok(());
+        };
+        let reads_spec = matches!(row, Value::Map(_))
+            || source_type.is_some_and(|t| self.source_provider.has_enum(t));
+        if reads_spec {
+            anyhow::bail!("{message}");
+        }
+        Ok(())
     }
 
     /// Whether the spec has any block that reads a table. A spec made only of
@@ -604,9 +653,9 @@ impl CompiledPlan {
             // which rejects a key the schema does not know even if the spec reads no reference.
             None => {
                 let source_type = self.single_object_type();
-                engine
-                    .check_indexable(&row, self.source_class_hint.as_deref())
-                    .and_then(|()| engine.map_object(&row, source_type.as_deref()))
+                engine.check_indexable(&row, self.source_class_hint.as_deref())?;
+                self.deferred_spec_error(&row, source_type.as_deref())?;
+                engine.map_object(&row, source_type.as_deref())
             }
         }
         .map_err(anyhow::Error::from)
@@ -640,9 +689,9 @@ impl CompiledPlan {
             ),
             None => {
                 let source_type = self.single_object_type();
-                engine
-                    .check_indexable(row, self.source_class_hint.as_deref())
-                    .and_then(|()| engine.map_object_with_index(row, source_type.as_deref(), index))
+                engine.check_indexable(row, self.source_class_hint.as_deref())?;
+                self.deferred_spec_error(row, source_type.as_deref())?;
+                engine.map_object_with_index(row, source_type.as_deref(), index)
             }
         }
         .map_err(anyhow::Error::from)
@@ -911,12 +960,18 @@ pub async fn run_pipeline_with_options(
         None
     };
 
+    // PARITY: cli.py::map_data — only tabular (`.tsv`/`.csv`) input or a directory streams
+    // (`_map_data_streaming`); any other input is single-object input (`_map_data_single`).
+    let source_is_dir = Path::new(&config.source_path).is_dir();
+    let streaming_input = source_is_dir || is_tabular_path(&config.source_path);
+
     // ── 1. Compile plan (once) ────────────────────────────────────────────────
-    let mut plan = CompiledPlan::load(
+    let mut plan = CompiledPlan::load_with(
         Path::new(&config.spec_path),
         Path::new(&config.schema_path),
         config.target_schema_path.as_deref().map(Path::new),
         config.source_class.as_deref(),
+        !streaming_input,
     )
     .context("compiling plan")?;
     plan.set_strict(config.strict);
@@ -943,8 +998,6 @@ pub async fn run_pipeline_with_options(
     // or a directory; single-object input goes through `_map_data_single`.
     // They are built here, on this thread, before any worker starts, so each
     // appears exactly once whatever the worker count, chunking or ordering.
-    let source_is_dir = Path::new(&config.source_path).is_dir();
-    let streaming_input = source_is_dir || is_tabular_path(&config.source_path);
     let constants = if streaming_input {
         plan.constant_block_values(continue_on_error)?
     } else {
@@ -963,7 +1016,7 @@ pub async fn run_pipeline_with_options(
         if config.out_path == "-" {
             Format::Yaml
         } else {
-            Format::from_path(&config.out_path).unwrap_or(Format::Yaml)
+            Format::from_output_path(&config.out_path).unwrap_or(Format::Yaml)
         }
     });
 
@@ -1034,11 +1087,17 @@ pub async fn run_pipeline_with_options(
         // in single-file mode too, where only the file's own table is "in" the loader.
         (steps, Some(loader), false)
     } else {
-        let format = config
-            .source_format
-            .map(Ok)
-            .unwrap_or_else(|| Format::from_path(&config.source_path))
-            .with_context(|| format!("detecting source format for {}", config.source_path))?;
+        // PARITY: cli.py::map_data — `_map_data_single` reads any extension (`.txt`, none,
+        // `.tab`) with `yaml.safe_load`, then `json.loads`. `.jsonl`/`.ndjson` is the Rust
+        // extension: streamed line by line.
+        let format =
+            config
+                .source_format
+                .unwrap_or_else(|| match Format::from_path(&config.source_path) {
+                    Ok(Format::Jsonl) => Format::Jsonl,
+                    Ok(Format::Json) => Format::Json,
+                    _ => Format::Yaml,
+                });
         let segment = RowSegment {
             block: None,
             table: plan.source_class.clone(),
@@ -1061,8 +1120,10 @@ pub async fn run_pipeline_with_options(
         let primary = (config.out_path != "-").then(|| Path::new(&config.out_path));
         validate_additional_outputs(primary, &write_options)?;
     }
-    // The JSONL fast paths bypass the stream writers, so they cannot fan out to `-O`.
-    let fast_paths_ok = single_object || write_options.additional_outputs.is_empty();
+    // The JSONL fast paths bypass the stream writers, so they cannot fan out to `-O`, nor
+    // write single-object input, whose one value goes to `dump_output` (a list one item per
+    // line, `None` an error, and nothing at all for a failed object).
+    let fast_paths_ok = !single_object && write_options.additional_outputs.is_empty();
 
     // ── 3. Run ───────────────────────────────────────────────────────────────
     //

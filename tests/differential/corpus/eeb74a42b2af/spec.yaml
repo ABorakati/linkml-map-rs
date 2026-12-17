@@ -1,0 +1,7 @@
+id: https://example.org/so-transform
+class_derivations:
+  Out:
+    populated_from: Rec
+    slot_derivations:
+      ident: {populated_from: id}
+      label: {expr: "a + '!'"}

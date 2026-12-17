@@ -49,16 +49,57 @@ const TAG_PREFIX: &str = "tag:yaml.org,2002:";
 /// [`LoadError::Value`] for the plain Python exceptions its constructors raise.
 pub fn safe_load_all(text: &str) -> Result<Vec<Value>, LoadError> {
     let text = prepare(text)?;
-    let mut builder = Builder::default();
     let mut parser = Parser::new(&text);
+    let events = std::iter::from_fn(|| parser.next_event().map_err(LoadError::Yaml).transpose());
+    construct(&text, events)
+}
+
+/// `yaml.safe_load`: the one document of the text, `None` (here [`Value::Null`])
+/// when it has none.
+///
+/// PARITY: PyYAML's `Composer.get_single_node` composes the first document, then
+/// requires the end of the stream, and only then constructs the document. So a
+/// second document (a trailing `---` included) is a `ComposerError` ("expected a
+/// single document in the stream"), a `yaml.YAMLError`, even when constructing the
+/// first document would have raised a plain Python exception.
+///
+/// # Errors
+/// As [`safe_load_all`], plus [`LoadError::Yaml`] for a second document.
+pub fn safe_load(text: &str) -> Result<Value, LoadError> {
+    let text = prepare(text)?;
+    let mut parser = Parser::new(&text);
+    let mut events = Vec::new();
+    let mut has_document = false;
     while let Some(event) = parser.next_event().map_err(LoadError::Yaml)? {
-        builder.on_event(event);
+        if matches!(event, Event::DocumentStart) {
+            if has_document {
+                return Err(LoadError::Yaml(
+                    "expected a single document in the stream; but found another document"
+                        .to_owned(),
+                ));
+            }
+            has_document = true;
+        }
+        events.push(event);
+    }
+    let mut documents = construct(&text, events.into_iter().map(Ok))?;
+    Ok(documents.pop().unwrap_or(Value::Null))
+}
+
+/// Build the documents of `events` (parsed from `text`), stopping at the first error.
+fn construct(
+    text: &str,
+    events: impl IntoIterator<Item = Result<Event, LoadError>>,
+) -> Result<Vec<Value>, LoadError> {
+    let mut builder = Builder::default();
+    for event in events {
+        builder.on_event(event?);
         if let Some(error) = builder.error.take() {
             return Err(error);
         }
     }
     if text.contains('\t') {
-        reject_stray_tabs(&text, &builder.scalar_spans)?;
+        reject_stray_tabs(text, &builder.scalar_spans)?;
     }
     Ok(builder.documents)
 }
@@ -99,13 +140,16 @@ fn prepare(text: &str) -> Result<String, LoadError> {
 }
 
 /// PyYAML's scanner only skips *spaces* between tokens: a tab anywhere but inside
-/// a scalar or a comment is `ScannerError: found character '\t' that cannot
+/// a quoted or block scalar or a comment is `ScannerError: found character '\t' that cannot
 /// start any token` (also after a plain scalar, `a: 1<TAB>`). libyaml allows tabs
 /// in flow context and after `:`/`-`, so a tab-indented JSON document, which
 /// PyYAML rejects (and `cli.py` then reads as JSON), would otherwise be read as
 /// YAML here and give different numbers (`1e5` is a string in YAML 1.1).
 ///
-/// `spans` are the character ranges of every scalar, in document order.
+/// A plain scalar ends at a tab (`scan_plain`), so `k: a<TAB>b` fails too.
+///
+/// `spans` are the character ranges of every quoted and block scalar, in
+/// document order.
 fn reject_stray_tabs(text: &str, spans: &[(usize, usize)]) -> Result<(), LoadError> {
     let mut spans = spans.iter().peekable();
     let mut in_comment = false;
@@ -163,7 +207,8 @@ struct Builder {
     /// Anchors of the current document and the value each one named.
     anchors: HashMap<String, Value>,
     documents: Vec<Value>,
-    /// Character ranges of the scalars seen so far (see [`reject_stray_tabs`]).
+    /// Character ranges of the quoted and block scalars seen so far (see
+    /// [`reject_stray_tabs`]).
     scalar_spans: Vec<(usize, usize)>,
     error: Option<LoadError>,
 }
@@ -262,9 +307,14 @@ impl Builder {
                 tag,
                 value,
                 plain_implicit,
+                plain,
                 span,
             } => {
-                self.scalar_spans.push(span);
+                // PARITY: PyYAML's `scan_plain` ends a plain scalar at a tab, which then
+                // starts no token, so a tab is allowed only inside a quoted or block scalar.
+                if !plain {
+                    self.scalar_spans.push(span);
+                }
                 self.scalar(&value, plain_implicit, anchor, tag.as_deref());
             }
             Event::SequenceStart { anchor, tag } => self.start(
@@ -459,6 +509,49 @@ mod tests {
             safe_load_all("a: 2024-13-45\n"),
             Err(LoadError::Value(_))
         ));
+    }
+
+    /// `yaml.safe_load`: one document or none; a second one is a `ComposerError`
+    /// (a `YAMLError`), even when the first would raise a `ValueError`.
+    #[test]
+    fn safe_load_takes_exactly_one_document() {
+        assert_eq!(safe_load("").unwrap(), Value::Null);
+        assert_eq!(safe_load("# only a comment\n").unwrap(), Value::Null);
+        assert_eq!(json(&safe_load("---\na: 1\n...\n").unwrap()), r#"{"a":1}"#);
+        for text in [
+            "a: 1\n---\nb: 2\n",
+            "a: 1\n---\n",
+            "a: 2024-13-45\n---\nb: 1\n",
+        ] {
+            assert!(
+                matches!(safe_load(text), Err(LoadError::Yaml(_))),
+                "{text:?}"
+            );
+        }
+        assert!(matches!(
+            safe_load("a: 2024-13-45\n"),
+            Err(LoadError::Value(_))
+        ));
+    }
+
+    /// PyYAML's `scan_plain` stops a plain scalar at a tab, which starts no token;
+    /// quoted and block scalars and comments may hold tabs.
+    #[test]
+    fn a_tab_in_a_plain_scalar_is_a_scanner_error() {
+        for text in [
+            "k: a\tb\n",
+            "id\ta\nr1\tx\n",
+            "- a\n-\tb\n",
+            "k: a\n  \tb\n",
+        ] {
+            assert!(
+                matches!(safe_load_all(text), Err(LoadError::Yaml(_))),
+                "{text:?}"
+            );
+        }
+        assert_eq!(json(&load("k: 'a\tb'\n")), r#"{"k":"a\tb"}"#);
+        assert_eq!(json(&load("k: |\n  a\tb\n")), r#"{"k":"a\tb\n"}"#);
+        assert_eq!(json(&load("k: a # c\td\n")), r#"{"k":"a"}"#);
     }
 
     // `yaml.safe_load('a: !!timestamp "2024-01-01\\n"')` is

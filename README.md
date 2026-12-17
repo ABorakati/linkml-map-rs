@@ -137,7 +137,8 @@ this is a behaviour change for existing users.)
 Output follows upstream `linkml-map` byte for byte where it can: JSON, JSONL and
 YAML drop `null` slots, stream YAML is a key-sorted multi-document stream, and
 CSV/TSV flatten nested objects with `__`. `-f/--output-format` overrides the
-format inferred from the output extension (YAML when there is neither), `-O FILE`
+format inferred from the output extension (upstream's list: `.yaml`, `.yml`, `.json`,
+`.jsonl`, `.tsv`, `.csv`, `.parquet`, `.duckdb`; YAML for any other or none), `-O FILE`
 (repeatable) writes further copies in other formats, and `--chunk-size N` sets the
 records written per chunk. `--source-class` is accepted as an alias of
 `--source-type`.
@@ -145,11 +146,23 @@ records written per chunk. `--source-class` is accepted as an alias of
 Input is read as upstream reads it. YAML data and transformation specs are YAML 1.1
 (PyYAML `safe_load`): an unquoted `yes`/`on` is a boolean, `017` the integer 15,
 `1_000` 1000, `1:30` 90 and `2024-01-01` a date (written back unquoted in YAML), while
-`1e3`, `0o7` and `1.0e20` are strings. A single `.json`/`.yaml` file goes through that
-loader first and falls back to JSON. TSV/CSV rows follow linkml's `TsvLoader`/`CsvLoader`
+`1e3`, `0o7` and `1.0e20` are strings. TSV/CSV rows follow linkml's `TsvLoader`/`CsvLoader`
 (Python `csv` rules: universal newlines, spaces after a delimiter skipped, a byte-order
 mark kept in the first header; empty cells dropped, short rows padded with null), and
 columns whose source range is numeric are read with `int()`, then `float()`.
+
+Any input that is neither a `.tsv`/`.csv` file nor a directory is *single-object* input,
+whatever its extension (`.yaml`, `.json`, `.txt`, `.tab`, none): the whole file is one
+value, read by the YAML loader (one document only) or else as JSON, and handed to the
+transformer as it is. A dict is mapped; a top-level list or a scalar is written unchanged;
+`null` (an empty file too) is upstream's `No output to be printed` error; and nothing is
+written, not even an empty output file, when the object fails.
+
+**Extension:** a `.jsonl`/`.ndjson` file is streamed one record per line and written by the
+stream writers, as a table is. Upstream reads it as one single-object document, so it
+rejects any file of two or more lines and writes a one-line file with its single-object
+writer (a JSON object rather than a one-item list). The differential corpus records this
+as a `rust-extension` divergence.
 
 Parquet and DuckDB output (`-f parquet`, `-f duckdb`, or a `.parquet`/`.duckdb`
 output extension) is built by DuckDB from the staged JSONL, so nested objects
@@ -372,8 +385,9 @@ directory the file with that stem (`.tsv`, `.csv`, `.yaml`, `.yml`, `.json`, the
 file stem. A block with no table is skipped, and the run fails ("No input data for
 any class derivation") when none has one. `is_a`/`mixins` inheritance, including
 inherited `joins`, applies to every block. Blocks run one after another; rows
-within a block are transformed in parallel. Single YAML/JSON/JSONL input is
-single-object input (one source class, as upstream's `map-data`).
+within a block are transformed in parallel. Any other input is
+single-object input (one source class, as upstream's `map-data`; JSONL is streamed by line,
+see [Quickstart](#cli)).
 
 **Not implemented** (out of scope): spec→Python/SQL compilation and JSON-schema
 validation of output.

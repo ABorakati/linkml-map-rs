@@ -52,6 +52,33 @@ impl Format {
         }
     }
 
+    /// The output format upstream infers from a file's extension
+    /// (`output_streams.EXTENSION_FORMAT_MAP`, matched case-insensitively), or
+    /// `None` for an extension it does not list.
+    ///
+    /// PARITY: unlike [`Format::from_path`] this knows no `.tab` or `.ndjson`, so
+    /// `-o out.tab` is YAML (`map_data`'s fallback) and `-O extra.tab` an error.
+    ///
+    /// ```
+    /// # use linkml_map_io::format::Format;
+    /// assert_eq!(Format::from_output_path("out.TSV"), Some(Format::Tsv));
+    /// assert_eq!(Format::from_output_path("out.tab"), None);
+    /// assert_eq!(Format::from_output_path("out.ndjson"), None);
+    /// ```
+    pub fn from_output_path(path: impl AsRef<Path>) -> Option<Self> {
+        let ext = path.as_ref().extension()?.to_str()?.to_ascii_lowercase();
+        match ext.as_str() {
+            "yaml" | "yml" => Some(Format::Yaml),
+            "json" => Some(Format::Json),
+            "jsonl" => Some(Format::Jsonl),
+            "tsv" => Some(Format::Tsv),
+            "csv" => Some(Format::Csv),
+            "parquet" => Some(Format::Parquet),
+            "duckdb" => Some(Format::DuckDb),
+            _ => None,
+        }
+    }
+
     /// The canonical file extension for this format.
     pub fn extension(self) -> &'static str {
         match self {

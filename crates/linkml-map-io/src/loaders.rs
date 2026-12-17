@@ -27,7 +27,7 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 
 use crate::delimited::{CsvReader, DictReader, NewlineTranslator};
 use crate::format::Format;
-use crate::yaml_load::safe_load_all;
+use crate::yaml_load::{safe_load, safe_load_all};
 
 // ─── Public API ─────────────────────────────────────────────────────────────
 
@@ -348,7 +348,9 @@ async fn read_text(path: &Path) -> Result<String> {
 ///
 /// PARITY (extension): `yaml.safe_load` rejects a multi-document stream
 /// (`ComposerError: expected a single document`); reading one back is useful
-/// for round trips, and no valid upstream input is affected.
+/// for round trips, and no valid upstream input is affected. This is the
+/// `DataLoader` path (a `.yaml` table in a directory) only: single-object input
+/// follows `safe_load` ([`load_stream_single_object`]).
 fn yaml_documents(text: &str) -> std::result::Result<Vec<Value>, LoadError> {
     let mut docs = safe_load_all(text)?;
     if docs.len() > 1 {
@@ -372,9 +374,16 @@ async fn yaml_stream(path: impl AsRef<Path>) -> Result<BoxStream<'static, Result
 
 // ─── Single-object input (`map-data FILE.yaml|FILE.json`) ─────────────────────
 
-/// Open a `.yaml` / `.json` file the way `cli.py::_map_data_single` does:
+/// Open a single-object input file the way `cli.py::_map_data_single` does:
 /// `yaml.safe_load` first, then `json.loads` when PyYAML raises a
-/// `yaml.YAMLError`.
+/// `yaml.YAMLError`. The stream holds exactly one item, the loaded value as it
+/// is, which `map_object` then receives whole.
+///
+/// PARITY: a top-level list is that one value, not one item per element: upstream
+/// hands the list itself to `map_object`, which returns it unchanged. A second
+/// YAML document is `safe_load`'s `ComposerError`, so a multi-document file is
+/// read as JSON and fails there (`JSONDecodeError`); an empty file, a null
+/// document or one of comments is `None`.
 ///
 /// JSON therefore goes through the YAML 1.1 loader whenever PyYAML accepts it,
 /// which changes some values: `1e5` and `1E+5` (an exponent with no `.`) are
@@ -384,7 +393,8 @@ async fn yaml_stream(path: impl AsRef<Path>) -> Result<BoxStream<'static, Result
 ///
 /// Directory and tabular input does not take this path: `DataLoader` reads
 /// `.json` with `json.load` and `.yaml` with `yaml.safe_load`
-/// ([`load_stream_with_numeric_hints`]).
+/// ([`load_stream_with_numeric_hints`]). Neither does `.jsonl`, which is
+/// streamed line by line (a Rust extension): only YAML and JSON are read here.
 pub async fn load_stream_single_object(
     path: impl AsRef<Path>,
     format: Format,
@@ -394,17 +404,16 @@ pub async fn load_stream_single_object(
         return load_stream_with_numeric_hints(path, format, NumericColumnHints::new()).await;
     }
     let text = read_text(path).await?;
-    let items = match yaml_documents(&text) {
-        Ok(items) => items,
+    let value = match safe_load(&text) {
+        Ok(value) => value,
         Err(LoadError::Value(msg)) => anyhow::bail!("{path:?}: {msg}"),
         Err(LoadError::Yaml(yaml_error)) => {
-            let json = linkml_map_core::value::parse_json(&text).map_err(|json_error| {
+            linkml_map_core::value::parse_json(&text).map_err(|json_error| {
                 anyhow::anyhow!("{path:?}: {yaml_error}; as JSON: {json_error}")
-            })?;
-            values_of(json)
+            })?
         }
     };
-    Ok(stream::iter(items.into_iter().map(Ok)).boxed())
+    Ok(stream::iter([Ok(value)]).boxed())
 }
 
 /// Collect [`load_stream_single_object`].

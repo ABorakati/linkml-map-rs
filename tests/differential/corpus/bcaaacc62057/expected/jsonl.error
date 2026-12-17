@@ -1,0 +1,5 @@
+{
+  "exit_code": 1,
+  "class": "JSONDecodeError",
+  "message": "Extra data: line 2 column 1 (char 23)"
+}

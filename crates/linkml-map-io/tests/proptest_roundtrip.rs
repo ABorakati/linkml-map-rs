@@ -270,8 +270,13 @@ proptest! {
     }
 
     /// `dump_output` (the single-object path) never emits a null map value in JSON/YAML.
+    /// A top-level `None` is upstream's `ValueError: No output to be printed`.
     #[test]
     fn dump_output_has_no_null_map_values(v in arb_lossless()) {
+        if v.is_null() {
+            prop_assert!(dump_output(&v, Format::Json).is_err());
+            return Ok(());
+        }
         let json = dump_output(&v, Format::Json).unwrap();
         let parsed: Value = serde_json::from_str(&json).unwrap();
         prop_assert!(no_null_map_values(&parsed), "null in {json}");

@@ -21,8 +21,10 @@
 //! Upstream's `map-data` only streams for tabular or directory input; a single
 //! YAML/JSON object goes through `dump_output` instead.  Set
 //! [`WriteOptions::single_object`] to mirror that: the whole result is buffered
-//! and rendered by [`dump_output`] (one object → a mapping, several → a list;
-//! YAML keeps key order and drops nulls *and* empty containers).
+//! and rendered by [`dump_output`] (one value as itself, several as a list,
+//! none, after a failed object, not at all; YAML keeps key order and drops
+//! nulls *and* empty containers). The output file is created only once the text
+//! is built, as upstream opens it only after `dump_output` has rendered it.
 //!
 //! The writers consume an async `Stream<Item = Result<Value>>` (or a
 //! `Vec<Value>` via the [`write_vec`] helper).
@@ -638,7 +640,15 @@ async fn fan_out(
 /// * JSONL: one line per list item (or one line for an object).
 /// * CSV/TSV: flattened rows, header = union of keys in first-seen order,
 ///   cells rendered with Python's `str()` and **not** quoted.
+///
+/// # Errors
+/// `None` (a [`Value::Null`]) is `ValueError: No output to be printed` in every
+/// format, as upstream checks it first; otherwise what the format raises.
 pub fn dump_output(data: &Value, format: Format) -> Result<String> {
+    // PARITY: cli.py::dump_output — `if output_data is None: raise ValueError(...)`.
+    if data.is_null() {
+        bail!("ValueError: No output to be printed");
+    }
     Ok(match format {
         Format::Yaml => {
             // PARITY: cli.py::dump_output — `dump_yaml(_strip_empty(data), sort_keys=False)`.
@@ -719,12 +729,14 @@ fn dump_delimited(data: &Value, separator: &str) -> Result<String> {
 }
 
 /// The value `dump_output` receives for buffered results: a lone object as
-/// itself, otherwise the list.
-fn single_object_value(mut items: Vec<Value>) -> Value {
-    if items.len() == 1 {
-        items.remove(0)
-    } else {
-        Value::List(items)
+/// itself, otherwise the list. `None` for no item at all: single-object input
+/// is one value, so an empty stream means its transformation failed (and was
+/// skipped under `--continue-on-error`), when upstream writes nothing.
+fn single_object_value(mut items: Vec<Value>) -> Option<Value> {
+    match items.len() {
+        0 => None,
+        1 => Some(items.remove(0)),
+        _ => Some(Value::List(items)),
     }
 }
 
@@ -754,10 +766,11 @@ where
     let path = path.as_ref();
     if options.single_object && format.is_columnar() {
         // PARITY: cli.py::_dump_columnar — the object (or list of objects) goes
-        // through the same writer as one chunk.
+        // through the same writer as one chunk; nothing at all when it failed.
         let rows = match collect_single_object(stream).await? {
-            Value::List(rows) => rows,
-            row => vec![row],
+            None => return Ok(()),
+            Some(Value::List(rows)) => rows,
+            Some(row) => vec![row],
         };
         let outputs = vec![(
             make_stream_writer(format, options.table_name.as_deref())?,
@@ -769,11 +782,16 @@ where
             .await;
     }
     if options.single_object {
+        // PARITY: cli.py::dump_output — the text is built before the file is opened,
+        // so a failed object or a failed dump leaves no output file.
+        let Some(text) = single_object_text(format, stream).await? else {
+            return Ok(());
+        };
         let file = File::create(path)
             .await
             .with_context(|| format!("creating {path:?}"))?;
         let mut sink: BoxedSink<'_> = Box::new(file);
-        return write_single_object(&mut sink, format, stream).await;
+        return write_text(&mut sink, &text).await;
     }
     let mut outputs: Vec<(Box<dyn StreamWriter>, Target<'_>)> = vec![(
         make_stream_writer(format, options.table_name.as_deref())?,
@@ -815,8 +833,11 @@ where
         bail!(columnar_needs_file(format));
     }
     if options.single_object {
+        let Some(text) = single_object_text(format, stream).await? else {
+            return Ok(());
+        };
         let mut sink: BoxedSink<'_> = Box::new(writer);
-        return write_single_object(&mut sink, format, stream).await;
+        return write_text(&mut sink, &text).await;
     }
     let mut outputs: Vec<(Box<dyn StreamWriter>, Target<'_>)> = vec![(
         make_stream_writer(format, options.table_name.as_deref())?,
@@ -861,7 +882,8 @@ fn additional_outputs(
         .additional_outputs
         .iter()
         .map(|path| {
-            let format = Format::from_path(path).map_err(|_| {
+            // PARITY: `EXTENSION_FORMAT_MAP.get(ext)`: no `.tab`/`.ndjson` aliases.
+            let format = Format::from_output_path(path).ok_or_else(|| {
                 let ext = path
                     .extension()
                     .and_then(|e| e.to_str())
@@ -915,7 +937,7 @@ fn resolve(path: &Path) -> PathBuf {
     }
 }
 
-async fn collect_single_object<S>(mut stream: S) -> Result<Value>
+async fn collect_single_object<S>(mut stream: S) -> Result<Option<Value>>
 where
     S: Stream<Item = Result<Value>> + Unpin,
 {
@@ -926,11 +948,18 @@ where
     Ok(single_object_value(items))
 }
 
-async fn write_single_object<S>(sink: &mut BoxedSink<'_>, format: Format, stream: S) -> Result<()>
+/// The `dump_output` text of the buffered result; `None` when there is no result.
+async fn single_object_text<S>(format: Format, stream: S) -> Result<Option<String>>
 where
     S: Stream<Item = Result<Value>> + Unpin,
 {
-    let text = dump_output(&collect_single_object(stream).await?, format)?;
+    collect_single_object(stream)
+        .await?
+        .map(|value| dump_output(&value, format))
+        .transpose()
+}
+
+async fn write_text(sink: &mut BoxedSink<'_>, text: &str) -> Result<()> {
     sink.write_all(text.as_bytes()).await?;
     sink.flush().await.context("flushing output")?;
     Ok(())

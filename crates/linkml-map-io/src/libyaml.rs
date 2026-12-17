@@ -40,6 +40,8 @@ pub(crate) enum Event {
         /// libyaml's `plain_implicit`: the implicit resolvers apply (a plain
         /// untagged scalar, or one tagged with the non-specific `!`).
         plain_implicit: bool,
+        /// Whether the scalar is written in the plain (unquoted, non-block) style.
+        plain: bool,
         /// Where the scalar's text lies in the input, as character offsets
         /// (libyaml's `start_mark.index..end_mark.index`).
         span: (usize, usize),
@@ -194,6 +196,7 @@ unsafe fn convert(event: &sys::yaml_event_t) -> Event {
                     tag: optional(scalar.tag),
                     value: String::from_utf8_lossy(bytes).into_owned(),
                     plain_implicit: scalar.plain_implicit,
+                    plain: scalar.style == sys::YAML_PLAIN_SCALAR_STYLE,
                     span: (
                         event.start_mark.index as usize,
                         event.end_mark.index as usize,

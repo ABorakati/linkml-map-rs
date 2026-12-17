@@ -1,0 +1,14 @@
+id: https://example.org/so
+name: so
+prefixes:
+  linkml: https://w3id.org/linkml/
+imports:
+  - linkml:types
+default_range: string
+classes:
+  Rec:
+    tree_root: true
+    attributes:
+      id:
+        identifier: true
+      a: {}

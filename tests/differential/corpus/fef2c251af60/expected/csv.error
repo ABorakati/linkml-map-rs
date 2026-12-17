@@ -1,0 +1,5 @@
+{
+  "exit_code": 1,
+  "class": "ValueError",
+  "message": "argument type <class 'list'> is not in the flattenalbe types (<class 'collections.abc.Mapping'>,)"
+}
