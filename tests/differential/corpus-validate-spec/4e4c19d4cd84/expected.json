@@ -1,0 +1,6 @@
+{
+  "exit_code": 0,
+  "stdout": "/tmp/dfz-case/spec.yaml: ok (with warnings)\n",
+  "stderr": "/tmp/dfz-case/spec.yaml:\n  source_schema: [warning] Could not load source schema '{'name': 'https://x'}': File \"<file>\", line 1, col 10: https://x: Not a valid NCName\n  target_schema: [warning] Could not load target schema 'id: https://example.org/t': <urlopen error unknown url type: id>\n",
+  "exception": null
+}

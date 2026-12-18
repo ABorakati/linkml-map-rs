@@ -24,6 +24,7 @@ use std::sync::OnceLock;
 type FastMap<K, V> = HashMap<K, V, foldhash::fast::RandomState>;
 type FastSet<K> = HashSet<K, foldhash::fast::RandomState>;
 
+use linkml_map_core::schema::imports::py_os_error;
 use linkml_map_core::schema::{
     ClassDef, EnumDef, PermissibleValue, RangeKind, SchemaError, SchemaProvider, SchemaResult,
     SlotDef, underscore,
@@ -35,8 +36,15 @@ use linkml_schemaview::schemaview::SchemaView;
 mod cyaml;
 mod imports;
 mod libyaml;
+mod schema_text;
+// gate:internal — linkml-runtime's URI checks, shared with the CLI; not binding-consumed.
+pub mod uri_validator;
 // gate:internal — error type for the CLI; the Python binding sees it as text.
 pub use imports::ImportError;
+// gate:internal — schema-loading helpers for the CLI, not binding-consumed.
+pub use schema_text::{
+    SchemaPyError, is_schema_text, is_schema_url, note_rawloader_imported, py_exception_str,
+};
 
 /// A [`SchemaProvider`] backed by the pure-Rust `linkml_schemaview` crate.
 ///
@@ -209,15 +217,67 @@ impl SchemaViewProvider {
         path: &Path,
         patch: Option<&serde_json::Value>,
     ) -> anyhow::Result<Self> {
+        // PARITY: `SchemaView(source)` takes a string `hbreader` deems data for the schema
+        // document itself (see [`schema_text`]).
+        let source = path.to_string_lossy();
+        if is_schema_text(&source) {
+            return Self::load_schema_text(&source, patch);
+        }
+        if is_schema_url(&source) {
+            return Self::load_schema_url(&source, patch);
+        }
         let loaded = load_schema_definition_from_path(path).map_err(|e| {
-            // A YAML or fetch error is upstream's own exception; keep it as the root cause.
-            if e.is::<SchemaYamlError>() || e.is::<SchemaFetchError>() {
+            // An exception of upstream's own is kept as the root cause.
+            if e.is::<SchemaYamlError>() || e.is::<SchemaPyError>() {
                 e.context(format!("failed to load schema from {}", path.display()))
             } else {
                 anyhow::anyhow!("failed to load schema from {}: {}", path.display(), e)
             }
         })?;
         Self::from_loaded(loaded, Some(path.to_string_lossy().into_owned()), patch)
+    }
+
+    /// `SchemaView(text)` of a string that is the schema document: it has no `source_file`,
+    /// so its imports resolve against the working directory, and YAML marks name the stream
+    /// `<file>`.
+    fn load_schema_text(text: &str, patch: Option<&serde_json::Value>) -> anyhow::Result<Self> {
+        if text.is_empty() {
+            return Err(schema_text::empty_source_error().into());
+        }
+        check_schema_yaml(text, "<file>")?;
+        let name = schema_text::check_schema_document(text, "<file>")?;
+        let loaded = load_schema_definition_from_str_named(text, name)
+            .map_err(|e| anyhow::anyhow!("failed to parse schema YAML: {}", e))?;
+        Self::from_loaded(loaded, None, patch)
+    }
+
+    /// `SchemaView(url)`: `hbopen`'s URL branch (`hbreader/__init__.py` L177-196) reads the
+    /// document with `urlopen`, and the URL it was read from (after redirects) is its
+    /// `source_file`, against which its imports resolve.
+    fn load_schema_url(url: &str, patch: Option<&serde_json::Value>) -> anyhow::Result<Self> {
+        let (text, location) = match url.strip_prefix("file://") {
+            // `urlopen` reads a `file:` URL from the local file system.
+            Some(path) => {
+                // `FileHandler.open_local_file` raises `URLError(exp, exp.filename)`.
+                let text = std::fs::read_to_string(path).map_err(|e| {
+                    SchemaPyError(format!(
+                        "urllib.error.URLError: <urlopen error {}>",
+                        py_os_error(&e, path)
+                    ))
+                })?;
+                (text, url.to_owned())
+            }
+            None => {
+                let fetched = schema_text::open_url(url)?;
+                (fetched.text, fetched.url)
+            }
+        };
+        check_schema_yaml(&text, &location)?;
+        let name = location.rsplit('/').next().unwrap_or(&location);
+        let name = schema_text::check_schema_document(&text, name)?;
+        let loaded = load_schema_definition_from_str_named(&text, name)
+            .map_err(|e| anyhow::anyhow!("failed to parse schema YAML: {}", e))?;
+        Self::from_loaded(loaded, Some(location), patch)
     }
 
     /// Load a LinkML schema from a YAML string.
@@ -397,43 +457,14 @@ impl SlotOrder {
 }
 
 fn load_schema_definition_from_path(path: &Path) -> anyhow::Result<LoadedSchema> {
+    let yaml = std::fs::read_to_string(path)?;
     let location = path.to_string_lossy();
-    // PARITY: `SchemaView(source)` hands an `http(s)` URL to `hbreader`, which reads it with
-    // `urlopen` (the imports' fetcher); its error escapes as it stands.
-    let yaml = if location.starts_with("http://") || location.starts_with("https://") {
-        linkml_map_core::schema::imports::fetch_url(&location)
-            .map_err(SchemaFetchError)?
-            .text
-    } else {
-        std::fs::read_to_string(path)?
-    };
-    check_schema_yaml(&yaml, &path.to_string_lossy())?;
-    load_schema_definition_from_str(&yaml)
+    check_schema_yaml(&yaml, &location)?;
+    // The stream's name is the file's path relative to its own directory.
+    let name = location.rsplit('/').next().unwrap_or(&location);
+    let name = schema_text::check_schema_document(&yaml, name)?;
+    load_schema_definition_from_str_named(&yaml, name)
 }
-
-/// A schema named by an `http(s)` URL that `urlopen` fails to read: `str(exc)` of urllib's
-/// error (`HTTP Error 404: <url>`, `<urlopen error [Errno 111] Connection refused>`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-// gate:internal — CLI error classification, not part of the binding-consumed surface.
-pub struct SchemaFetchError(pub String);
-
-impl SchemaFetchError {
-    /// The last line of upstream's traceback, `Type: str(exc)`.
-    pub fn py_line(&self) -> String {
-        match linkml_map_core::schema::imports::exception_class(&self.0) {
-            Some(class) => format!("{class}: {}", self.0),
-            None => self.0.clone(),
-        }
-    }
-}
-
-impl std::fmt::Display for SchemaFetchError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl std::error::Error for SchemaFetchError {}
 
 /// A schema file that `yaml.load(..., DupCheckYamlLoader)` rejects: the last line of
 /// upstream's traceback, `Type: str(exc)` (see [`cyaml`]).
@@ -466,7 +497,19 @@ fn check_schema_yaml(text: &str, location: &str) -> Result<(), SchemaYamlError> 
 }
 
 fn load_schema_definition_from_str(yaml: &str) -> anyhow::Result<LoadedSchema> {
+    load_schema_definition_from_str_named(yaml, None)
+}
+
+/// [`load_schema_definition_from_str`], naming the schema `name` when given (the name
+/// `rawloader` derives for a schema with none, see [`schema_text`]).
+fn load_schema_definition_from_str_named(
+    yaml: &str,
+    name: Option<String>,
+) -> anyhow::Result<LoadedSchema> {
     let mut value: serde_json::Value = serde_yaml::from_str(yaml)?;
+    if let (Some(name), Some(map)) = (name, value.as_object_mut()) {
+        map.insert("name".to_owned(), serde_json::Value::String(name));
+    }
     normalise_python_compatible_metaslots(&mut value, false);
     let prefix_order = value
         .get("prefixes")

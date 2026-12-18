@@ -1,0 +1,5 @@
+id: x
+source_schema:
+  name: "{'name': 'https://x'}"
+target_schema:
+  name: "id: https://example.org/t"

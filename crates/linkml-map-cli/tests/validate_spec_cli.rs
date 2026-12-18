@@ -477,3 +477,136 @@ fn builtin_types_need_the_import_and_slot_usage_adds_no_slot() {
         )
     );
 }
+
+const SOURCE_PERSON: &str = "id: https://example.org/src\nname: src\nclasses:\n  Person:\n    \
+                             attributes:\n      id: {}\n";
+const TARGET_AGENT: &str = "id: https://example.org/tgt\nname: tgt\nclasses:\n  Agent:\n    \
+                            attributes:\n      label: {}\n";
+
+/// Writes `schema.yaml` / `target.yaml` next to a spec that names them relatively.
+fn with_schemas(dir: &Path, spec: &str) -> String {
+    write(dir, "schema.yaml", SOURCE_PERSON);
+    write(dir, "target.yaml", TARGET_AGENT);
+    write(dir, "spec.yaml", spec)
+}
+
+/// The semantic phase reads the normalised dict (validator.py L1495-1506): a class
+/// derivation named `5` is reported under `class_derivations[5]`, and an unhashable name
+/// raises as `_collect_class_derivation_pool` (validator.py L601) does.
+#[test]
+fn semantic_checks_read_the_untyped_spec() {
+    let dir = tempfile::tempdir().unwrap();
+    let spec = with_schemas(
+        dir.path(),
+        "id: x\nsource_schema: {name: schema.yaml}\ntarget_schema: {name: target.yaml}\n\
+         class_derivations:\n- name: 5\n  populated_from: Nobody\n",
+    );
+    let r = run(files(&[&spec]));
+    assert_eq!(r.code, 1);
+    assert_eq!(
+        r.err,
+        format!(
+            "{spec}:\n  class_derivations[5]: [error] Target class '5' not found in target \
+             schema\n  class_derivations[5]: [error] Source class 'Nobody' (populated_from) not \
+             found in source schema\n"
+        )
+    );
+
+    let spec = with_schemas(
+        dir.path(),
+        "id: x\nsource_schema: {name: schema.yaml}\ntarget_schema: {name: target.yaml}\n\
+         class_derivations:\n- name: [[label]]\n  populated_from: Person\n",
+    );
+    let r = run(files(&[&spec]));
+    assert_eq!(r.code, 1);
+    assert_eq!(r.err, "Error: TypeError: unhashable type: 'list'\n");
+}
+
+/// `source_file or name` (validator.py L397-445): an empty `source_file` falls back to
+/// `name`, so the schema loads and the semantic checks run.
+#[test]
+fn empty_source_file_falls_back_to_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let spec = with_schemas(
+        dir.path(),
+        "id: x\nsource_schema: {name: schema.yaml, source_file: ''}\n\
+         target_schema: {name: target.yaml}\nclass_derivations:\n- name: Agent\n  \
+         populated_from: Nobody\n",
+    );
+    let r = run(files(&[&spec]));
+    assert_eq!(r.code, 1, "{}", r.out);
+    assert_eq!(
+        r.err,
+        format!(
+            "{spec}:\n  class_derivations[Agent]: [error] Source class 'Nobody' (populated_from) \
+             not found in source schema\n"
+        )
+    );
+}
+
+/// hbreader treats a non-file string as YAML text, and linkml-runtime checks the
+/// `SchemaDefinition` it builds: the reasons are reported as `str(exc)`.
+#[test]
+fn schema_load_failures_report_str_exc() {
+    let dir = tempfile::tempdir().unwrap();
+    let spec = write(
+        dir.path(),
+        "inline.yaml",
+        "id: x\nsource_schema: {name: \"{'name': 'https://x'}\"}\n",
+    );
+    let r = run(files(&[&spec]));
+    assert_eq!(r.code, 0);
+    assert_eq!(
+        r.err,
+        format!(
+            "{spec}:\n  source_schema: [warning] Could not load source schema '{{'name': \
+             'https://x'}}': File \"<file>\", line 1, col 10: https://x: Not a valid NCName\n"
+        )
+    );
+
+    let noid = write(dir.path(), "noid.yaml", "name: noid\n");
+    let broken = write(
+        dir.path(),
+        "broken.yaml",
+        "name: b\nid: https://x/b\nclasses: [\n",
+    );
+    let spec = write(
+        dir.path(),
+        "files.yaml",
+        "id: x\nsource_schema: {name: noid.yaml}\ntarget_schema: {name: broken.yaml}\n",
+    );
+    let r = run(files(&[&spec]));
+    assert_eq!(r.code, 0);
+    assert_eq!(
+        r.err,
+        format!(
+            "{spec}:\n  source_schema: [warning] Could not load source schema '{noid}': \
+             SchemaDefinition.id must be supplied\n  target_schema: [warning] Could not load \
+             target schema '{broken}': while parsing a flow node\ndid not find expected node \
+             content\n  in \"broken.yaml\", line 4, column 1\n"
+        )
+    );
+}
+
+/// `Path.exists()` raises an `OSError` other than `ENOENT`, `ENOTDIR`, `EBADF` and `ELOOP`
+/// (pathlib's `_ignore_error`): a schema name too long for the file system escapes from
+/// `_resolve_schema_path` (validator.py L427-433).
+#[test]
+fn an_unstattable_schema_name_raises() {
+    let dir = tempfile::tempdir().unwrap();
+    let name = "n".repeat(300);
+    let spec = write(
+        dir.path(),
+        "spec.yaml",
+        &format!("id: x\nsource_schema: {{name: {name}}}\n"),
+    );
+    let r = run(files(&[&spec]));
+    assert_eq!(r.code, 1);
+    assert_eq!(
+        r.err,
+        format!(
+            "Error: OSError: [Errno 36] File name too long: '{}'\n",
+            dir.path().join(&name).display()
+        )
+    );
+}

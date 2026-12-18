@@ -399,6 +399,43 @@ fn cross_table_no_shared_column_emits_warning() {
     );
 }
 
+/// PARITY: `resolve_join` (validator.py L1061, join_utils.py L142-145) prefers a shared
+/// subject-id column before `pick_join_key`, so columns that would be ambiguous still join
+/// on `dbGaP_Subject_ID`.
+#[test]
+fn cross_table_prefers_the_subject_key() {
+    let sv = InMemorySchemaBuilder::new()
+        .add_class(class("A"))
+        .add_slot("A", slot("a_id", true, false))
+        .add_slot("A", slot("dbGaP_Subject_ID", false, false))
+        .add_slot("A", slot("site", false, false))
+        .add_class(class("B"))
+        .add_slot("B", slot("b_id", true, false))
+        .add_slot("B", slot("dbGaP_Subject_ID", false, false))
+        .add_slot("B", slot("site", false, false))
+        .build();
+    let s = spec(json!({
+        "class_derivations": {
+            "A": {
+                "populated_from": "A",
+                "slot_derivations": {
+                    "b": {"class_derivations": {"B": {"populated_from": "B"}}}
+                },
+            }
+        }
+    }));
+    let msgs = validate_spec_semantics(&s, Some(&sv), None, false);
+    assert_eq!(msgs.len(), 1, "got {msgs:?}");
+    assert_eq!(msgs[0].severity, Severity::Info);
+    assert!(
+        msgs[0]
+            .message
+            .contains("implicit join will be synthesized on column 'dbGaP_Subject_ID'"),
+        "{}",
+        msgs[0].message
+    );
+}
+
 #[test]
 fn cross_table_ambiguous_emits_warning() {
     // A and B share two non-id columns (site, zone) — ambiguous.
@@ -429,7 +466,14 @@ fn cross_table_ambiguous_emits_warning() {
         .collect();
     assert_eq!(warns.len(), 1, "got {msgs:?}");
     assert!(warns[0].message.contains("multiple candidate join columns"));
-    assert!(warns[0].message.contains("'site', 'zone'"));
+    // PARITY: `resolve_join` joins the sorted candidates unquoted (join_utils.py L151).
+    assert!(
+        warns[0]
+            .message
+            .contains("(site, zone); cannot pick automatically"),
+        "{}",
+        warns[0].message
+    );
 }
 
 #[test]

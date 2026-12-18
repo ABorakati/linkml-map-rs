@@ -330,9 +330,6 @@ pub fn upstream_error_message(err: &anyhow::Error) -> String {
     if let Some(import) = root.downcast_ref::<linkml_map_schemaview::ImportError>() {
         return import.py_line();
     }
-    if let Some(fetch) = root.downcast_ref::<linkml_map_schemaview::SchemaFetchError>() {
-        return fetch.py_line();
-    }
     if let Some(merge) = root.downcast_ref::<spec_merge::SpecMergeError>() {
         // PARITY: the traceback names a class outside `builtins` by its module.
         return format!("linkml_map.utils.spec_merge.SpecMergeError: {merge}");
@@ -1619,7 +1616,13 @@ fn is_numeric_type_name(name: &str) -> bool {
 /// Load a source/target schema through `SchemaViewProvider`, applying any
 /// `source_schema_patches` (FK range augmentation etc.) before indexing.
 fn load_schema(path: &Path, patch: Option<&serde_json::Value>) -> Result<SchemaViewProvider> {
-    check_schema_readable(path)?;
+    // A string `SchemaView` takes for the schema document, or for a URL, is not opened.
+    let source = path.to_string_lossy();
+    if !linkml_map_schemaview::is_schema_text(&source)
+        && !linkml_map_schemaview::is_schema_url(&source)
+    {
+        check_schema_readable(path)?;
+    }
     SchemaViewProvider::load_from_path_with_patch(path, patch)
         .with_context(|| format!("loading schema: {}", path.display()))
 }
@@ -2315,28 +2318,65 @@ pub fn load_derived_specification(
     Ok((derived, source))
 }
 
-/// `validator._resolve_schema_path`: an explicit path wins; else the spec's
-/// `source_file` (or `name`) as a path relative to the spec's directory, as given, or a
+/// `validator._resolve_schema_path` (validator.py L397-445): an explicit path wins; else the
+/// spec's `source_file or name` as a path relative to the spec's directory, as given, or a
 /// URL. Identifier-style names are not auto-resolved.
+///
+/// PARITY: `locator` is `spec_value.get("source_file") or spec_value.get("name")`, so an
+/// empty `source_file` falls back to `name`, and an empty `name` is still a locator:
+/// `base_path / ""` is the spec's directory, which exists (and then fails to load).
+///
+/// # Errors
+/// What `Path.exists()` raises (see [`py_path_exists`]).
 fn resolve_schema_path(
     spec_value: Option<&SchemaReference>,
     explicit: Option<&str>,
     base_path: Option<&Path>,
-) -> Option<(String, bool)> {
+) -> Result<Option<(String, bool)>> {
     if let Some(explicit) = explicit {
-        return Some((explicit.to_owned(), true));
+        return Ok(Some((explicit.to_owned(), true)));
     }
-    let locator = spec_value?.path().filter(|l| !l.is_empty())?;
+    let Some(spec_value) = spec_value else {
+        return Ok(None);
+    };
+    let Some(locator) = spec_value
+        .source_file
+        .as_deref()
+        .filter(|f| !f.is_empty())
+        .or(spec_value.name.as_deref())
+    else {
+        return Ok(None);
+    };
     if let Some(base) = base_path {
+        // `str(base_path / locator)`.
         let candidate = base.join(locator);
-        if candidate.exists() {
-            return Some((candidate.to_string_lossy().into_owned(), false));
+        if py_path_exists(&candidate)? {
+            return Ok(Some((spec_merge::py_path_str(&candidate), false)));
         }
     }
-    if Path::new(locator).exists() || locator.contains("://") {
-        return Some((locator.to_owned(), false));
+    if py_path_exists(Path::new(locator))? || locator.contains("://") {
+        return Ok(Some((locator.to_owned(), false)));
     }
-    None
+    Ok(None)
+}
+
+/// `pathlib.Path.exists()` (Python 3.12 `pathlib.py`): `False` when `stat` fails with
+/// `ENOENT`, `ENOTDIR`, `EBADF` or `ELOOP` (`_ignore_error`), or the path holds a NUL
+/// (`ValueError`); any other `OSError` (a name too long, a directory that cannot be searched)
+/// is raised.
+///
+/// # Errors
+/// That `OSError`, as the last line of its traceback.
+fn py_path_exists(path: &Path) -> Result<bool> {
+    match std::fs::metadata(path) {
+        Ok(_) => Ok(true),
+        Err(e) => match e.raw_os_error() {
+            None => Ok(false),
+            // ENOENT, EBADF, ENOTDIR, ELOOP (Linux numbering).
+            Some(2 | 9 | 20 | 40) => Ok(false),
+            Some(_) => Err(py_open_error(&e, &spec_merge::py_path_str(path))),
+        },
+    }
 }
 
 /// `validator._resolve_schemaview`: load the schema, recording a failure as an error
@@ -2354,12 +2394,14 @@ pub fn resolve_schemaview(
     label: &str,
     messages: &mut Vec<ValidationMessage>,
 ) -> Result<Option<SchemaViewProvider>> {
-    let Some((path, explicit_provided)) = resolve_schema_path(spec_value, explicit, base_path)
+    let Some((path, explicit_provided)) =
+        resolve_schema_path(spec_value, explicit, base_path)?.filter(|(path, _)| !path.is_empty())
     else {
         return Ok(None);
     };
     // PARITY: the message is `str(exc)`; for a file that cannot be read, the `OSError`'s.
     if !path.contains("://")
+        && !linkml_map_schemaview::is_schema_text(&path)
         && let Some((_, text)) = schema_os_error(Path::new(&path))
     {
         messages.push(ValidationMessage::new(
@@ -2387,20 +2429,6 @@ pub fn resolve_schemaview(
         }
         Err(exc) => {
             // PARITY: the finding quotes `str(exc)`; a YAML error is PyYAML's own exception.
-            let root = exc.root_cause();
-            let text =
-                if let Some(yaml) = root.downcast_ref::<linkml_map_schemaview::SchemaYamlError>() {
-                    yaml.0
-                        .split_once(": ")
-                        .map_or(yaml.0.as_str(), |(_, text)| text)
-                        .to_owned()
-                } else if let Some(fetch) =
-                    root.downcast_ref::<linkml_map_schemaview::SchemaFetchError>()
-                {
-                    fetch.0.clone()
-                } else {
-                    exc.to_string()
-                };
             messages.push(ValidationMessage::new(
                 if explicit_provided {
                     Severity::Error
@@ -2409,13 +2437,27 @@ pub fn resolve_schemaview(
                 },
                 label,
                 format!(
-                    "Could not load {} '{path}': {text}",
-                    label.replace('_', " ")
+                    "Could not load {} '{path}': {}",
+                    label.replace('_', " "),
+                    schema_load_exc_str(&exc)
                 ),
             ));
             Ok(None)
         }
     }
+}
+
+/// `str(exc)` of a schema that could not be loaded: an exception of upstream's own (a YAML
+/// error, a `SchemaDefinition` that cannot be built) is printed as Python prints it.
+fn schema_load_exc_str(exc: &anyhow::Error) -> String {
+    let root = exc.root_cause();
+    if let Some(e) = root.downcast_ref::<linkml_map_schemaview::SchemaPyError>() {
+        return linkml_map_schemaview::py_exception_str(&e.0).to_owned();
+    }
+    if let Some(e) = root.downcast_ref::<linkml_map_schemaview::SchemaYamlError>() {
+        return linkml_map_schemaview::py_exception_str(&e.0).to_owned();
+    }
+    exc.to_string()
 }
 
 /// Upstream's `cli.py::_pre_flight_validate` (L253-308) for `map-data`: print every finding
@@ -2436,6 +2478,8 @@ fn pre_flight_validate(
     source: &dyn SchemaProvider,
     target: Option<&dyn SchemaProvider>,
 ) -> Result<()> {
+    // `_pre_flight_validate` imports `linkml_map.validator` (cli.py L274).
+    linkml_map_schemaview::note_rawloader_imported();
     let derived = match linkml_map_core::normalize::derived_specification(spec, source) {
         Ok(derived) => Some(derived),
         Err(err)

@@ -1185,6 +1185,7 @@ dependencies = [
  "indexmap",
  "linkml-map-core",
  "linkml_meta",
+ "regex",
  "schemaview",
  "serde_json",
  "serde_yaml",

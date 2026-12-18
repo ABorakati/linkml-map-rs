@@ -7,6 +7,8 @@ use std::path::Path;
 
 pub mod compile;
 pub mod invert;
+// gate:internal — the dict-level `validate-spec` checks, not binding-consumed.
+pub mod semantic;
 pub mod structural;
 pub mod validate_spec;
 

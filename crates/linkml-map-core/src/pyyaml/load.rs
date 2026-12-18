@@ -143,6 +143,10 @@ pub struct Graph {
     pub nodes: Vec<GraphNode>,
     /// The document's object; `None` for an empty stream (`safe_load` gives `None`).
     pub root: Option<usize>,
+    /// Where each object's node starts, as `(line, column)` from 0 (`node.start_mark`),
+    /// parallel to `nodes`.
+    // gate:internal — read by the schema loader's `SchemaDefinition` checks.
+    pub marks: Vec<(usize, usize)>,
 }
 
 /// One object of a [`Graph`].
@@ -170,6 +174,7 @@ pub fn safe_load_graph(text: &str, source: YamlSource<'_>) -> Result<Graph, Load
                 let mut graph = Graph {
                     nodes: Vec::new(),
                     root: None,
+                    marks: Vec::new(),
                 };
                 let mut index = std::collections::HashMap::new();
                 let root = export(&document, document.root, &mut graph, &mut index)?;
@@ -179,6 +184,7 @@ pub fn safe_load_graph(text: &str, source: YamlSource<'_>) -> Result<Graph, Load
             None => Ok(Graph {
                 nodes: Vec::new(),
                 root: None,
+                marks: Vec::new(),
             }),
         }
     })
@@ -197,6 +203,9 @@ fn export(
     let node = &document.nodes[id];
     let at = graph.nodes.len();
     graph.nodes.push(GraphNode::Seq(Vec::new()));
+    graph
+        .marks
+        .push((node.start_mark.line, node.start_mark.column));
     index.insert(id, at);
     let exported = match (constructor_for(&node.tag), &node.value) {
         (Constructor::Seq, NodeValue::Sequence(items)) => GraphNode::Seq(

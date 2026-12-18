@@ -1,0 +1,6 @@
+{
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "",
+  "exception": "Error: TypeError: unhashable type: 'list'"
+}

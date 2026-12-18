@@ -670,3 +670,57 @@ class_derivations:
         );
     }
 }
+
+/// `SchemaView(schema)` hands a string that is not a file to hbreader, which reads it as
+/// YAML text (`default_str_tester`), and linkml-runtime's `SchemaDefinition.__post_init__`
+/// checks what it builds: `map-data -s` and `compile -s` raise its `ValueError`. A schema
+/// file without an `id` fails the same way (`map-data` loads it before the pre-flight
+/// imports `linkml.utils.rawloader`, so the message is linkml-runtime's own).
+#[test]
+fn a_schema_given_as_text_is_loaded_as_yaml() {
+    let spec = "class_derivations:\n  Agent:\n    populated_from: Person\n";
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path();
+    std::fs::write(dir.join("noid.yaml"), "name: noid\n").unwrap();
+    let last = |out: &Output| stderr(out).lines().last().unwrap_or("").to_owned();
+    let ncname =
+        "Error: ValueError: File \"<file>\", line 1, col 10: https://x: Not a valid NCName";
+    let out = map_data(dir, SCHEMA, spec, false, &[]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    for (args, expected) in [
+        (
+            &[
+                "map-data",
+                "-T",
+                "spec.yaml",
+                "-s",
+                "{'name': 'https://x'}",
+                "Person.tsv",
+            ][..],
+            ncname,
+        ),
+        (
+            &[
+                "map-data",
+                "-T",
+                "spec.yaml",
+                "-s",
+                "noid.yaml",
+                "Person.tsv",
+            ][..],
+            "Error: ValueError: id must be supplied",
+        ),
+        (
+            &["compile", "-T", "spec.yaml", "-s", "{'name': 'https://x'}"][..],
+            ncname,
+        ),
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_linkml-tr-rs"))
+            .args(args)
+            .current_dir(dir)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(1), "{args:?}");
+        assert_eq!(last(&out), expected, "{args:?}");
+    }
+}

@@ -129,10 +129,13 @@ pub struct SchemaReference {
 }
 
 impl SchemaReference {
-    /// The usable path/identifier for loading: `source_file`, falling back to
-    /// `name` (upstream `validator._resolve_schema_path`).
+    /// The usable path/identifier for loading: `source_file or name` (upstream
+    /// `validator._resolve_schema_path`), so an empty `source_file` falls back to `name`.
     pub fn path(&self) -> Option<&str> {
-        self.source_file.as_deref().or(self.name.as_deref())
+        self.source_file
+            .as_deref()
+            .filter(|f| !f.is_empty())
+            .or(self.name.as_deref())
     }
 }
 
@@ -1972,6 +1975,13 @@ mod tests {
         let tgt = spec.target_schema.unwrap();
         assert_eq!(tgt.name.as_deref(), Some("tgt.yaml"));
         assert_eq!(tgt.path(), Some("tgt.yaml"));
+        // `source_file or name`: an empty source_file falls back to name.
+        let empty = SchemaReference {
+            name: Some("n.yaml".into()),
+            source_file: Some(String::new()),
+            ..SchemaReference::default()
+        };
+        assert_eq!(empty.path(), Some("n.yaml"));
     }
 
     #[test]

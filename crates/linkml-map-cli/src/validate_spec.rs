@@ -15,9 +15,7 @@
 use std::io::Write;
 use std::path::Path;
 
-use linkml_map_core::datamodel::{
-    SchemaReference, TransformationSpecification, normalise_spec_json,
-};
+use linkml_map_core::datamodel::{TransformationSpecification, normalise_spec_json};
 use linkml_map_core::schema::SchemaProvider;
 use linkml_map_core::validate::{Severity, ValidationMessage, validate_spec_semantics};
 use linkml_map_pipeline::spec_merge::{
@@ -59,6 +57,8 @@ pub fn run_validate_spec(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> i32 {
+    // The command runs `linkml_map.validator`, which imports `linkml.utils.rawloader`.
+    linkml_map_schemaview::note_rawloader_imported();
     let paths: Vec<&str> = opts.spec_files.iter().map(String::as_str).collect();
     if opts.list_entities {
         return match merge_or_exit(&paths, err) {
@@ -231,100 +231,18 @@ pub fn validate_spec_value(
     if !check.errors.is_empty() {
         return Ok(check.errors);
     }
-    let scan_messages = check.scan;
-    let mut normalised = data.clone();
-    normalise_spec_json(&mut normalised);
-    let spec: TransformationSpecification = match serde_json::from_value(normalised) {
-        Ok(spec) => spec,
-        Err(e) => {
-            // PARITY: upstream checks the dict `normalize_spec` produced, in which
-            // `ReferenceValidator` has already coerced what the typed model refuses in the
-            // raw spec (`title: [a, b]` is `'a'`, `expr: 3` is `'3'`); read that one.
-            let mut from_normalized = Json::from(&check.normalized.to_value());
-            normalise_spec_json(&mut from_normalized);
-            match serde_json::from_value(from_normalized) {
-                Ok(spec) => spec,
-                Err(_) => {
-                    // Upstream's semantic checks read the dict, untyped, and stop when neither
-                    // schema loads (validator.py L527-535): nothing the typed model refuses is
-                    // read then.
-                    if let Some(found) = schema_messages_without_schemas(
-                        &check.normalized,
-                        source_schema,
-                        target_schema,
-                        base_path,
-                    )? {
-                        let mut messages = scan_messages;
-                        messages.extend(found);
-                        return Ok(messages);
-                    }
-                    return Ok(vec![ValidationMessage::new(
-                        Severity::Error,
-                        "$",
-                        e.to_string(),
-                    )]);
-                }
-            }
-        }
-    };
-
-    let mut messages = scan_messages;
-    messages.extend(semantic_messages(
-        &spec,
+    // PARITY: the semantic checks read the normalised dict, untyped (validator.py
+    // L1495-1506), so a value the typed model refuses (`name: {}` on a derivation) is read
+    // with Python's semantics, not rejected.
+    let mut messages = check.scan;
+    messages.extend(crate::semantic::validate_spec_semantics_dict(
+        &check.normalized,
         source_schema,
         target_schema,
         strict,
         base_path,
     )?);
     Ok(messages)
-}
-
-/// `validate_spec_semantics(data, ...)` up to its return when neither schema loads
-/// (validator.py L525-535): the load-failure messages, or `None` when a schema loads (the
-/// checks that follow need the typed spec) or a `source_schema` / `target_schema` value is
-/// not one the typed model reads.
-///
-/// # Errors
-/// As [`resolve_schemaview`].
-fn schema_messages_without_schemas(
-    data: &Obj,
-    source_schema: Option<&str>,
-    target_schema: Option<&str>,
-    base_path: Option<&Path>,
-) -> anyhow::Result<Option<Vec<ValidationMessage>>> {
-    let mut messages = Vec::new();
-    for (field, explicit) in [
-        ("source_schema", source_schema),
-        ("target_schema", target_schema),
-    ] {
-        let value = match data {
-            Obj::Dict(d) => d.borrow().get_str(field).unwrap_or(Obj::None),
-            _ => Obj::None,
-        };
-        // `_resolve_schema_path` reads the spec's value only without an explicit path.
-        let spec_value: Option<SchemaReference> = match value {
-            _ if explicit.is_some() => None,
-            Obj::None => None,
-            Obj::Dict(_) => match serde_json::from_value(Json::from(&value.to_value())) {
-                Ok(reference) => Some(reference),
-                Err(_) => return Ok(None),
-            },
-            // `spec_value.get` raises.
-            _ => return Ok(None),
-        };
-        if resolve_schemaview(
-            spec_value.as_ref(),
-            explicit,
-            base_path,
-            field,
-            &mut messages,
-        )?
-        .is_some()
-        {
-            return Ok(None);
-        }
-    }
-    Ok(Some(messages))
 }
 
 /// `cli._pre_flight_validate(tr, source_schema=schema)` for `derive-schema` and `invert`: the
@@ -341,6 +259,8 @@ pub fn pre_flight_validate(
     mut messages: Vec<ValidationMessage>,
     source_schema: &str,
 ) -> anyhow::Result<()> {
+    // `_pre_flight_validate` imports `linkml_map.validator` (cli.py L274).
+    linkml_map_schemaview::note_rawloader_imported();
     messages.extend(semantic_messages(
         spec,
         Some(source_schema),

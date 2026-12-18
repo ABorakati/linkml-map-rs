@@ -45,8 +45,11 @@
 //!   field is injected from the map key at deserialize time — so this port
 //!   reads `.name` directly instead of upstream's `_iter_derivation_dicts`.
 //!
-//! It does not affect engine output. `map-data` runs it as upstream's CLI pre-flight
-//! (`cli.py::_pre_flight_validate`), and `validate-spec` as upstream's validator.
+//! It does not affect engine output. `map-data`, `compile`, `derive-schema` and `invert` run
+//! it as upstream's CLI pre-flight (`cli.py::_pre_flight_validate`), over the spec pydantic
+//! has built. `validate-spec` checks the normalised dict itself, as upstream does, with the
+//! dict-level port in `linkml-map-cli` (`semantic.rs`), which shares this module's schema
+//! queries.
 //!
 //! # Exceptions
 //!
@@ -69,7 +72,7 @@ use std::fmt;
 
 use crate::datamodel::{ClassDerivation, SlotDerivation, TransformationSpecification};
 use crate::error::{Error, Result};
-use crate::normalize::join_utils::{find_common_columns, pick_join_key};
+use crate::normalize::join_utils::resolve_join;
 use crate::schema::{SchemaError, SchemaProvider, checked_type_ancestors, coercible_datatype};
 
 use expr_refs::{
@@ -259,7 +262,8 @@ fn class_name_set(sv: &dyn SchemaProvider) -> BTreeSet<String> {
 /// As [`check_class_ancestors`], which `class_induced_slots` runs first; then the
 /// `ValueError` its `induced_slot` raises for a listed slot the schema does not define
 /// (validator.py L691/L724, schemaview.py L1871-1876).
-fn induced_slot_names(sv: &dyn SchemaProvider, class_name: &str) -> Result<BTreeSet<String>> {
+// gate:internal — shared with the CLI's dict-level `validate-spec` checks.
+pub fn induced_slot_names(sv: &dyn SchemaProvider, class_name: &str) -> Result<BTreeSet<String>> {
     check_class_ancestors(sv, class_name)?;
     // The provider reports only a name no mapping resolves, for which the induced-slot lookup
     // raises upstream's `ValueError`.
@@ -285,7 +289,8 @@ fn induced_slot_names(sv: &dyn SchemaProvider, class_name: &str) -> Result<BTree
 ///
 /// # Errors
 /// `ValueError: No such class: "<name>"` for the first missing class the walk visits.
-pub(crate) fn check_class_ancestors(sv: &dyn SchemaProvider, class_name: &str) -> Result<()> {
+// gate:internal — shared with the CLI's dict-level `validate-spec` checks.
+pub fn check_class_ancestors(sv: &dyn SchemaProvider, class_name: &str) -> Result<()> {
     let mut seen: BTreeSet<String> = BTreeSet::from([class_name.to_owned()]);
     let mut todo = vec![class_name.to_owned()];
     while let Some(name) = todo.pop() {
@@ -312,7 +317,11 @@ pub(crate) fn check_class_ancestors(sv: &dyn SchemaProvider, class_name: &str) -
 /// # Errors
 /// The `ValueError` of [`checked_type_ancestors`] for a range whose `typeof` chain names a
 /// type the schema lacks (multivalued slots are not looked at).
-fn string_scalar_slot_names(sv: &dyn SchemaProvider, class_name: &str) -> Result<BTreeSet<String>> {
+// gate:internal — shared with the CLI's dict-level `validate-spec` checks.
+pub fn string_scalar_slot_names(
+    sv: &dyn SchemaProvider,
+    class_name: &str,
+) -> Result<BTreeSet<String>> {
     let mut names = BTreeSet::new();
     let Ok(slots) = sv.induced_slots(class_name) else {
         return Ok(names);
@@ -705,13 +714,41 @@ fn check_cross_table_join(
         // Missing-class errors are emitted elsewhere; can't predict joinability.
         return Ok(());
     }
+    messages.push(join_resolution_message(
+        source,
+        parent_source,
+        nested_source,
+        nested_path,
+    )?);
+    Ok(())
+}
+
+/// The finding of `_check_cross_table_join` once both classes are known source classes and no
+/// explicit join covers the nested one: `resolve_join(source_sv, parent_source, nested_source)`
+/// gives an `info` naming the implicit join key, or a `warning` with the reason none can be
+/// picked.
+///
+/// # Errors
+/// As [`check_class_ancestors`], which `find_common_columns` reaches first for the parent's
+/// class, then for the nested one.
+// gate:internal — shared with the CLI's dict-level `validate-spec` checks.
+pub fn join_resolution_message(
+    source: &dyn SchemaProvider,
+    parent_source: &str,
+    nested_source: &str,
+    nested_path: &str,
+) -> Result<ValidationMessage> {
     // PARITY: `resolve_join` starts with `find_common_columns`, which reads
     // `class_induced_slots` of the parent's class, then of the nested one.
     check_class_ancestors(source, parent_source)?;
     check_class_ancestors(source, nested_source)?;
 
-    if let Some(key) = pick_join_key(source, parent_source, nested_source) {
-        messages.push(ValidationMessage::new(
+    // PARITY: validator.py L1061 calls `resolve_join` (join_utils.py L117-157), which prefers a
+    // shared subject-id column (`SUBJECT_KEY_CANDIDATES`) before `pick_join_key`, and joins the
+    // sorted candidates unquoted (`", ".join(sorted(common))`).
+    let resolution = resolve_join(source, parent_source, nested_source);
+    if let Some(key) = resolution.key {
+        return Ok(ValidationMessage::new(
             Severity::Info,
             nested_path,
             format!(
@@ -721,25 +758,9 @@ fn check_cross_table_join(
                  Consider declaring the join explicitly."
             ),
         ));
-        return Ok(());
     }
-
-    let common = find_common_columns(source, parent_source, nested_source);
-    let reason = if common.is_empty() {
-        format!("no columns are shared between '{parent_source}' and '{nested_source}'")
-    } else {
-        // BTreeSet iterates sorted (matches Python `sorted`).
-        let candidates = common
-            .iter()
-            .map(|c| format!("'{c}'"))
-            .collect::<Vec<_>>()
-            .join(", ");
-        format!(
-            "multiple candidate join columns are shared between '{parent_source}' and \
-             '{nested_source}' ({candidates}); cannot pick automatically"
-        )
-    };
-    messages.push(ValidationMessage::new(
+    let reason = resolution.reason.unwrap_or_default();
+    Ok(ValidationMessage::new(
         Severity::Warning,
         nested_path,
         format!(
@@ -748,8 +769,7 @@ fn check_cross_table_join(
              {reason}. Add an explicit join entry for '{nested_source}' — cross-table values \
              will otherwise resolve to null."
         ),
-    ));
-    Ok(())
+    ))
 }
 
 /// Resolve `is_a` / `mixins` string references. Mirrors Python
@@ -998,41 +1018,68 @@ fn check_range_override(
     sd_path: &str,
     messages: &mut Vec<ValidationMessage>,
 ) -> Result<()> {
+    messages.extend(range_override_message(
+        target,
+        &ctx.target_enums,
+        &sd.name,
+        sd.range.as_deref(),
+        class_name,
+        sd_path,
+        ctx.strict,
+    )?);
+    Ok(())
+}
+
+/// The finding of `_check_range_override` for the slot derivation `sd_name` of the target
+/// class `class_name` whose `range` is `spec_range`, if any. `target_enums` is
+/// `target_sv.all_enums()`.
+///
+/// # Errors
+/// As [`coercible_datatype`], for a `typeof` chain naming a type the schema lacks.
+// gate:internal — shared with the CLI's dict-level `validate-spec` checks.
+pub fn range_override_message(
+    target: &dyn SchemaProvider,
+    target_enums: &BTreeSet<String>,
+    sd_name: &str,
+    spec_range: Option<&str>,
+    class_name: &str,
+    sd_path: &str,
+    strict: bool,
+) -> Result<Option<ValidationMessage>> {
     // Python `induced_slot(...).range` falls back to the schema's `default_range`.
-    let Ok(target_slot) = target.induced_slot(&sd.name, class_name) else {
-        return Ok(());
+    let Ok(target_slot) = target.induced_slot(sd_name, class_name) else {
+        return Ok(None);
     };
     let target_range = target_slot
         .range
         .name()
         .map(str::to_owned)
         .or_else(|| target.default_range());
-    let (Some(spec_range), Some(target_range)) = (sd.range.as_deref(), target_range.as_deref())
-    else {
-        return Ok(());
+    let (Some(spec_range), Some(target_range)) = (spec_range, target_range.as_deref()) else {
+        return Ok(None);
     };
     if spec_range == target_range {
-        return Ok(());
+        return Ok(None);
     }
-    let consequence = if ctx.target_enums.contains(target_range) {
+    let consequence = if target_enums.contains(target_range) {
         "its values aren't resolved to the target enum's permissible values".to_owned()
     } else {
         let Some(target_datatype) = coercible_datatype(target, Some(target_range))? else {
-            return Ok(());
+            return Ok(None);
         };
-        let spec_datatype = if ctx.target_enums.contains(spec_range) {
+        let spec_datatype = if target_enums.contains(spec_range) {
             Some("string")
         } else {
             coercible_datatype(target, Some(spec_range))?
         };
         if datatype_fits(spec_datatype, target_datatype) {
-            return Ok(());
+            return Ok(None);
         }
         format!("its values aren't coerced to {target_datatype}")
     };
-    messages.push(
+    Ok(Some(
         ValidationMessage::new(
-            if ctx.strict {
+            if strict {
                 Severity::Error
             } else {
                 Severity::Warning
@@ -1044,8 +1091,7 @@ fn check_range_override(
             ),
         )
         .with_category("range-override"),
-    );
-    Ok(())
+    ))
 }
 
 // ── enum derivation ─────────────────────────────────────────────────────────

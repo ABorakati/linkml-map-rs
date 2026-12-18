@@ -2,14 +2,19 @@
 
 Usage (under the pinned upstream venv)::
 
-    python tests/differential/validate_spec_fuzz.py --rust BIN --seeds SPEC... [--plain] [--mutations N] [--seed S] [--out DIR]
+    python tests/differential/validate_spec_fuzz.py --rust BIN --seeds SPEC... [--plain] [--mutations N] [--seed S] [--out DIR] [--with-schemas]
 
 Runs upstream in process (click's CliRunner) and the Rust binary as a subprocess on each seed spec
 (``--plain``) and on ``N`` random mutations of them (wrong types, unknown and odd keys, deletions,
 renames, list and compact-key forms, wrapping, ``null``, subtrees shared as YAML aliases), written to
 a scratch directory.  A case matches when the exit code, stdout and stderr are upstream's; for an
 exception that escapes, stderr must end with its ``Error: <Type>: <str(exc)>`` line.  The text after
-``Could not load ... schema '...':`` is masked (it depends on the network).  Each mismatch is written
+``Could not load ... schema '...':`` is masked (it depends on the network).
+
+With ``--with-schemas``, a seed whose directory holds ``schema.yaml`` (and ``target.yaml``) is
+pointed at them (``source_schema: {name: schema.yaml}``, ``target_schema: {name: target.yaml}``,
+dropped without one), and each spec runs in a scratch directory holding copies of them, so its
+relative schema paths resolve and the semantic checks run against the schemas.  Each mismatch is written
 to ``DIR/failNNNNN/`` (``spec.yaml``, ``up.txt``, ``rs.txt``, ``origin.txt``); the last line printed
 is a JSON summary with the match rate.
 """
@@ -20,6 +25,7 @@ import json
 import os
 import random
 import re
+import shutil
 import subprocess
 import tempfile
 from pathlib import Path
@@ -170,6 +176,21 @@ def mask(err):
     return _NET.sub(r"\1: <masked>", err)
 
 
+def point_at_schemas(seed_path, data):
+    """``data`` with its schema references pointed at the seed's ``schema.yaml`` / ``target.yaml``,
+    and the directory holding them (``None`` when the seed has no ``schema.yaml``)."""
+    d = Path(seed_path).parent
+    if not (d / "schema.yaml").is_file() or not isinstance(data, dict):
+        return data, None
+    data = dict(data)
+    data["source_schema"] = {"name": "schema.yaml"}
+    if (d / "target.yaml").is_file():
+        data["target_schema"] = {"name": "target.yaml"}
+    else:
+        data.pop("target_schema", None)
+    return data, d
+
+
 def compare(binary, path, text=None):
     up = run_up(path)
     rs = run_rs(binary, path)
@@ -193,6 +214,8 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--out", default="vspec-out")
     ap.add_argument("--plain", action="store_true", help="also compare the seeds unmutated")
+    ap.add_argument("--with-schemas", action="store_true",
+                    help="point each seed at the schema.yaml / target.yaml beside it and run it next to copies")
     args = ap.parse_args()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -206,8 +229,24 @@ def main():
         seeds.append((s, data))
     total = fails = 0
     tmp = Path(tempfile.mkdtemp(prefix="vspec-"))
+    # The directory each seed's specs are written to: the scratch root, or (--with-schemas) one
+    # per seed holding copies of its schemas.
+    seed_dirs = {}
+    if args.with_schemas:
+        pointed = []
+        for i, (s, data) in enumerate(seeds):
+            data, schema_dir = point_at_schemas(s, data)
+            if schema_dir is not None:
+                sd = tmp / f"s{i}"
+                sd.mkdir()
+                for name in ("schema.yaml", "target.yaml"):
+                    if (schema_dir / name).is_file():
+                        shutil.copy(schema_dir / name, sd / name)
+                seed_dirs[s] = sd
+                pointed.append((s, data))
+        seeds = pointed
 
-    def record(name, text, up, rs):
+    def record(name, text, up, rs, schema_dir=None):
         nonlocal fails
         fails += 1
         d = out / f"fail{fails:05d}"
@@ -216,13 +255,22 @@ def main():
         (d / "up.txt").write_text(f"rc={up[0]}\n--stdout--\n{up[1].decode()}\n--stderr--\n{up[2]}\n--last--\n{up[3]}\n")
         (d / "rs.txt").write_text(f"rc={rs[0]}\n--stdout--\n{rs[1].decode()}\n--stderr--\n{rs[2]}\n--last--\n{rs[3]}\n")
         (d / "origin.txt").write_text(name)
+        for f in schema_dir.iterdir() if schema_dir else ():
+            if f.name in ("schema.yaml", "target.yaml"):
+                shutil.copy(f, d / f.name)
 
     if args.plain:
-        for s, _ in seeds:
+        for s, data in seeds:
             total += 1
-            ok, up, rs = compare(args.rust, s)
+            if s in seed_dirs:
+                p = seed_dirs[s] / "plain.yaml"
+                text = dump(data)
+                p.write_text(text)
+            else:
+                p, text = Path(s), Path(s).read_text()
+            ok, up, rs = compare(args.rust, str(p))
             if not ok:
-                record(s, Path(s).read_text(), up, rs)
+                record(s, text, up, rs, seed_dirs.get(s))
     if args.mutations:
         usable = [(s, d) for s, d in seeds if isinstance(d, dict)]
         for i in range(args.mutations):
@@ -234,12 +282,12 @@ def main():
                 text = dump(m)
             except yaml.YAMLError:
                 continue
-            p = tmp / f"m{i}.yaml"
+            p = seed_dirs.get(s, tmp) / f"m{i}.yaml"
             p.write_text(text)
             total += 1
             ok, up, rs = compare(args.rust, str(p))
             if not ok:
-                record(f"{s} mutation {i}", text, up, rs)
+                record(f"{s} mutation {i}", text, up, rs, seed_dirs.get(s))
             p.unlink()
     print(json.dumps({"total": total, "fails": fails, "match_rate": (total - fails) / max(total, 1)}))
 

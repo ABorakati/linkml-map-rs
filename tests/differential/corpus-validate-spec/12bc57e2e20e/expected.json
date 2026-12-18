@@ -1,0 +1,6 @@
+{
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "/tmp/dfz-case/spec.yaml:\n  class_derivations[5]: [error] Target class '5' not found in target schema\n  class_derivations[5]: [error] Source class 'Nobody' (populated_from) not found in source schema\n  class_derivations[Agent].slot_derivations[inner]: [error] Slot 'inner' not found on target class 'Agent'\n  class_derivations[Agent].slot_derivations[inner].class_derivations[Inner]: [error] Target class 'Inner' not found in target schema\n  class_derivations[Agent].slot_derivations[inner].class_derivations[Inner]: [warning] Nested 'populated_from=Org' differs from parent 'populated_from=Person', but no implicit join can be synthesized: multiple candidate join columns are shared between 'Person' and 'Org' (id, site, zone); cannot pick automatically. Add an explicit join entry for 'Org' — cross-table values will otherwise resolve to null.\n",
+  "exception": null
+}
