@@ -1,5 +1,5 @@
 {
   "exit_code": 1,
   "class": "error",
-  "message": "1 of 1 rows failed to transform (see stderr for details)"
+  "message": "TransformationError: eval error: unrepresentable value: a Python ProxyObject; class_derivation=Container (from Container); slot_derivation=persons (from persons)"
 }

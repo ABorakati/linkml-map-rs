@@ -1,0 +1,5 @@
+{
+  "exit_code": 1,
+  "class": "KeyError",
+  "message": "\"No class derivation named 'Missing'\""
+}

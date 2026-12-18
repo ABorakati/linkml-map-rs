@@ -228,7 +228,7 @@ fn lookup_joined_value(li: &LookupIndex, table: &str, field: &str, key: &Value) 
 
 /// `FKResolution` (`utils/fk_utils.py`): a `populated_from` path read through a
 /// foreign-key slot.
-struct FkResolution<'p, 's> {
+pub(crate) struct FkResolution<'p, 's> {
     /// The row's slot holding the foreign key: the path's first segment.
     fk_slot_name: &'p str,
     /// The class the foreign key refers to.
@@ -236,14 +236,14 @@ struct FkResolution<'p, 's> {
     /// The path to read within the referenced object.
     remaining_path: &'p str,
     /// The slot of the last segment, when the path could be followed that far.
-    final_slot: Option<Cow<'s, SlotDef>>,
+    pub(crate) final_slot: Option<Cow<'s, SlotDef>>,
 }
 
 /// `resolve_fk_path`: resolve `path` (`org_id.name`) on `source_class` to the
 /// class the foreign key refers to, the rest of the path, and the final slot.
 /// `None` when the first segment is no slot of the source class, or its range is
 /// not a class.
-fn resolve_fk_path<'p, 's>(
+pub(crate) fn resolve_fk_path<'p, 's>(
     schema: &'s dyn SchemaProvider,
     source_class: &str,
     path: &'p str,

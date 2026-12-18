@@ -32,7 +32,7 @@ mod merged_row;
 mod merged_row_tests;
 pub mod object_index;
 mod pivot;
-mod populated_from;
+pub(crate) mod populated_from;
 mod source_items;
 mod source_slots;
 mod sources;
@@ -1317,10 +1317,15 @@ impl<'s> ObjectTransformer<'s> {
 
     /// Mirror of `Transformer._target_slot_datatype`: the built-in datatype the
     /// target schema declares for a slot of the target class, if any.
-    fn target_slot_datatype(&self, class_name: &str, slot_name: &str) -> Option<&'static str> {
-        let target = self.target_schema?;
-        self.target_coercions()?
-            .datatype(target, class_name, slot_name)
+    fn target_slot_datatype(
+        &self,
+        class_name: &str,
+        slot_name: &str,
+    ) -> Result<Option<&'static str>> {
+        let (Some(target), Some(coercions)) = (self.target_schema, self.target_coercions()) else {
+            return Ok(None);
+        };
+        coercions.datatype(target, class_name, slot_name)
     }
 
     /// Mirror of `_resolve_enum_value(v, _target_enum_index(...))`: resolve an
@@ -1370,20 +1375,26 @@ impl<'s> ObjectTransformer<'s> {
 
     /// The range values of `slot_deriv` are coerced to: the spec `range`, else
     /// (when the spec declares none) the target schema's datatype.
+    ///
+    /// # Errors
+    /// The `ValueError` resolving the target schema's datatype raises (a `typeof` chain that
+    /// names a type the target schema lacks).
     fn coercion_datatype<'a>(
         &self,
         slot_deriv: &'a SlotDerivation,
         class_deriv: &ClassDerivation,
         ts: Option<&TargetSlot>,
-    ) -> Option<Cow<'a, str>> {
-        match slot_deriv.range.as_deref().filter(|r| !r.is_empty()) {
-            Some(range) => Some(Cow::Borrowed(range)),
-            None => match ts {
-                Some(t) => t.datatype,
-                None => self.target_slot_datatype(&class_deriv.name, &slot_deriv.name),
-            }
-            .map(Cow::Borrowed),
-        }
+    ) -> Result<Option<Cow<'a, str>>> {
+        Ok(
+            match slot_deriv.range.as_deref().filter(|r| !r.is_empty()) {
+                Some(range) => Some(Cow::Borrowed(range)),
+                None => match ts {
+                    Some(t) => t.datatype()?,
+                    None => self.target_slot_datatype(&class_deriv.name, &slot_deriv.name)?,
+                }
+                .map(Cow::Borrowed),
+            },
+        )
     }
 
     /// Apply range coercion post-processing.
@@ -1415,7 +1426,7 @@ impl<'s> ObjectTransformer<'s> {
             v = self.map_value_by_range(&v, ssd, slot_deriv.range.as_deref(), source_map, index)?;
             self.require_target_slot(slot_deriv, class_deriv, &v, ts)?;
             v = self.coerce_cardinality(v, slot_deriv, class_deriv, ts)?;
-            if let Some(datatype) = self.coercion_datatype(slot_deriv, class_deriv, ts) {
+            if let Some(datatype) = self.coercion_datatype(slot_deriv, class_deriv, ts)? {
                 v = coerce_datatype(v, &datatype)?;
             }
             v = self.resolve_enum_value(v, slot_deriv, class_deriv, ts)?;
@@ -1434,7 +1445,7 @@ impl<'s> ObjectTransformer<'s> {
             // range even without a target schema.
             self.require_target_slot(slot_deriv, class_deriv, &v, ts)?;
             v = self.coerce_cardinality(v, slot_deriv, class_deriv, ts)?;
-            if let Some(datatype) = self.coercion_datatype(slot_deriv, class_deriv, ts) {
+            if let Some(datatype) = self.coercion_datatype(slot_deriv, class_deriv, ts)? {
                 v = coerce_datatype(v, &datatype)?;
             }
             v = self.resolve_enum_value(v, slot_deriv, class_deriv, ts)?;

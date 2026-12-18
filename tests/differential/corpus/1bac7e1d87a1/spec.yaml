@@ -1,0 +1,21 @@
+class_derivations:
+  Agent:
+    populated_from: Person
+    slot_derivations:
+      id: {}
+      label:
+        populated_from: name
+      info:
+        class_derivations:
+          Info:
+            slot_derivations:
+              nm:
+                populated_from: name
+              inner:
+                class_derivations:
+                  Inner:
+                    slot_derivations:
+                      years:
+                        populated_from: age
+                      label:
+                        sources: [name, status]

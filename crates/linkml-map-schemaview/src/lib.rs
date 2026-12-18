@@ -74,6 +74,8 @@ struct SchemaCache {
     enums: FastMap<String, OnceLock<Option<EnumDef>>>,
     /// `typeof` parent of each custom type, first definition wins.
     type_parents: HashMap<String, String>,
+    /// `base` of each type that declares one, first definition wins.
+    type_bases: HashMap<String, String>,
     schema_id: Option<String>,
     default_range: Option<String>,
     /// `SchemaProvider::tree_root_class`, resolved on first use.
@@ -82,6 +84,8 @@ struct SchemaCache {
     classless_multivalued: FastMap<String, bool>,
     /// The names of `SchemaView.all_slots()`, in its order (see [`SlotOrder`]).
     slot_order: Vec<String>,
+    /// Each class's `attributes:` keys, in declaration order (see [`SlotOrder`]).
+    class_attributes: HashMap<String, Vec<String>>,
 }
 
 /// The CURIE converter of `namespaces` (`SchemaView.namespaces()`, see `imports::Loader`).
@@ -136,6 +140,8 @@ impl SchemaViewProvider {
         converter: Converter,
     ) -> Self {
         let class_order: Vec<String> = slot_order.classes.iter().map(|(c, _)| c.clone()).collect();
+        let class_attributes: HashMap<String, Vec<String>> =
+            slot_order.classes.iter().cloned().collect();
         let mut p = Self {
             cache: SchemaCache {
                 converter,
@@ -148,11 +154,13 @@ impl SchemaViewProvider {
                 classes: FastMap::default(),
                 enums: FastMap::default(),
                 type_parents: HashMap::new(),
+                type_bases: HashMap::new(),
                 schema_id: None,
                 default_range: None,
                 tree_root: OnceLock::new(),
                 classless_multivalued: FastMap::default(),
                 slot_order: slot_order.all_slots(),
+                class_attributes,
             },
             sv,
         };
@@ -169,7 +177,8 @@ impl SchemaViewProvider {
             .iter()
             .map(|n| (n.clone(), OnceLock::new()))
             .collect();
-        p.cache.type_parents = p.collect_type_parents();
+        p.cache.type_parents = p.collect_type_field(|t| t.typeof_.as_ref());
+        p.cache.type_bases = p.collect_type_field(|t| t.base.as_ref());
         p.cache.schema_id = p.sv.primary_schema().map(|s| s.id);
         p.cache.default_range = p.sv.primary_schema().and_then(|s| s.default_range);
         p.cache.classless_multivalued = p.collect_classless_multivalued();
@@ -988,21 +997,22 @@ impl SchemaViewProvider {
         })
     }
 
-    /// The `typeof` parent of every custom type across the loaded schemas.
-    fn collect_type_parents(&self) -> HashMap<String, String> {
-        let mut parents: HashMap<String, String> = HashMap::new();
+    /// One field (`typeof`, `base`) of every type across the loaded schemas that sets it.
+    fn collect_type_field(
+        &self,
+        field: impl Fn(&linkml_meta::TypeDefinition) -> Option<&String>,
+    ) -> HashMap<String, String> {
+        let mut values: HashMap<String, String> = HashMap::new();
         self.sv.with_schema_definitions(|schemas| {
             for schema in schemas.values() {
                 for (name, t) in schema.types.iter().flatten() {
-                    if let Some(parent) = &t.typeof_ {
-                        parents
-                            .entry(name.clone())
-                            .or_insert_with(|| parent.clone());
+                    if let Some(value) = field(t) {
+                        values.entry(name.clone()).or_insert_with(|| value.clone());
                     }
                 }
             }
         });
-        parents
+        values
     }
 
     /// Derive everything the provider answers about `class_name` from its
@@ -1010,7 +1020,16 @@ impl SchemaViewProvider {
     fn build_class_cache(&self, class_name: &str) -> SchemaResult<ClassCache> {
         let cv = self.get_class_view(class_name)?;
         let class_def = cv.def();
-        let views = cv.slots();
+        // PARITY: the backend's induced slots come in hash-map order; upstream's
+        // `class_induced_slots` follows `class_slots`.
+        let order = self.class_slot_order(class_name);
+        let mut views: Vec<&linkml_schemaview::slotview::SlotView> = cv.slots().iter().collect();
+        views.sort_by_key(|view| {
+            order
+                .iter()
+                .position(|name| *name == view.name)
+                .unwrap_or(usize::MAX)
+        });
         let slots: Vec<SlotDef> = views.iter().map(|sv| self.slot_view_to_def(sv)).collect();
         let mut slot_index = FastMap::with_capacity_and_hasher(slots.len(), Default::default());
         for (i, slot) in slots.iter().enumerate() {
@@ -1037,6 +1056,41 @@ impl SchemaViewProvider {
                 .map(|sv| sv.name.clone())
                 .collect(),
         })
+    }
+
+    /// The slot names of `SchemaView.class_slots(class_name)` (linkml-runtime `schemaview.py`
+    /// L1993-2015), in its order: for each class of `class_ancestors` (the class, then a
+    /// depth-first walk of `mixins` and `is_a` that visits the last parent first), its `slots`
+    /// and then its `attributes`, each name where it first occurs.
+    fn class_slot_order(&self, class_name: &str) -> Vec<String> {
+        let mut ancestors = vec![class_name.to_owned()];
+        let mut todo = vec![class_name.to_owned()];
+        let mut visited: HashSet<String> = HashSet::new();
+        while let Some(name) = todo.pop() {
+            let Ok(cv) = self.get_class_view(&name) else {
+                visited.insert(name);
+                continue;
+            };
+            visited.insert(name);
+            let def = cv.def();
+            for parent in def.mixins.iter().flatten().chain(def.is_a.iter()) {
+                if !visited.contains(parent) && !ancestors.contains(parent) {
+                    todo.push(parent.clone());
+                    ancestors.push(parent.clone());
+                }
+            }
+        }
+        let mut names = Vec::new();
+        for ancestor in &ancestors {
+            let Ok(cv) = self.get_class_view(ancestor) else {
+                continue;
+            };
+            push_new(&mut names, cv.def().slots.clone().unwrap_or_default());
+            if let Some(attributes) = self.cache.class_attributes.get(ancestor) {
+                push_new(&mut names, attributes.clone());
+            }
+        }
+        names
     }
 
     /// Run `f` on the (memoised) [`ClassCache`] of `class_name`. A class the
@@ -1217,8 +1271,9 @@ impl SchemaProvider for SchemaViewProvider {
     fn type_ancestors(&self, type_name: &str) -> Vec<String> {
         // Walk the `typeof` chain ourselves: the backend's `type_ancestors`
         // drops a parent that is not defined in a loaded schema (e.g. a custom
-        // `typeof: decimal` when `linkml:types` is not loaded), whereas Python's
-        // chain keeps the parent's name.
+        // `typeof: decimal` when `linkml:types` is not loaded). The chain keeps the
+        // parent's name, so `schema::checked_type_ancestors` can raise for it as
+        // Python's `get_type(parent, strict=True)` does.
         let parents = &self.cache.type_parents;
         let mut chain = vec![type_name.to_owned()];
         while let Some(parent) = parents.get(chain.last().map_or("", String::as_str)) {
@@ -1228,6 +1283,10 @@ impl SchemaProvider for SchemaViewProvider {
             chain.push(parent.clone());
         }
         chain
+    }
+
+    fn type_base(&self, type_name: &str) -> Option<String> {
+        self.cache.type_bases.get(type_name).cloned()
     }
 
     // ── CURIE / URI coercion ─────────────────────────────────────────────────

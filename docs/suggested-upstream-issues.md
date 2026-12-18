@@ -269,5 +269,6 @@ Details in [`invert-parity.md`](invert-parity.md).
   percent-escape (`%20` becomes `%2520`) requests a different path from the one written. Reproduced in the port.
 - `SchemaView.type_ancestors` raises `ValueError: No such type: "X"` when a `typeof` chain names a type the imports
   closure lacks (a schema without `linkml:types` declaring `typeof: string`), which `linkml-map`'s `coercible_datatype`,
-  numeric-column detection and `validate-spec`'s `_slot_is_string_typed` let escape. Not reproduced yet (corpus case
+  numeric-column detection and the validator's `_slot_is_string_typed` (run by `map-data`'s pre-flight and by
+  `validate-spec`) let escape. Reproduced in the port (`linkml_map_core::schema::checked_type_ancestors`; corpus case
   `17c2c9da1d2f`).

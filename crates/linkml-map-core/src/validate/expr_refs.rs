@@ -1,9 +1,8 @@
 //! Expression reference extraction for semantic spec validation.
 //!
-//! Native port of the two AST helpers in Python
-//! `linkml_map.validator` (commit `5a42c2af67`):
-//! `extract_expr_slot_references` and `extract_expr_attribute_references`.
-//! Both parse a LinkML transformation expression and collect the identifiers
+//! Native port of the AST helpers in Python `linkml_map.validator` (commit
+//! `5a42c2af67`): `extract_expr_slot_references`, `extract_expr_attribute_references`
+//! and (v0.6.0, #289) `extract_expr_arithmetic_slots`. Each parses a LinkML transformation expression and collect the identifiers
 //! it references, so the validator can check them against the source/target
 //! schemas.
 //!
@@ -23,7 +22,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::expr::parser::Target;
+use crate::expr::parser::{BinOp, Target};
 use crate::expr::stmt::{is_statement_block, parse_program};
 use crate::expr::{Ast, FUNCTION_NAMES, INJECTED_EVAL_NAMES, expression_asts};
 
@@ -150,4 +149,89 @@ pub fn extract_expr_attribute_references(expr: &str) -> BTreeMap<String, BTreeSe
         });
     }
     result
+}
+
+/// The slot a direct operand of an arithmetic operator names: bare `x`, `{x}` or `src.x`.
+///
+/// Mirrors Python `validator._operand_slot_name`: a slot inside a call (`str({x})`) or a
+/// qualified brace reference (`{Table.col}`) is not a direct operand.
+fn operand_slot_name(node: &Ast) -> Option<&str> {
+    match node {
+        Ast::Name(id) => Some(id),
+        Ast::Brace(inner) => match inner.as_ref() {
+            Ast::Name(id) => Some(id),
+            _ => None,
+        },
+        Ast::Attribute { value, attr } => match value.as_ref() {
+            Ast::Name(root) if root == "src" => Some(attr),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Extract the slot names used as a direct operand of a non-additive arithmetic operator
+/// (`-`, `*`, `/`, `//`, `%`, `**`).
+///
+/// `+` is left out because it is also string concatenation. Safe names and locally bound
+/// names are removed, as for [`extract_expr_slot_references`]. Mirrors Python
+/// `validator.extract_expr_arithmetic_slots` (#289); an unparsable expression yields an
+/// empty set.
+pub fn extract_expr_arithmetic_slots(expr: &str) -> BTreeSet<String> {
+    let Some((asts, mut bound)) = parse_for_scan(expr) else {
+        return BTreeSet::new();
+    };
+    let mut arithmetic = BTreeSet::new();
+    for ast in &asts {
+        walk_ast(ast, &mut |node| match node {
+            Ast::Binary {
+                op: BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::FloorDiv | BinOp::Mod | BinOp::Pow,
+                left,
+                right,
+            } => {
+                for operand in [left, right] {
+                    if let Some(slot) = operand_slot_name(operand) {
+                        arithmetic.insert(slot.to_owned());
+                    }
+                }
+            }
+            Ast::Comp(c) => {
+                for g in &c.generators {
+                    match &g.target {
+                        Target::Name(var) => {
+                            bound.insert(var.clone());
+                        }
+                        Target::Tuple(vars) => bound.extend(vars.iter().cloned()),
+                    }
+                }
+            }
+            _ => {}
+        });
+    }
+    arithmetic
+        .into_iter()
+        .filter(|n| !is_safe_name(n) && !bound.contains(n))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::extract_expr_arithmetic_slots;
+
+    fn slots(expr: &str) -> Vec<String> {
+        extract_expr_arithmetic_slots(expr).into_iter().collect()
+    }
+
+    /// The doctest examples of upstream `extract_expr_arithmetic_slots`.
+    #[test]
+    fn arithmetic_operands_are_direct_references_of_non_additive_operators() {
+        assert_eq!(slots("{col} * 365"), ["col"]);
+        assert_eq!(slots("({days} * 365) + offset"), ["days"]);
+        assert!(slots("str({col}) + ' yrs'").is_empty());
+        assert_eq!(slots("{a} - {b}"), ["a", "b"]);
+        assert_eq!(slots("src.x ** 2 % y"), ["x", "y"]);
+        assert!(slots("{T.col} * 2").is_empty());
+        assert!(slots("[v * 2 for v in xs]").is_empty());
+        assert!(slots("1 +* ((").is_empty());
+    }
 }

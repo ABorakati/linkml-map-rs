@@ -1,0 +1,9 @@
+class_derivations:
+  Agent:
+    populated_from: Person
+    is_a: Nobody
+    mixins: [Somebody]
+    slot_derivations:
+      id: {}
+      label:
+        populated_from: name

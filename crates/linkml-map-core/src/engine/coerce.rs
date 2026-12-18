@@ -40,17 +40,26 @@ use crate::{
 /// A slot with no declared range takes the schema's `default_range` (what
 /// `induced_slot` substitutes); when the schema has none, no coercion applies.
 /// `RangeKind::None` is therefore NOT treated as `string`.
+///
+/// # Errors
+/// The `ValueError` of [`coercible_datatype`] for a range whose `typeof` chain names a type
+/// the target schema lacks.
 fn resolve_target_slot_datatype(
     sv: &dyn SchemaProvider,
     class_name: &str,
     slot_name: &str,
-) -> Option<&'static str> {
+) -> Result<Option<&'static str>> {
     // PARITY: Python's `induced_slot` raises for a slot absent from the target
     // class; the Rust engine tolerates it (matching `is_coerce_to_multivalued`).
-    let slot = sv.induced_slot(slot_name, class_name).ok()?;
+    let Ok(slot) = sv.induced_slot(slot_name, class_name) else {
+        return Ok(None);
+    };
     let range = match slot.range.name() {
         Some(name) => name.to_owned(),
-        None => sv.default_range()?,
+        None => match sv.default_range() {
+            Some(range) => range,
+            None => return Ok(None),
+        },
     };
     coercible_datatype(sv, Some(&range))
 }
@@ -104,14 +113,22 @@ pub struct TargetCoercions {
 /// What the target schema says of one slot of one target class.
 #[derive(Debug)]
 pub(crate) struct TargetSlot {
-    /// `Transformer._target_slot_datatype`.
-    pub(crate) datatype: Option<&'static str>,
+    /// `Transformer._target_slot_datatype`, or the text (`ValueError: ...`) of the error
+    /// resolving it raises; upstream raises it each time a row reaches the lookup.
+    pub(crate) datatype: std::result::Result<Option<&'static str>, String>,
     /// Whether the induced slot is multivalued; `None` when the target class
     /// has no such slot.
     pub(crate) multivalued: Option<bool>,
     /// Upstream `_target_enum_cache`, keyed by the spec range (the class and
     /// slot are the keys above).
     pub(crate) enums: Vec<(Option<String>, Option<EnumIndex>)>,
+}
+
+impl TargetSlot {
+    /// [`Self::datatype`], with a resolution error raised again as the `ValueError` it was.
+    pub(crate) fn datatype(&self) -> Result<Option<&'static str>> {
+        self.datatype.clone().map_err(Error::Python)
+    }
 }
 
 /// `Some(multivalued)` of the target class's induced slot, `None` when absent.
@@ -148,7 +165,8 @@ impl TargetCoercions {
                 .or_default()
                 .entry(sd.name.clone())
                 .or_insert_with(|| TargetSlot {
-                    datatype: resolve_target_slot_datatype(target, &cd.name, &sd.name),
+                    datatype: resolve_target_slot_datatype(target, &cd.name, &sd.name)
+                        .map_err(|e| e.to_string()),
                     multivalued: resolve_target_slot_multivalued(target, &cd.name, &sd.name),
                     enums: Vec::new(),
                 });
@@ -170,14 +188,17 @@ impl TargetCoercions {
     }
 
     /// Mirror of `Transformer._target_slot_datatype`.
+    ///
+    /// # Errors
+    /// As [`resolve_target_slot_datatype`].
     pub fn datatype(
         &self,
         target: &dyn SchemaProvider,
         class_name: &str,
         slot_name: &str,
-    ) -> Option<&'static str> {
+    ) -> Result<Option<&'static str>> {
         match self.slot(class_name, slot_name) {
-            Some(found) => found.datatype,
+            Some(found) => found.datatype(),
             None => resolve_target_slot_datatype(target, class_name, slot_name),
         }
     }
@@ -909,15 +930,34 @@ mod tests {
             ("Color", None),
             ("Site", None),
         ] {
-            assert_eq!(coercible_datatype(&sv, Some(range)), want, "{range}");
+            assert_eq!(
+                coercible_datatype(&sv, Some(range)).unwrap(),
+                want,
+                "{range}"
+            );
         }
+    }
+
+    /// linkml-runtime's `type_ancestors` looks each type on the chain up strictly, so a
+    /// `typeof` naming a type the schema lacks raises rather than ending the chain.
+    #[test]
+    fn coercible_datatype_raises_for_a_typeof_the_schema_lacks() {
+        let sv = InMemorySchemaBuilder::new()
+            .add_type_with_parent("MyStr", "string")
+            .build();
+        let err = coercible_datatype(&sv, Some("MyStr")).unwrap_err();
+        assert_eq!(err.py_line(), "ValueError: No such type: \"string\"");
+        // A range that is not a type is never looked up.
+        assert_eq!(coercible_datatype(&sv, Some("string")).unwrap(), None);
     }
 
     #[test]
     fn target_slot_datatype_uses_default_range_only_when_declared() {
         let with_default = target_schema(Some("string"));
         let without = target_schema(None);
-        let d = |sv: &dyn SchemaProvider, slot: &str| resolve_target_slot_datatype(sv, "Out", slot);
+        let d = |sv: &dyn SchemaProvider, slot: &str| {
+            resolve_target_slot_datatype(sv, "Out", slot).unwrap()
+        };
         assert_eq!(d(&with_default, "note"), Some("string"));
         // RangeKind::None must NOT be treated as `string` (measurements guard).
         assert_eq!(d(&without, "note"), None);

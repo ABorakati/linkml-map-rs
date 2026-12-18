@@ -9,7 +9,8 @@
 //!
 //! Later upstream validator changes ported on top: `cbf2f97` (dotted references
 //! through joined tables), `e373d93` (`_check_join_keys`), `b332fc7`
-//! (`range-override`) and the `unknown-range` check of `f299f3a`.
+//! (`range-override`), the `unknown-range` check of `f299f3a`, and the v0.6.0
+//! `type-coercion` warning for a string-typed source slot used in arithmetic (#289).
 //!
 //! # What this checks
 //!
@@ -44,8 +45,19 @@
 //!   field is injected from the map key at deserialize time — so this port
 //!   reads `.name` directly instead of upstream's `_iter_derivation_dicts`.
 //!
-//! This is an **opt-in pre-flight check** — it is not wired into the transform
-//! path and does not affect engine output.
+//! It does not affect engine output. `map-data` runs it as upstream's CLI pre-flight
+//! (`cli.py::_pre_flight_validate`), and `validate-spec` as upstream's validator.
+//!
+//! # Exceptions
+//!
+//! Upstream reads the schemas through `SchemaView`, whose `class_induced_slots` walks a
+//! class's ancestors and raises `ValueError: No such class: "X"` for an `is_a` or mixin
+//! naming a class the schema lacks; nothing in the validator catches it. The checks here
+//! raise it at the same points (see [`check_class_ancestors`]), so a spec over such a
+//! schema fails with the same error instead of producing findings. Likewise
+//! `SchemaView.type_ancestors` raises `ValueError: No such type: "X"` for a `typeof` chain
+//! naming a type the schema lacks, which the string-typed slot check and the
+//! `range-override` check reach (see [`crate::schema::checked_type_ancestors`]).
 
 mod enum_literals;
 pub mod expr_refs;
@@ -56,10 +68,13 @@ use std::collections::BTreeSet;
 use std::fmt;
 
 use crate::datamodel::{ClassDerivation, SlotDerivation, TransformationSpecification};
+use crate::error::{Error, Result};
 use crate::normalize::join_utils::{find_common_columns, pick_join_key};
-use crate::schema::{SchemaProvider, coercible_datatype};
+use crate::schema::{SchemaProvider, checked_type_ancestors, coercible_datatype};
 
-use expr_refs::{extract_expr_attribute_references, extract_expr_slot_references};
+use expr_refs::{
+    extract_expr_arithmetic_slots, extract_expr_attribute_references, extract_expr_slot_references,
+};
 
 pub use scan::check_deprecated_fields;
 pub(crate) use scan::py_truthy;
@@ -151,16 +166,20 @@ struct Ctx<'a> {
 /// schemas are available; with neither, no semantic messages are produced.
 /// When `strict` is true, unresolved expression references are reported as
 /// [`Severity::Error`] instead of [`Severity::Warning`].
+///
+/// # Errors
+/// The `ValueError` upstream's `SchemaView` raises while the checks read a class whose
+/// ancestry names a class the schema lacks (see [`check_class_ancestors`]).
 pub fn validate_spec_semantics(
     spec: &TransformationSpecification,
     source_schema: Option<&dyn SchemaProvider>,
     target_schema: Option<&dyn SchemaProvider>,
     strict: bool,
-) -> Vec<ValidationMessage> {
+) -> Result<Vec<ValidationMessage>> {
     let mut messages = Vec::new();
 
     if source_schema.is_none() && target_schema.is_none() {
-        return messages;
+        return Ok(messages);
     }
 
     let known_ranges = collect_known_ranges(spec, source_schema, target_schema);
@@ -181,14 +200,14 @@ pub fn validate_spec_semantics(
     identifiers::check_class_defaults(&ctx, &mut messages);
 
     for cd in spec.class_derivations.iter().flatten() {
-        validate_class_derivation(&ctx, cd, None, "", &mut messages);
+        validate_class_derivation(&ctx, cd, None, "", &mut messages)?;
     }
 
     for ed in spec.enum_derivations.iter().flatten().map(|(_, v)| v) {
         validate_enum_derivation(&ctx, ed, &mut messages);
     }
 
-    messages
+    Ok(messages)
 }
 
 /// Names a slot derivation's `range` may use: elements of either schema, plus
@@ -235,10 +254,84 @@ fn class_name_set(sv: &dyn SchemaProvider) -> BTreeSet<String> {
 
 /// The induced (inheritance-resolved) slot names of `class_name`, or empty on a
 /// lookup error. Mirrors `{s.name for s in sv.class_induced_slots(class_name)}`.
-fn induced_slot_names(sv: &dyn SchemaProvider, class_name: &str) -> BTreeSet<String> {
-    sv.induced_slots(class_name)
+///
+/// # Errors
+/// As [`check_class_ancestors`], which `class_induced_slots` runs first.
+fn induced_slot_names(sv: &dyn SchemaProvider, class_name: &str) -> Result<BTreeSet<String>> {
+    check_class_ancestors(sv, class_name)?;
+    Ok(sv
+        .induced_slots(class_name)
         .map(|slots| slots.into_iter().map(|s| s.name).collect())
-        .unwrap_or_default()
+        .unwrap_or_default())
+}
+
+/// Fail as upstream's `SchemaView.class_ancestors(class_name)` does, which
+/// `class_induced_slots` (through `class_slots`) and the join-key inference (through
+/// `find_common_columns`) run before anything else.
+///
+/// PARITY: linkml_runtime `schemaview.py` `class_ancestors` is `_closure(class_parents,
+/// class_name)`: reflexive and depth-first (the last parent pushed is visited first), each
+/// class's parents being its mixins, then its `is_a`. `class_parents` looks the visited class
+/// up with `get_class(name, strict=True)`, which raises for a name the schema does not define
+/// (L869-871). The schema providers resolve a class whose ancestry is broken without
+/// complaint, so the walk is redone here over [`SchemaProvider::get_class`].
+///
+/// # Errors
+/// `ValueError: No such class: "<name>"` for the first missing class the walk visits.
+pub(crate) fn check_class_ancestors(sv: &dyn SchemaProvider, class_name: &str) -> Result<()> {
+    let mut seen: BTreeSet<String> = BTreeSet::from([class_name.to_owned()]);
+    let mut todo = vec![class_name.to_owned()];
+    while let Some(name) = todo.pop() {
+        let class = sv
+            .get_class(&name)
+            .map_err(|_| Error::Python(format!("ValueError: No such class: \"{name}\"")))?;
+        // `rv_set` and `visited` together hold exactly the names pushed so far.
+        for parent in class.mixins.into_iter().chain(class.is_a) {
+            if seen.insert(parent.clone()) {
+                todo.push(parent);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The single-valued source slots of `class_name` whose range is a string-based type:
+/// upstream's `source_string_scalar_slots`, built with `_slot_is_string_typed`.
+///
+/// # Errors
+/// The `ValueError` of [`checked_type_ancestors`] for a range whose `typeof` chain names a
+/// type the schema lacks (multivalued slots are not looked at).
+fn string_scalar_slot_names(sv: &dyn SchemaProvider, class_name: &str) -> Result<BTreeSet<String>> {
+    let mut names = BTreeSet::new();
+    let Ok(slots) = sv.induced_slots(class_name) else {
+        return Ok(names);
+    };
+    for slot in slots {
+        if slot.multivalued {
+            continue;
+        }
+        let range = slot
+            .range
+            .name()
+            .map(str::to_owned)
+            .or_else(|| sv.default_range());
+        if slot_is_string_typed(sv, range.as_deref())? {
+            names.insert(slot.name);
+        }
+    }
+    Ok(names)
+}
+
+/// Whether a range resolves to a string-based scalar type: a type with `base: str` on its
+/// `typeof` chain. Classes, enums and unresolvable ranges are not. Mirrors Python
+/// `validator._slot_is_string_typed`.
+fn slot_is_string_typed(sv: &dyn SchemaProvider, range: Option<&str>) -> Result<bool> {
+    let Some(range) = range.filter(|r| sv.has_type(r)) else {
+        return Ok(false);
+    };
+    Ok(checked_type_ancestors(sv, range)?
+        .iter()
+        .any(|ancestor| sv.type_base(ancestor).as_deref() == Some("str")))
 }
 
 /// Slot derivations of a class derivation, in declaration order.
@@ -275,7 +368,7 @@ fn validate_class_derivation(
     parent_cd: Option<&ClassDerivation>,
     parent_path: &str,
     messages: &mut Vec<ValidationMessage>,
-) {
+) -> Result<()> {
     let cd_name = cd.name.as_str();
     let cd_path = if parent_path.is_empty() {
         format!("class_derivations[{cd_name}]")
@@ -285,7 +378,7 @@ fn validate_class_derivation(
 
     // Cross-table check for nested CDs (upstream #211).
     if let Some(parent) = parent_cd {
-        check_cross_table_join(ctx, cd, parent, &cd_path, messages);
+        check_cross_table_join(ctx, cd, parent, &cd_path, messages)?;
     }
 
     // is_a / mixins resolution (upstream #219).
@@ -301,14 +394,14 @@ fn validate_class_derivation(
                 format!("Target class '{cd_name}' not found in target schema"),
             ));
         } else {
-            target_class_slots = Some(induced_slot_names(target, cd_name));
+            target_class_slots = Some(induced_slot_names(target, cd_name)?);
         }
     }
 
     // Source: populated_from class should exist.
     let mut source_class_slots: Option<BTreeSet<String>> = None;
     let mut resolved_source_class: Option<&str> = None;
-    if let (Some(source), Some(source_class)) = (ctx.source, cd.populated_from.as_deref()) {
+    if let (Some(_), Some(source_class)) = (ctx.source, cd.populated_from.as_deref()) {
         if !ctx.source_classes.contains(source_class) {
             messages.push(ValidationMessage::new(
                 Severity::Error,
@@ -319,17 +412,13 @@ fn validate_class_derivation(
             ));
         } else {
             resolved_source_class = Some(source_class);
-            source_class_slots = Some(induced_slot_names(source, source_class));
         }
     }
 
     // Fallback when source_sv is provided but no populated_from: nested CDs
     // inherit the parent's effective source; top-level CDs use identity
     // (cd_name). Mirrors the runtime's _derive_nested_objects behaviour.
-    if let Some(source) = ctx.source
-        && cd.populated_from.is_none()
-        && resolved_source_class.is_none()
-    {
+    if ctx.source.is_some() && cd.populated_from.is_none() && resolved_source_class.is_none() {
         let fallback = match parent_cd {
             Some(parent) => parent
                 .populated_from
@@ -339,16 +428,23 @@ fn validate_class_derivation(
         };
         if !fallback.is_empty() && ctx.source_classes.contains(fallback) {
             resolved_source_class = Some(fallback);
-            source_class_slots = Some(induced_slot_names(source, fallback));
         }
     }
 
-    check_join_keys(ctx, cd, resolved_source_class, &cd_path, messages);
+    // Single-valued, string-typed source slots: their arithmetic use is coerced to a number
+    // at runtime (#285), so it is flagged below.
+    let mut source_string_scalar_slots: Option<BTreeSet<String>> = None;
+    if let (Some(source), Some(class_name)) = (ctx.source, resolved_source_class) {
+        source_class_slots = Some(induced_slot_names(source, class_name)?);
+        source_string_scalar_slots = Some(string_scalar_slot_names(source, class_name)?);
+    }
+
+    check_join_keys(ctx, cd, resolved_source_class, &cd_path, messages)?;
 
     let sds = slot_derivations(cd);
 
     // alias -> (joined class, slot set) for cross-table expression checks.
-    let joined_class_slots = build_joined_class_map(ctx, cd, &sds);
+    let joined_class_slots = build_joined_class_map(ctx, cd, &sds)?;
 
     for sd in &sds {
         validate_slot_derivation(
@@ -357,6 +453,7 @@ fn validate_class_derivation(
             cd_name,
             &cd_path,
             source_class_slots.as_ref(),
+            source_string_scalar_slots.as_ref(),
             target_class_slots.as_ref(),
             &joined_class_slots,
             messages,
@@ -367,11 +464,11 @@ fn validate_class_derivation(
         if let (Some(target), Some(target_slots)) = (ctx.target, target_class_slots.as_ref())
             && target_slots.contains(&sd.name)
         {
-            check_range_override(ctx, sd, cd_name, target, &sd_path, messages);
+            check_range_override(ctx, sd, cd_name, target, &sd_path, messages)?;
             enum_literals::check_enum_literals(ctx, sd, cd_name, target, &sd_path, messages);
         }
         for nested in nested_class_derivations(sd) {
-            validate_class_derivation(ctx, nested, Some(cd), &sd_path, messages);
+            validate_class_derivation(ctx, nested, Some(cd), &sd_path, messages)?;
         }
     }
 
@@ -380,6 +477,7 @@ fn validate_class_derivation(
     if let (Some(target), Some(_)) = (ctx.target, target_class_slots.as_ref()) {
         identifiers::check_underived_slots(ctx, target, cd, &cd_path, messages);
     }
+    Ok(())
 }
 
 /// Resolved joined class for an alias: `(class_name, Some(slot_set))`, or
@@ -394,13 +492,13 @@ fn build_joined_class_map(
     ctx: &Ctx,
     cd: &ClassDerivation,
     sds: &[&SlotDerivation],
-) -> std::collections::BTreeMap<String, JoinedClass> {
+) -> Result<std::collections::BTreeMap<String, JoinedClass>> {
     let mut result: std::collections::BTreeMap<String, JoinedClass> =
         std::collections::BTreeMap::new();
 
     for (alias, spec) in cd.joins.iter().flatten() {
         let joined_class = spec.class_named.clone().unwrap_or_else(|| alias.clone());
-        let entry = resolve_joined_class(ctx, joined_class);
+        let entry = resolve_joined_class(ctx, joined_class)?;
         result.insert(alias.clone(), entry);
     }
 
@@ -414,7 +512,7 @@ fn build_joined_class_map(
                     && nested_source != parent_source
                     && !result.contains_key(nested_source)
                 {
-                    let entry = resolve_joined_class(ctx, nested_source.to_string());
+                    let entry = resolve_joined_class(ctx, nested_source.to_string())?;
                     result.insert(nested_source.to_string(), entry);
                 }
             }
@@ -424,7 +522,7 @@ fn build_joined_class_map(
         // Other.slot` or `{Other.slot}` in an expression, where `Other` is
         // another source class rather than a slot (upstream cbf2f97).
         let source_slots = if ctx.source_classes.contains(parent_source) {
-            induced_slot_names(source, parent_source)
+            induced_slot_names(source, parent_source)?
         } else {
             BTreeSet::new()
         };
@@ -452,26 +550,26 @@ fn build_joined_class_map(
                 .collect();
             for base in new_bases {
                 if ctx.source_classes.contains(&base) {
-                    let slots = induced_slot_names(source, &base);
+                    let slots = induced_slot_names(source, &base)?;
                     result.insert(base.clone(), (base, Some(slots)));
                 }
             }
         }
     }
 
-    result
+    Ok(result)
 }
 
 /// Resolve a joined class name to `(name, Some(slots))` when it exists in the
 /// source schema, else `(name, None)`.
-fn resolve_joined_class(ctx: &Ctx, joined_class: String) -> JoinedClass {
-    match ctx.source {
+fn resolve_joined_class(ctx: &Ctx, joined_class: String) -> Result<JoinedClass> {
+    Ok(match ctx.source {
         Some(source) if ctx.source_classes.contains(&joined_class) => {
-            let slots = induced_slot_names(source, &joined_class);
+            let slots = induced_slot_names(source, &joined_class)?;
             (joined_class, Some(slots))
         }
         _ => (joined_class, None),
-    }
+    })
 }
 
 /// An optional string key, treating `""` as absent (Python truthiness).
@@ -494,7 +592,7 @@ fn check_join_keys(
     primary_class: Option<&str>,
     cd_path: &str,
     messages: &mut Vec<ValidationMessage>,
-) {
+) -> Result<()> {
     for (alias, join_spec) in cd.joins.iter().flatten() {
         let join_path = format!("{cd_path}.joins[{alias}]");
         // PARITY: Python truthiness — an empty string counts as missing.
@@ -520,8 +618,8 @@ fn check_join_keys(
         {
             continue;
         }
-        let primary_slots = induced_slot_names(source, primary_class);
-        let joined_slots = induced_slot_names(source, joined_class);
+        let primary_slots = induced_slot_names(source, primary_class)?;
+        let joined_slots = induced_slot_names(source, joined_class)?;
         let key_checks: [(&str, &str, &BTreeSet<String>, &str); 2] = match join_on {
             Some(k) => [
                 ("join_on", k, &primary_slots, primary_class),
@@ -557,6 +655,7 @@ fn check_join_keys(
             ));
         }
     }
+    Ok(())
 }
 
 /// Diagnose a nested CD referencing a different source table than its parent.
@@ -567,15 +666,15 @@ fn check_cross_table_join(
     parent_cd: &ClassDerivation,
     nested_path: &str,
     messages: &mut Vec<ValidationMessage>,
-) {
+) -> Result<()> {
     let Some(nested_source) = nested_cd.populated_from.as_deref() else {
-        return;
+        return Ok(());
     };
     let Some(parent_source) = effective_source(parent_cd) else {
-        return;
+        return Ok(());
     };
     if nested_source == parent_source {
-        return;
+        return Ok(());
     }
 
     // An explicit join covers the nested source; its keys are checked with the
@@ -585,16 +684,20 @@ fn check_cross_table_join(
         .as_ref()
         .is_some_and(|j| j.contains_key(nested_source))
     {
-        return;
+        return Ok(());
     }
 
     let Some(source) = ctx.source else {
-        return;
+        return Ok(());
     };
     if !ctx.source_classes.contains(parent_source) || !ctx.source_classes.contains(nested_source) {
         // Missing-class errors are emitted elsewhere; can't predict joinability.
-        return;
+        return Ok(());
     }
+    // PARITY: `resolve_join` starts with `find_common_columns`, which reads
+    // `class_induced_slots` of the parent's class, then of the nested one.
+    check_class_ancestors(source, parent_source)?;
+    check_class_ancestors(source, nested_source)?;
 
     if let Some(key) = pick_join_key(source, parent_source, nested_source) {
         messages.push(ValidationMessage::new(
@@ -607,7 +710,7 @@ fn check_cross_table_join(
                  Consider declaring the join explicitly."
             ),
         ));
-        return;
+        return Ok(());
     }
 
     let common = find_common_columns(source, parent_source, nested_source);
@@ -635,6 +738,7 @@ fn check_cross_table_join(
              will otherwise resolve to null."
         ),
     ));
+    Ok(())
 }
 
 /// Resolve `is_a` / `mixins` string references. Mirrors Python
@@ -684,6 +788,7 @@ fn validate_slot_derivation(
     parent_class_name: &str,
     parent_path: &str,
     source_class_slots: Option<&BTreeSet<String>>,
+    source_string_scalar_slots: Option<&BTreeSet<String>>,
     target_class_slots: Option<&BTreeSet<String>>,
     joined_class_slots: &std::collections::BTreeMap<String, JoinedClass>,
     messages: &mut Vec<ValidationMessage>,
@@ -761,6 +866,25 @@ fn validate_slot_derivation(
                 &sd_path,
                 format!("Expression references '{r}' which is not a slot on the source class"),
             ));
+        }
+    }
+
+    // String-typed source slots used directly in arithmetic are silently coerced to numbers
+    // at runtime (#285): a warning, unless strict.
+    if let Some(string_slots) = source_string_scalar_slots.filter(|s| !s.is_empty()) {
+        for slot in extract_expr_arithmetic_slots(expr).intersection(string_slots) {
+            messages.push(
+                ValidationMessage::new(
+                    expr_severity,
+                    &sd_path,
+                    format!(
+                        "Expression uses '{slot}' in arithmetic, but it is declared with a \
+                         non-numeric range on the source class; its value is coerced to a \
+                         number at runtime. Declare a numeric range to make the intent explicit."
+                    ),
+                )
+                .with_category("type-coercion"),
+            );
         }
     }
 
@@ -862,10 +986,10 @@ fn check_range_override(
     target: &dyn SchemaProvider,
     sd_path: &str,
     messages: &mut Vec<ValidationMessage>,
-) {
+) -> Result<()> {
     // Python `induced_slot(...).range` falls back to the schema's `default_range`.
     let Ok(target_slot) = target.induced_slot(&sd.name, class_name) else {
-        return;
+        return Ok(());
     };
     let target_range = target_slot
         .range
@@ -874,24 +998,24 @@ fn check_range_override(
         .or_else(|| target.default_range());
     let (Some(spec_range), Some(target_range)) = (sd.range.as_deref(), target_range.as_deref())
     else {
-        return;
+        return Ok(());
     };
     if spec_range == target_range {
-        return;
+        return Ok(());
     }
     let consequence = if ctx.target_enums.contains(target_range) {
         "its values aren't resolved to the target enum's permissible values".to_owned()
     } else {
-        let Some(target_datatype) = coercible_datatype(target, Some(target_range)) else {
-            return;
+        let Some(target_datatype) = coercible_datatype(target, Some(target_range))? else {
+            return Ok(());
         };
         let spec_datatype = if ctx.target_enums.contains(spec_range) {
             Some("string")
         } else {
-            coercible_datatype(target, Some(spec_range))
+            coercible_datatype(target, Some(spec_range))?
         };
         if datatype_fits(spec_datatype, target_datatype) {
-            return;
+            return Ok(());
         }
         format!("its values aren't coerced to {target_datatype}")
     };
@@ -910,6 +1034,7 @@ fn check_range_override(
         )
         .with_category("range-override"),
     );
+    Ok(())
 }
 
 // ── enum derivation ─────────────────────────────────────────────────────────

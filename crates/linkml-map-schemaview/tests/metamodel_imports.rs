@@ -136,7 +136,7 @@ fn builtin_types_come_only_from_an_imported_types_yaml() {
     };
     let bare = load(&schema(""));
     assert_eq!(bare.induced_slot("n", "C").unwrap().range, RangeKind::None);
-    assert_eq!(coercible_datatype(&bare, Some("integer")), None);
+    assert_eq!(coercible_datatype(&bare, Some("integer")).unwrap(), None);
     assert!(bare.all_type_names().is_empty());
     for imports in [
         "imports: [linkml:types]\n",
@@ -148,7 +148,7 @@ fn builtin_types_come_only_from_an_imported_types_yaml() {
             RangeKind::Type("integer".into()),
             "{imports}"
         );
-        assert_eq!(coercible_datatype(&p, Some("integer")), Some("integer"));
+        assert_eq!(coercible_datatype(&p, Some("integer")).unwrap(), Some("integer"));
         assert_eq!(p.all_type_names().len(), 19, "{imports}");
     }
 }

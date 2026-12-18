@@ -146,9 +146,19 @@ negative size fails with `islice`'s `ValueError`). `--source-class` is accepted 
 `NAME` (not their `populated_from`); a name that matches none is an error listing the
 names there are, raised before the input or the outputs are checked.
 
+Before anything else, `map-data` runs upstream's pre-flight check over the whole spec (before
+`--entity`): the deprecated-field findings of the loaded spec, a failure of the derived
+specification, and the `validate-spec` checks of the derived specification against the source
+and target schemas go to stderr as `path: [severity] message`. They never stop the run, and
+`--strict` does not change them; a schema whose `is_a` or mixin names a class it lacks stops it
+with upstream's `ValueError: No such class: "X"`, and one whose `typeof` chain names a type it
+lacks (a `typeof: string` without the `linkml:types` import) with `ValueError: No such type: "X"`.
+
 A failed run ends with one `Error: <message>` line on stderr, the last line of the
 traceback upstream prints: `Error: ValueError: No such slot ...`, or `Error: TransformationError:
 ...; class_derivation=Agent (from Person); slot_derivation=x` for a failed slot derivation.
+A spec upstream's pydantic model rejects ends with pydantic's `ValidationError` text: the error
+count, then each error's location, message and documentation link.
 `-v` logs the Rust context (which step failed, on which file). A `--continue-on-error` run that
 reported errors ends, as upstream's, with `N transformation error(s)`.
 

@@ -17,6 +17,8 @@ pub mod imports;
 
 use std::collections::HashMap;
 
+use crate::error::Error;
+
 // ── Data structs ─────────────────────────────────────────────────────────────
 
 /// The kind of value a slot's `range` points to.
@@ -307,6 +309,13 @@ pub trait SchemaProvider: Send + Sync {
         vec![type_name.to_owned()]
     }
 
+    /// The `base` of a type (Python `SchemaView.get_type(type_name).base`): the Python type
+    /// its values take, such as `str` or `int`. The default implementation returns `None`.
+    fn type_base(&self, type_name: &str) -> Option<String> {
+        let _ = type_name;
+        None
+    }
+
     /// Whether the schema defines a top-level slot named `slot_name`: upstream's
     /// `SchemaView.get_slot(slot_name, attributes=False)`. An attribute of a class is not one.
     ///
@@ -538,6 +547,8 @@ pub struct InMemorySchema {
     ordered_slots: Vec<(String, String)>,
     /// `typeof` parent of each custom type.
     type_parents: HashMap<String, String>,
+    /// `base` of each type that declares one.
+    type_bases: HashMap<String, String>,
     default_range: Option<String>,
     /// `prefixes:` in declaration order.
     prefixes: Vec<(String, String)>,
@@ -635,6 +646,14 @@ impl InMemorySchemaBuilder {
         let name = name.into();
         self.schema.types.push(name.clone());
         self.schema.type_parents.insert(name, parent.into());
+        self
+    }
+
+    /// Set the `base` of a registered type (`str`, `int`, ...).
+    //
+    // gate:internal — test-builder helper, not binding-consumed.
+    pub fn with_type_base(mut self, name: impl Into<String>, base: impl Into<String>) -> Self {
+        self.schema.type_bases.insert(name.into(), base.into());
         self
     }
 
@@ -771,6 +790,39 @@ impl SchemaProvider for InMemorySchema {
         }
         chain
     }
+
+    fn type_base(&self, type_name: &str) -> Option<String> {
+        self.type_bases.get(type_name).cloned()
+    }
+}
+
+/// Python `SchemaView.type_ancestors(type_name)`: the `typeof` chain of a type, starting with
+/// the type itself, as [`SchemaProvider::type_ancestors`] gives it.
+///
+/// Upstream's closure looks every type on the chain up with `get_type(name, strict=True)`
+/// (`type_parents`, linkml-runtime `schemaview.py` L1189-1199), so a chain that names a type the
+/// schema does not define (a `typeof: string` without the `linkml:types` import) raises instead
+/// of ending there.
+///
+/// # Errors
+/// `ValueError: No such type: "<name>"` for the first type on the chain the schema lacks.
+//
+// gate:internal — shared by the validator, the engine and the tabular loader; not
+// binding-consumed.
+pub fn checked_type_ancestors(
+    sv: &dyn SchemaProvider,
+    type_name: &str,
+) -> crate::error::Result<Vec<String>> {
+    let chain = sv.type_ancestors(type_name);
+    match chain.iter().find(|name| !sv.has_type(name)) {
+        Some(missing) => Err(no_such_type(missing)),
+        None => Ok(chain),
+    }
+}
+
+/// The `ValueError` linkml-runtime's `SchemaView.get_type(name, strict=True)` raises.
+fn no_such_type(name: &str) -> Error {
+    Error::Python(format!("ValueError: No such type: \"{name}\""))
 }
 
 /// The built-in datatypes a range can be coerced to.
@@ -782,19 +834,27 @@ const COERCIBLE_TYPES: [&str; 5] = ["integer", "float", "decimal", "string", "bo
 /// enum, or a type with no coercible built-in ancestor.
 ///
 /// Mirrors Python `transformer.coercible_datatype`.
+///
+/// # Errors
+/// The `ValueError` of [`checked_type_ancestors`] when the range's `typeof` chain names a type
+/// the schema lacks.
 //
-// gate:internal — shared by the validator (and, later, the engine); not
-// binding-consumed.
-pub fn coercible_datatype(sv: &dyn SchemaProvider, range: Option<&str>) -> Option<&'static str> {
-    let range = range?;
+// gate:internal — shared by the validator and the engine; not binding-consumed.
+pub fn coercible_datatype(
+    sv: &dyn SchemaProvider,
+    range: Option<&str>,
+) -> crate::error::Result<Option<&'static str>> {
+    let Some(range) = range else {
+        return Ok(None);
+    };
     // PARITY: `range_name not in sv.all_types()`: the built-in types are types only when the
     // schema's imports closure holds `linkml:types`, so without that import nothing coerces.
     if !sv.has_type(range) {
-        return None;
+        return Ok(None);
     }
-    sv.type_ancestors(range)
+    Ok(checked_type_ancestors(sv, range)?
         .iter()
-        .find_map(|t| COERCIBLE_TYPES.iter().find(|c| **c == t).copied())
+        .find_map(|t| COERCIBLE_TYPES.iter().find(|c| **c == t).copied()))
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────────

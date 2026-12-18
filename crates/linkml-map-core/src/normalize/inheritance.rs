@@ -33,17 +33,27 @@ use crate::error::{Error, Result};
 /// `KeyError("No class derivation named '<name>'")` for an unknown name.
 ///
 /// # Errors
-/// [`Error::NoClassDerivation`] when no derivation has that name.
+/// Upstream's `KeyError` (see [`no_class_derivation_named`]) when no derivation has that name.
 pub fn find_class_derivation_by_name<'a>(
     all: &'a [ClassDerivation],
     name: &str,
 ) -> Result<&'a ClassDerivation> {
     all.iter()
         .find(|cd| cd.name == name)
-        .ok_or_else(|| Error::NoClassDerivation {
-            source_type: name.to_string(),
-            count: 0,
-        })
+        .ok_or_else(|| no_class_derivation_named(name))
+}
+
+/// The `KeyError` `Transformer._find_class_derivation_by_name` raises for `name`; its `str`
+/// is the `repr` of its message.
+///
+/// PARITY: transformer.py L609-618. A parent named by `is_a` or `mixins` is looked up there,
+/// not by `_get_class_derivation` (whose failure is the `ValueError` of
+/// [`Error::NoClassDerivation`]).
+fn no_class_derivation_named(name: &str) -> Error {
+    Error::Python(format!(
+        "KeyError: {}",
+        crate::pyfmt::py_repr_str(&format!("No class derivation named '{name}'"))
+    ))
 }
 
 /// `cd`'s names as upstream's inheritance walk reads them.
@@ -67,10 +77,7 @@ fn decl_names(cd: &ClassDerivation) -> DeclNames<'_> {
 fn walk_error(all: &[ClassDerivation], err: NamedInheritanceError<'_>) -> Error {
     match err {
         NamedInheritanceError::Cycle(c) => Error::CyclicInheritance(all[c].name.clone()),
-        NamedInheritanceError::MissingParent(name) => Error::NoClassDerivation {
-            source_type: name.to_string(),
-            count: 0,
-        },
+        NamedInheritanceError::MissingParent(name) => no_class_derivation_named(name),
     }
 }
 
@@ -88,7 +95,7 @@ fn walk_error(all: &[ClassDerivation], err: NamedInheritanceError<'_>) -> Error 
 /// once for many.
 ///
 /// # Errors
-/// [`Error::NoClassDerivation`] for an unknown parent name;
+/// Upstream's `KeyError` for an unknown parent name;
 /// [`Error::CyclicInheritance`] if the chain loops (upstream would hit a
 /// `RecursionError`).
 pub fn class_derivation_ancestors<'a>(
@@ -753,10 +760,12 @@ mod tests {
             {"name": "X", "mixins": ["P"]},
             {"name": "P", "is_a": "X"},
         ]));
-        assert!(matches!(
-            class_derivation_ancestors(&all[1], &all),
-            Err(Error::NoClassDerivation { ref source_type, .. }) if source_type == "Nope"
-        ));
+        assert_eq!(
+            class_derivation_ancestors(&all[1], &all)
+                .unwrap_err()
+                .py_line(),
+            "KeyError: \"No class derivation named 'Nope'\""
+        );
 
         // The first X loops through P: upstream recurses until `RecursionError`.
         let all = spec(json!([
@@ -809,10 +818,10 @@ mod tests {
     #[test]
     fn unknown_parent_and_cycles_are_errors() {
         let all = spec(json!({"C": {"is_a": "Nope"}}));
-        assert!(matches!(
-            with_inherited_fields(&all[0], &all),
-            Err(Error::NoClassDerivation { ref source_type, .. }) if source_type == "Nope"
-        ));
+        assert_eq!(
+            with_inherited_fields(&all[0], &all).unwrap_err().py_line(),
+            "KeyError: \"No class derivation named 'Nope'\""
+        );
         let all = spec(json!({"A": {"is_a": "B"}, "B": {"is_a": "A"}}));
         assert!(matches!(
             with_inherited_fields(&all[0], &all),

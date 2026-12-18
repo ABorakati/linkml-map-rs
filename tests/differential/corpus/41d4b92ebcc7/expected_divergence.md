@@ -1,4 +1,6 @@
-category: upstream-quirk: a join named like a SQL keyword is not quoted in the join engine (DuckDB ParserException)
+category: untriaged
 
-Status: known divergence from upstream (see notes.md and observed_rust/).
-Edit this file when triaging; delete it once the Rust output matches `expected/`.
+
+
+See notes.md (what differs per format) and observed_rust/ (Rust's output when found).
+Delete this file once the Rust output matches expected/.

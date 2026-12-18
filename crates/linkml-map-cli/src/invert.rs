@@ -47,8 +47,11 @@ pub fn run_invert(opts: &InvertOptions) -> Result<String, String> {
     reject_null_sections(&merged)?;
     let mut obj = serde_json::Value::Object(merged);
     normalise_spec_json(&mut obj);
-    let spec: TransformationSpecification = serde_json::from_value(obj.clone())
-        .map_err(|e| format!("pydantic_core.ValidationError: {e}"))?;
+    let spec: TransformationSpecification = serde_json::from_value(obj.clone()).map_err(|e| {
+        let text = linkml_map_core::datamodel::pydantic_validation_error(&obj)
+            .unwrap_or_else(|| e.to_string());
+        format!("pydantic_core._pydantic_core.ValidationError: {text}")
+    })?;
 
     let source_schemaview =
         SchemaView::from_path(Path::new(&opts.schema)).map_err(|e| format!("Exception: {e}"))?;

@@ -7,8 +7,11 @@
 use indexmap::IndexMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+mod pydantic;
 mod reference_strings;
 mod rust_extensions;
+
+pub use pydantic::validation_error as pydantic_validation_error;
 
 pub use rust_extensions::mark_rust_extension_fields;
 
@@ -1365,6 +1368,60 @@ pub fn normalise_spec_json(root: &mut serde_json::Value) {
 
     inject_copy_directive_names(root);
     collapse_any_lists(root);
+    inherit_populated_from(root);
+}
+
+/// Upstream `spec_normalizer._inherit_populated_from` (MIGRATE phase of `normalize_spec`): a
+/// nested class derivation (under a slot derivation's `class_derivations`) without a
+/// (truthy) `populated_from` takes its enclosing class derivation's, when that is truthy, at
+/// every depth.
+///
+/// PARITY: spec_normalizer.py L325-341. It runs at load, on the spec as written, before
+/// `induce_missing_values` gives a top-level derivation named after a source class its own name:
+/// a derivation under such a block inherits nothing. Everything that reads the specification
+/// then sees the inherited value: the source of a nested block nested again, and the
+/// `(from …)` of a `TransformationError` raised in a nested block.
+fn inherit_populated_from(root: &mut serde_json::Value) {
+    use serde_json::Value;
+
+    /// `_iter_values_or_list`: the mapping bodies of a derivations section.
+    fn bodies(section: Option<&mut Value>) -> Vec<&mut serde_json::Map<String, Value>> {
+        match section {
+            Some(Value::Object(by_name)) => by_name
+                .values_mut()
+                .filter_map(Value::as_object_mut)
+                .collect(),
+            Some(Value::Array(items)) => {
+                items.iter_mut().filter_map(Value::as_object_mut).collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// `_inherit_pf_in_slots`.
+    fn in_slots(slots: Option<&mut Value>, parent_pf: Option<&Value>) {
+        for sd in bodies(slots) {
+            for ncd in bodies(sd.get_mut("class_derivations")) {
+                if let Some(parent_pf) = parent_pf.filter(|pf| crate::validate::py_truthy(pf))
+                    && !ncd
+                        .get("populated_from")
+                        .is_some_and(crate::validate::py_truthy)
+                {
+                    ncd.insert("populated_from".to_owned(), parent_pf.clone());
+                }
+                let pf = ncd.get("populated_from").cloned();
+                in_slots(ncd.get_mut("slot_derivations"), pf.as_ref());
+            }
+        }
+    }
+
+    let Some(obj) = root.as_object_mut() else {
+        return;
+    };
+    for cd in bodies(obj.get_mut("class_derivations")) {
+        let pf = cd.get("populated_from").cloned();
+        in_slots(cd.get_mut("slot_derivations"), pf.as_ref());
+    }
 }
 
 /// Mimic upstream's shape normalisation of `range: Any` slots.
@@ -1965,6 +2022,34 @@ mod tests {
         let mut v: serde_json::Value = serde_yaml_ng::from_str(yaml).unwrap();
         normalise_spec_json(&mut v);
         serde_json::from_value(v)
+    }
+
+    /// PARITY: spec_normalizer.py `_inherit_populated_from`: a nested class derivation without
+    /// a `populated_from` takes its enclosing one's, at every depth, but only a truthy one as
+    /// written (a block named after its source class gives none).
+    #[test]
+    fn nested_class_derivations_inherit_populated_from() {
+        let spec = load(
+            "class_derivations:\n  A:\n    populated_from: P\n    slot_derivations:\n      s:\n        class_derivations:\n          N:\n            slot_derivations:\n              t:\n                class_derivations:\n                  M: {}\n          O:\n            populated_from: Q\n  P:\n    slot_derivations:\n      u:\n        class_derivations:\n          K: {}\n",
+        )
+        .unwrap();
+        let cds = spec.class_derivations.unwrap();
+        let nested = cds[0].slot_derivations.as_ref().unwrap()["s"]
+            .class_derivations
+            .clone()
+            .unwrap();
+        assert_eq!(nested[0].populated_from.as_deref(), Some("P"));
+        let deeper = &nested[0].slot_derivations.as_ref().unwrap()["t"]
+            .class_derivations
+            .as_ref()
+            .unwrap()[0];
+        assert_eq!(deeper.populated_from.as_deref(), Some("P"));
+        assert_eq!(nested[1].populated_from.as_deref(), Some("Q"));
+        let under_identity = &cds[1].slot_derivations.as_ref().unwrap()["u"]
+            .class_derivations
+            .as_ref()
+            .unwrap()[0];
+        assert_eq!(under_identity.populated_from, None);
     }
 
     /// `ConfiguredBaseModel` is `extra="forbid"`: an unknown field fails the load, at any

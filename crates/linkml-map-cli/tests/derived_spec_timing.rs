@@ -309,12 +309,20 @@ fn single_object_input_reads_the_derived_spec_only_to_map_an_object() {
 fn single_object_input_is_parsed_and_indexed_before_the_derived_spec() {
     let tmp = tempdir().unwrap();
     let person = ["--source-type", "Person"];
+    // Pre-flight reports the derived-spec failure as a finding, but the parse error ends the run.
     let out = map_data(tmp.path(), UNHOSTABLE, "broken.yaml", &person);
     assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
+    let err = stderr(&out);
     assert!(
-        !stderr(&out).contains(UNHOSTABLE_MESSAGE),
-        "{}",
-        stderr(&out)
+        err.contains(&format!(": [error] {UNHOSTABLE_MESSAGE}")),
+        "{err}"
+    );
+    assert!(
+        err.trim_end()
+            .lines()
+            .last()
+            .is_some_and(|line| line.starts_with("Error: JSONDecodeError: ")),
+        "{err}"
     );
     fails_with(
         &map_data(tmp.path(), UNHOSTABLE, "badkey.json", &person),

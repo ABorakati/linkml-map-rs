@@ -906,3 +906,81 @@ mod induced_ranges {
         assert_eq!(check(blocks), Ok(()));
     }
 }
+
+// ── induce_missing_values / derived_specification ───────────────────────────
+
+/// Person{id, org_id: Org, name} and Org{id, label}.
+fn fk_schema() -> InMemorySchema {
+    InMemorySchemaBuilder::new()
+        .add_class(class("Person"))
+        .add_slot("Person", slot("id", str_range(), true))
+        .add_slot(
+            "Person",
+            slot("org_id", RangeKind::Class("Org".into()), false),
+        )
+        .add_slot("Person", slot("name", str_range(), false))
+        .add_class(class("Org"))
+        .add_slot("Org", slot("id", str_range(), true))
+        .add_slot("Org", slot("label", str_range(), false))
+        .build()
+}
+
+/// PARITY: inference.py `induce_missing_values`. A block named after a source class reads it;
+/// a bare slot derivation copies its namesake; a slot whose source slot ranges over a class
+/// takes the name of the (last) class derivation reading that class as its `range`.
+#[test]
+fn induce_missing_values_fills_populated_from_and_range() {
+    let mut person = cd(
+        "Person",
+        "",
+        vec![sd("id"), sd("org_id"), sd_expr("n", "name")],
+    );
+    person.populated_from = None;
+    let spec = TransformationSpecification {
+        class_derivations: Some(vec![
+            cd("Organisation", "Org", vec![sd("id")]),
+            person,
+            cd("Firm", "Org", vec![sd("label")]),
+        ]),
+        ..Default::default()
+    };
+    let derived = derived_specification(&spec, &fk_schema()).unwrap();
+    let cds = derived.class_derivations.unwrap();
+    let person = &cds[1];
+    assert_eq!(person.populated_from.as_deref(), Some("Person"));
+    let slots = person.slot_derivations.as_ref().unwrap();
+    assert_eq!(slots["id"].populated_from.as_deref(), Some("id"));
+    assert_eq!(slots["id"].range, None);
+    assert_eq!(slots["org_id"].range.as_deref(), Some("Firm"));
+    // An `expr` derivation is not induced.
+    assert_eq!(slots["n"].populated_from, None);
+}
+
+/// PARITY: `induced_slot` raises for a name the source class does not have, and
+/// `class_ancestors` for a broken hierarchy; the derived specification fails with either.
+#[test]
+fn derived_specification_fails_as_induced_slot_does() {
+    let spec = TransformationSpecification {
+        class_derivations: Some(vec![cd("Agent", "Person", vec![sd("nosuch")])]),
+        ..Default::default()
+    };
+    let err = derived_specification(&spec, &fk_schema()).unwrap_err();
+    assert_eq!(
+        err.py_line(),
+        "ValueError: No such slot nosuch as an attribute of Person ancestors or as a slot \
+         definition in the schema"
+    );
+
+    let mut ghost = class("Person");
+    ghost.is_a = Some("Ghost".into());
+    let sv = InMemorySchemaBuilder::new()
+        .add_class(ghost)
+        .add_slot("Person", slot("id", str_range(), true))
+        .build();
+    let spec = TransformationSpecification {
+        class_derivations: Some(vec![cd("Agent", "Person", vec![sd("id")])]),
+        ..Default::default()
+    };
+    let err = derived_specification(&spec, &sv).unwrap_err();
+    assert_eq!(err.py_line(), "ValueError: No such class: \"Ghost\"");
+}

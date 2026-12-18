@@ -1,0 +1,5 @@
+{
+  "exit_code": 1,
+  "class": "SpecificationError",
+  "message": "PermissibleValueDerivation 'A' sets both 'populated_from' and 'sources'. These are alternative spellings of the same field; set only 'populated_from' (which now accepts a list)."
+}

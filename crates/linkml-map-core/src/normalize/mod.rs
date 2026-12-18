@@ -50,7 +50,7 @@ use crate::datamodel::{
 };
 use crate::error::{Error, Result};
 use crate::expr::{ExprError, FUNCTION_NAMES, INJECTED_EVAL_NAMES};
-use crate::schema::{SchemaProvider, check_induced_slot};
+use crate::schema::SchemaProvider;
 
 use expression_locations::{
     ExpressionBearing, extract_braced_reference_roots, extract_table_references,
@@ -351,20 +351,13 @@ fn synthesize_join(
 /// `any(a.joins and table in a.joins for a in self._class_derivation_ancestors(cd).values())`.
 ///
 /// # Errors
-/// [`Error::JoinSynthesis`] for an unknown parent, where upstream raises
-/// `KeyError("No class derivation named ...")`.
+/// Upstream's `KeyError("No class derivation named ...")` for an unknown parent.
 fn inherited_join_declared(
     class_deriv: &ClassDerivation,
     table: &str,
     originals: &[ClassDerivation],
 ) -> Result<bool> {
-    let ancestors =
-        inheritance::class_derivation_ancestors(class_deriv, originals).map_err(|e| match e {
-            Error::NoClassDerivation { source_type, .. } => {
-                Error::JoinSynthesis(format!("No class derivation named '{source_type}'"))
-            }
-            other => other,
-        })?;
+    let ancestors = inheritance::class_derivation_ancestors(class_deriv, originals)?;
     Ok(ancestors
         .values()
         .any(|a| a.joins.as_ref().is_some_and(|j| j.contains_key(table))))
@@ -377,56 +370,174 @@ fn inherited_join_declared(
 /// (`transformer.py` L316-338) before join synthesis. `derived_specification` is lazy: the CLI
 /// reads it first when `transform_spec` starts streaming (table or directory input,
 /// `engine.py` L138) or when `map_object` looks a derivation up for single-object input, so a
-/// caller raises this check's error at that point, not before. For every top-level block,
-/// parents (`is_a` / `mixins` templates) and blocks that read no row included, a slot
-/// derivation with no `range` and a `populated_from` (its own, or its name when it has no
-/// `populated_from`, `expr` or `value`) has its range looked up with
-/// `induced_slot(populated_from, block source)`, which raises `ValueError` for a name that is
-/// neither a slot of the source class (or its ancestors) nor a top-level slot definition of the
-/// schema, after the `slot_name_mappings()` fallback (see [`check_induced_slot`]). A dotted
-/// `populated_from` is resolved without raising, and nested `class_derivations` are skipped.
-/// The range itself is not ported: the engine reads target ranges from the target schema.
+/// caller raises this check's error at that point, not before. The engine itself reads the
+/// specification as loaded and induces what it needs as it goes ([`inheritance`]); this runs
+/// [`induce_missing_values`] on a copy only for its error.
 ///
-/// The induction of `populated_from` is [`inheritance`]'s. `_source_class` (the engine's virtual
-/// slot under `--rust-extensions`, #193) is checked like any other name, as upstream has no slot
-/// of that name either: the extension needs an explicit `range` (or no source schema).
+/// `_source_class` (the engine's virtual slot under `--rust-extensions`, #193) is checked like
+/// any other name, as upstream has no slot of that name either: the extension needs an explicit
+/// `range` (or no source schema).
 ///
 /// # Errors
-/// [`Error::Python`] with the `ValueError` `induced_slot` raises.
+/// As [`induce_missing_values`].
 pub fn check_induced_ranges(
     spec: &TransformationSpecification,
     sv: &dyn SchemaProvider,
 ) -> Result<()> {
+    induce_missing_values(&mut spec.clone(), sv)
+}
+
+/// Upstream's `Transformer.derived_specification`: a copy of `spec` with what the source
+/// schema implies filled in ([`induce_missing_values`]) and every implicit cross-table join
+/// made explicit ([`synthesize_implicit_joins`]).
+///
+/// The engine does not run on it (it induces the same values as it reads the spec); it is the
+/// specification upstream's CLI pre-flight validates, and the one whose values upstream's
+/// error messages quote.
+///
+/// # Errors
+/// As [`induce_missing_values`], then [`synthesize_implicit_joins`].
+pub fn derived_specification(
+    spec: &TransformationSpecification,
+    sv: &dyn SchemaProvider,
+) -> Result<TransformationSpecification> {
+    let mut derived = spec.clone();
+    induce_missing_values(&mut derived, sv)?;
+    synthesize_implicit_joins(&mut derived, sv)?;
+    Ok(derived)
+}
+
+/// Upstream `inference.py::induce_missing_values`: fill in what a specification leaves to the
+/// source schema, in place.
+///
+/// - A top-level class derivation without a (truthy) `populated_from` whose name is a source
+///   class reads that class.
+/// - A slot derivation of a top-level block with none of `populated_from`, `expr` and `value`
+///   (and no nested `class_derivations`) copies the same-named source slot.
+/// - A slot derivation with no `range` and a `populated_from`, in a block reading a source
+///   class, takes as `range` the name of the (last) top-level class derivation reading the
+///   class its source slot ranges over. The source slot is that of a dotted
+///   `populated_from` through a join or a source class (`Table.col`), else the end of a
+///   foreign-key path (`org_id.name`), else `induced_slot(populated_from, source class)`.
+///
+/// Nested class derivations are left alone. Comparing a range with a `populated_from` is
+/// Python's `==` on optional strings, so an unset range matches a block whose
+/// `populated_from` is unset.
+///
+/// # Errors
+/// The `ValueError` `SchemaView.induced_slot` raises for a `populated_from` that is neither
+/// a slot of the source class (or its ancestors) nor a top-level slot of the schema, after the
+/// `slot_name_mappings()` fallback (see [`crate::schema::check_induced_slot`]), or for a source
+/// class whose ancestry names a class the schema lacks (`class_ancestors`, which
+/// `induced_slot` and `class_induced_slots` walk first).
+pub fn induce_missing_values(
+    spec: &mut TransformationSpecification,
+    sv: &dyn SchemaProvider,
+) -> Result<()> {
     let source_classes: BTreeSet<String> = sv.all_class_names().into_iter().collect();
-    for cd in spec.class_derivations.iter().flatten() {
-        // `if not cd.populated_from and cd.name in source_classes: cd.populated_from = cd.name`.
-        let source = match cd.populated_from.as_deref().filter(|pf| !pf.is_empty()) {
-            Some(pf) => pf,
-            None if source_classes.contains(&cd.name) => cd.name.as_str(),
-            None => continue,
-        };
-        for sd in cd.slot_derivations.iter().flat_map(|m| m.values()) {
+    let Some(cds) = spec.class_derivations.as_mut() else {
+        return Ok(());
+    };
+    for cd in cds.iter_mut() {
+        if cd.populated_from.as_deref().is_none_or(str::is_empty)
+            && source_classes.contains(&cd.name)
+        {
+            cd.populated_from = Some(cd.name.clone());
+        }
+    }
+    // `for range_cd in specification.class_derivations`: the loop below changes no
+    // `populated_from` of a class derivation, so the pairs are read once.
+    let range_owners: Vec<(String, Option<String>)> = cds
+        .iter()
+        .map(|cd| (cd.name.clone(), cd.populated_from.clone()))
+        .collect();
+    for cd in cds.iter_mut() {
+        let source = cd.populated_from.clone();
+        let joins = cd.joins.clone();
+        for sd in cd.slot_derivations.iter_mut().flat_map(|m| m.values_mut()) {
             if sd.class_derivations.as_ref().is_some_and(|c| !c.is_empty()) {
                 continue;
             }
-            let populated_from = match &sd.populated_from {
-                Some(pf) => pf.as_str(),
-                None if sd.expr.is_none() && sd.value.is_none() => sd.name.as_str(),
-                None => continue,
+            if sd.populated_from.is_none() && sd.expr.is_none() && sd.value.is_none() {
+                sd.populated_from = Some(sd.name.clone());
+            }
+            let Some(populated_from) = sd.populated_from.as_deref().filter(|pf| !pf.is_empty())
+            else {
+                continue;
             };
-            if sd.range.as_deref().is_some_and(|r| !r.is_empty())
-                || populated_from.is_empty()
-                || !source_classes.contains(source)
-                || populated_from.contains('.')
-            {
+            if sd.range.as_deref().is_some_and(|r| !r.is_empty()) {
                 continue;
             }
-            // PARITY: inference.py L66, `source_schemaview.induced_slot(populated_from_slot,
-            // cd.populated_from)`: an attribute of another class does not resolve.
-            check_induced_slot(sv, populated_from, source).map_err(Error::Python)?;
+            let Some(source) = source.as_deref().filter(|s| source_classes.contains(*s)) else {
+                continue;
+            };
+            let Some(range) =
+                source_slot_range(sv, &source_classes, joins.as_ref(), source, populated_from)?
+            else {
+                continue;
+            };
+            for (name, owner_source) in &range_owners {
+                if *owner_source == range {
+                    sd.range = Some(name.clone());
+                }
+            }
         }
     }
     Ok(())
+}
+
+/// The range of the source slot `populated_from` reads in a block reading `source`, as
+/// `induce_missing_values` finds it: `Ok(None)` when it skips the slot derivation (an
+/// unresolvable dotted path), else `Ok(Some(range))`, the range being Python's optional
+/// `SlotDefinition.range` (the schema's `default_range` for a slot with none).
+fn source_slot_range(
+    sv: &dyn SchemaProvider,
+    source_classes: &BTreeSet<String>,
+    joins: Option<&IndexMap<String, AliasedClass>>,
+    source: &str,
+    populated_from: &str,
+) -> Result<Option<Option<String>>> {
+    let slot_range = |slot: &crate::schema::SlotDef| {
+        slot.range
+            .name()
+            .map(str::to_owned)
+            .or_else(|| sv.default_range())
+    };
+    if let Some((table, field)) = populated_from.split_once('.') {
+        // `cd.joins` may be empty here (join synthesis runs later).
+        let joined_class = match joins.and_then(|j| j.get(table)) {
+            Some(join) => Some(
+                join.class_named
+                    .as_deref()
+                    .filter(|c| !c.is_empty())
+                    .unwrap_or(table),
+            ),
+            None => source_classes.contains(table).then_some(table),
+        };
+        if let Some(joined_class) = joined_class.filter(|c| source_classes.contains(*c)) {
+            // `{s.name for s in class_induced_slots(joined_class)}`, then `induced_slot`.
+            crate::validate::check_class_ancestors(sv, joined_class)?;
+            if let Ok(slot) = sv.induced_slot(field, joined_class) {
+                return Ok(Some(slot_range(&slot)));
+            }
+        }
+    }
+    match crate::engine::populated_from::resolve_fk_path(sv, source, populated_from) {
+        Some(fk) => Ok(fk.final_slot.map(|slot| slot_range(&slot))),
+        // Unresolvable `Table.col`: skipped (a bare-slot lookup would raise, #279).
+        None if populated_from.contains('.') => Ok(None),
+        None => {
+            // PARITY: inference.py L66, `source_schemaview.induced_slot(populated_from_slot,
+            // cd.populated_from)`, which walks `class_ancestors` before it looks the slot up:
+            // an attribute of another class does not resolve.
+            crate::validate::check_class_ancestors(sv, source)?;
+            let slot = crate::schema::resolve_induced_slot(sv, populated_from, source)
+                .map_err(Error::Python)?;
+            // A slot whose shape the provider cannot tell: its range is unknown, so no
+            // class derivation is assigned.
+            Ok(slot.as_ref().map(slot_range))
+        }
+    }
 }
 
 /// Fail fast on a cross-table reference with no class_derivation to host its

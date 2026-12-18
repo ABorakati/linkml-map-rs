@@ -1,0 +1,10 @@
+class_derivations:
+  Person:
+    slot_derivations:
+      id: {}
+enum_derivations:
+  E:
+    permissible_value_derivations:
+      A:
+        sources: [A]
+        populated_from: A

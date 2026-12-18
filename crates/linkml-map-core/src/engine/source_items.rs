@@ -221,7 +221,10 @@ impl ObjectTransformer<'_> {
         };
         let ts = self.target_slot(&class_deriv.name, &sd.name);
         (keeps
-            && self.coercion_datatype(sd, class_deriv, ts).is_none()
+            // A datatype lookup that raises fails the row at coercion, before any item.
+            && self
+                .coercion_datatype(sd, class_deriv, ts)
+                .is_ok_and(|d| d.is_none())
             && !self.has_target_enum_index(sd, class_deriv, ts))
         .then_some((field, Some(ssd.multivalued)))
     }

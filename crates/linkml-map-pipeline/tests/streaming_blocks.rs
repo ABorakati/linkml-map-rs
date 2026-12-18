@@ -424,7 +424,7 @@ async fn unknown_parent_is_reported() {
         .await
         .unwrap_err();
     assert!(
-        format!("{err:#}").contains("no class derivation for source type 'Nope'"),
+        format!("{err:#}").contains("KeyError: \"No class derivation named 'Nope'\""),
         "{err:#}"
     );
 }

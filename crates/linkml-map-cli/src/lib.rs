@@ -227,7 +227,7 @@ pub fn run_validate_config(cfg: ValidateConfig) -> Result<Vec<ValidationMessage>
         source.as_ref().map(|p| p as &dyn SchemaProvider),
         target.as_ref().map(|p| p as &dyn SchemaProvider),
         cfg.strict,
-    );
+    )?;
 
     Ok(messages)
 }

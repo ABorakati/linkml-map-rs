@@ -452,7 +452,8 @@ fn inherited_id_derivation_and_abstract_classes_need_no_minting() {
         json!({"id": "R-P1", "observation_type": "OBA:VT0000184"})
     );
 
-    let messages = validate_spec_semantics(&to_spec(spec), Some(&source), Some(&target), false);
+    let messages =
+        validate_spec_semantics(&to_spec(spec), Some(&source), Some(&target), false).unwrap();
     assert!(
         !messages.iter().any(|m| m.message.contains("identifier")),
         "{messages:?}"
@@ -493,7 +494,7 @@ fn about_id(messages: &[linkml_map_core::validate::ValidationMessage]) -> Vec<(S
 fn validate(spec: &Json) -> Vec<linkml_map_core::validate::ValidationMessage> {
     let source = provider(SOURCE_SCHEMA);
     let target = provider(TARGET_SCHEMA);
-    validate_spec_semantics(&to_spec(spec.clone()), Some(&source), Some(&target), false)
+    validate_spec_semantics(&to_spec(spec.clone()), Some(&source), Some(&target), false).unwrap()
 }
 
 const SYNTHESIZED: &str = "Identifier slot 'id' has no derivation; it will be synthesized from a hash of the record's content";

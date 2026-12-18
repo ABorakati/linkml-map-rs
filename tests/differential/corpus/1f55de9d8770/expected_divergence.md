@@ -1,6 +1,6 @@
-category: join engine: LookupIndex SQL-keyword table name (`Order`) with an empty primary and a second, class_named join
+category: untriaged
 
-Found by the port/bigjoin joins campaign (seed 4271), unrelated to the DuckDB typing. Upstream's `LookupIndex` interpolates
-the joined table name into `CREATE OR REPLACE TABLE Order AS ...` and raises `ParserException` (already a suggested
-upstream issue: "A joined table whose name is a SQL keyword"); Rust succeeds here with no rows. Delete this file once
-it matches.
+
+
+See notes.md (what differs per format) and observed_rust/ (Rust's output when found).
+Delete this file once the Rust output matches expected/.

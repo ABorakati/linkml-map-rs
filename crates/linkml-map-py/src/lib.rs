@@ -1287,7 +1287,9 @@ fn validate_spec(
             .as_ref()
             .map(|p| p as &dyn linkml_map_core::schema::SchemaProvider),
         strict,
-    );
+    )
+    // A schema whose class hierarchy names a missing class: upstream's `ValueError`.
+    .map_err(|e| PyValueError::new_err(e.py_message()))?;
 
     Ok(messages
         .into_iter()

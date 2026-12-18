@@ -1,0 +1,13 @@
+mint_ids: maybe
+source_schema: {version: 1}
+class_defaults:
+  A: 3
+class_derivations:
+  Person:
+    foo: 1
+    slot_derivations:
+      id:
+        hide: maybe
+        cast_collection_as: Bag
+        offset: {offset_value: x}
+        stringification: [a]

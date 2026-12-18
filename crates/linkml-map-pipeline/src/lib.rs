@@ -45,7 +45,8 @@ use linkml_map_core::{
         ResolvedDerivations, SourceSlots, TargetCoercions,
     },
     normalize::constant_blocks::{Block, classify_blocks},
-    schema::{RangeKind, SchemaProvider},
+    schema::{RangeKind, SchemaProvider, checked_type_ancestors},
+    validate::{Severity, ValidationMessage, check_deprecated_fields, validate_spec_semantics},
     value::Value,
 };
 use linkml_map_io::{
@@ -370,32 +371,41 @@ impl CompiledPlan {
     /// Mirrors `data_loaders._numeric_slots_for`: a slot is numeric when its
     /// range is a type whose `typeof` ancestors include `integer`, `float`,
     /// `double` or `decimal`.
-    fn numeric_column_hints_for_class(&self, class_name: Option<&str>) -> NumericColumnHints {
+    ///
+    /// # Errors
+    /// The `ValueError` of [`checked_type_ancestors`] for a slot range whose `typeof`
+    /// chain names a type the source schema lacks.
+    fn numeric_column_hints_for_class(
+        &self,
+        class_name: Option<&str>,
+    ) -> Result<NumericColumnHints> {
         let Some(class_name) = class_name else {
-            return NumericColumnHints::new();
+            return Ok(NumericColumnHints::new());
         };
-
-        self.source_provider
-            .induced_slots(class_name)
-            .map(|slots| {
-                slots
-                    .into_iter()
-                    .filter(|slot| match &slot.range {
-                        RangeKind::Type(range) => self
-                            .source_provider
-                            .type_ancestors(range)
-                            .iter()
-                            .any(|ancestor| is_numeric_type_name(ancestor)),
-                        // Enums and strings intentionally remain lexical, even
-                        // where their concrete values happen to look numeric.
-                        RangeKind::Class(_) | RangeKind::Enum(_) | RangeKind::None => false,
-                    })
-                    .map(|slot| slot.name)
-                    .collect()
-            })
-            // A class hint can be absent for a generic object mapping. Preserve
-            // historical all-string tabular behaviour in that case.
-            .unwrap_or_default()
+        // A class hint can be absent for a generic object mapping. Preserve
+        // historical all-string tabular behaviour in that case.
+        let Ok(slots) = self.source_provider.induced_slots(class_name) else {
+            return Ok(NumericColumnHints::new());
+        };
+        let mut hints = NumericColumnHints::new();
+        for slot in slots {
+            // Enums and strings intentionally remain lexical, even where their
+            // concrete values happen to look numeric.
+            let RangeKind::Type(range) = &slot.range else {
+                continue;
+            };
+            // PARITY: `_numeric_slots_for` reads `type_ancestors(slot.range)` for every
+            // slot whose range is in `all_types()`, so a `typeof` chain naming a type the
+            // schema lacks raises (`ValueError: No such type: ...`) when the file is opened.
+            if self.source_provider.has_type(range)
+                && checked_type_ancestors(self.source_provider.as_ref(), range)?
+                    .iter()
+                    .any(|ancestor| is_numeric_type_name(ancestor))
+            {
+                hints.insert(slot.name);
+            }
+        }
+        Ok(hints)
     }
 
     /// Load spec + schemas from disk; resolve source class.
@@ -437,7 +447,8 @@ impl CompiledPlan {
         )
     }
 
-    /// [`Self::load`]; with `lazy`, a failure of the derived specification is kept for
+    /// [`Self::load`]; with `lazy` (the CLI's `map-data`), upstream's pre-flight check runs
+    /// first ([`pre_flight_validate`]) and a failure of the derived specification is kept for
     /// [`Self::check_derived_specification`] instead of failing the load; with
     /// `rust_extensions`, the spec is loaded and run with the port's own extensions.
     /// `entity` is the CLI's `--entity` (see [`filter_spec_to_entity`]).
@@ -452,7 +463,7 @@ impl CompiledPlan {
     ) -> Result<Self> {
         // Load + normalise the transformation spec first so we can extract
         // source_schema_patches before loading the source schema.
-        let mut spec = load_transform_spec_with(spec_path, rust_extensions)
+        let (mut spec, spec_messages) = load_transform_spec_scanned(spec_path, rust_extensions)
             .with_context(|| format!("loading spec {}", spec_path.display()))?;
 
         // Load source schema, applying any source_schema_patches from the spec
@@ -463,13 +474,35 @@ impl CompiledPlan {
                 .with_context(|| format!("loading source schema {}", schema_path.display()))?,
         );
 
-        // PARITY: cli.py `_map_data_single` / `_map_data_streaming` (L378-385, L493-500) run
-        // `_filter_spec_to_entity` once the source, spec and target schema are loaded, and it
-        // resets `_derived_specification`, so everything after it (the derived spec, the
-        // identifier check, `map_object` and `transform_spec`) sees only the kept derivations.
-        // The filter is applied here, before the derived spec is built; a name that matches
-        // nothing is raised after the target schema has loaded, as upstream does.
-        let entity_error = filter_spec_to_entity(&mut spec, entity).err();
+        // Load the target schema when one was given. Upstream leaves
+        // `target_schemaview` as None otherwise; it does not fall back to the
+        // source schema.
+        let target_provider = target_schema_path
+            .map(|path| -> Result<Box<dyn SchemaProvider>> {
+                Ok(Box::new(load_schema(path, None).with_context(|| {
+                    format!("loading target schema {}", path.display())
+                })?))
+            })
+            .transpose()?;
+
+        // PARITY: cli.py `_map_data_single` / `_map_data_streaming` (L384, L499) run
+        // `_pre_flight_validate` once the source, spec and target schema are loaded, on the
+        // whole spec, before anything else.
+        if lazy {
+            pre_flight_validate(
+                &spec,
+                spec_messages,
+                source_provider.as_ref(),
+                target_provider.as_deref(),
+            )?;
+        }
+
+        // PARITY: cli.py `_map_data_single` / `_map_data_streaming` (L385, L500) run
+        // `_filter_spec_to_entity` next, and it resets `_derived_specification`, so everything
+        // after it (the derived spec, the identifier check, `map_object` and `transform_spec`)
+        // sees only the kept derivations. The filter is applied here, before the derived spec
+        // is built.
+        filter_spec_to_entity(&mut spec, entity).map_err(anyhow::Error::msg)?;
 
         // PARITY: `Transformer.derived_specification` (transformer.py L316-338) runs
         // `induce_missing_values`, whose range inference raises `ValueError` for a slot
@@ -484,9 +517,7 @@ impl CompiledPlan {
         // or directory input, engine.py L138) or when `map_object` looks a derivation up
         // (single-object input, object_transformer.py L398-430), so a lazy plan keeps the failure
         // for the pipeline to raise there.
-        let derived_spec_error = if entity_error.is_some() {
-            None
-        } else {
+        let derived_spec_error = {
             match linkml_map_core::normalize::check_induced_ranges(&spec, source_provider.as_ref())
                 .map_err(anyhow::Error::from)
                 .and_then(|()| {
@@ -506,20 +537,6 @@ impl CompiledPlan {
                 Err(e) => return Err(e),
             }
         };
-
-        // Load the target schema when one was given. Upstream leaves
-        // `target_schemaview` as None otherwise; it does not fall back to the
-        // source schema.
-        let target_provider = target_schema_path
-            .map(|path| -> Result<Box<dyn SchemaProvider>> {
-                Ok(Box::new(load_schema(path, None).with_context(|| {
-                    format!("loading target schema {}", path.display())
-                })?))
-            })
-            .transpose()?;
-        if let Some(message) = entity_error {
-            anyhow::bail!(message);
-        }
 
         // Content-id synthesis needs the target schema, so it is built once here
         // and only when a target is present.
@@ -1530,6 +1547,20 @@ pub fn load_transform_spec_with(
     path: &Path,
     rust_extensions: bool,
 ) -> Result<TransformationSpecification> {
+    load_transform_spec_scanned(path, rust_extensions).map(|(spec, _)| spec)
+}
+
+/// [`load_transform_spec_with`], also returning the findings of the deprecated-field scan
+/// that upstream's loader keeps as `Transformer.spec_messages` for the CLI pre-flight.
+///
+/// # Errors
+/// As [`load_transform_spec_with`]; also upstream's `SpecificationError` when the scan finds
+/// an ambiguous combination of fields (`normalize_spec` raises before pydantic builds the
+/// model).
+fn load_transform_spec_scanned(
+    path: &Path,
+    rust_extensions: bool,
+) -> Result<(TransformationSpecification, Vec<ValidationMessage>)> {
     let text = std::fs::read_to_string(path)
         .with_context(|| format!("reading spec {}", path.display()))?;
     // `yaml.safe_load` (`transformer.py::load_transformer_specification`): YAML 1.1,
@@ -1548,11 +1579,87 @@ pub fn load_transform_spec_with(
     linkml_map_core::datamodel::check_keyval_mappings(&obj)
         .map_err(anyhow::Error::msg)
         .with_context(|| format!("parsing spec {}", path.display()))?;
+    // PARITY: `spec_normalizer.normalize_spec` scans the shaped dict and, unless `silent`,
+    // raises `SpecificationError("; ".join(...))` for its errors (spec_normalizer.py L83-86).
+    let messages = check_deprecated_fields(&obj);
+    let errors: Vec<&str> = messages
+        .iter()
+        .filter(|m| m.severity == Severity::Error)
+        .map(|m| m.message.as_str())
+        .collect();
+    if !errors.is_empty() {
+        anyhow::bail!(
+            "linkml_map.transformer.errors.SpecificationError: {}",
+            errors.join("; ")
+        );
+    }
     linkml_map_core::datamodel::normalise_spec_json(&mut obj);
     if rust_extensions {
         linkml_map_core::datamodel::mark_rust_extension_fields(&mut obj);
     }
-    serde_json::from_value(obj).with_context(|| format!("parsing spec {}", path.display()))
+    let spec = match serde_json::from_value::<TransformationSpecification>(obj.clone()) {
+        Ok(spec) => spec,
+        // PARITY: `TransformationSpecification(**obj)` raises pydantic's `ValidationError`,
+        // whose `str` lists every error (see `pydantic_validation_error`). The port's own
+        // fields are not in upstream's model, so a spec using them keeps serde's message.
+        Err(e) => match (!rust_extensions)
+            .then(|| linkml_map_core::datamodel::pydantic_validation_error(&obj))
+            .flatten()
+        {
+            Some(text) => anyhow::bail!("pydantic_core._pydantic_core.ValidationError: {text}"),
+            None => {
+                return Err(e).with_context(|| format!("parsing spec {}", path.display()));
+            }
+        },
+    };
+    Ok((spec, messages))
+}
+
+/// Upstream's `cli.py::_pre_flight_validate` (L253-308) for `map-data`: print every finding
+/// of the static spec checks to stderr, as `path: [severity] message`.
+///
+/// The findings are the load-time scan's (`spec_messages`), then a failure of the derived
+/// specification, then the semantic validator's over the derived specification (the spec as
+/// loaded when deriving it failed), against the loaded source and target schemas. They do not
+/// gate the run: strictness is the validator's default whatever `--strict` says.
+///
+/// # Errors
+/// An exception upstream does not catch here: deriving the specification fails with anything
+/// but a `ValueError` or `SyntaxError` (a `KeyError` for an `is_a` naming no class
+/// derivation), or the validator reads a class whose ancestry names a class the schema lacks.
+fn pre_flight_validate(
+    spec: &TransformationSpecification,
+    mut messages: Vec<ValidationMessage>,
+    source: &dyn SchemaProvider,
+    target: Option<&dyn SchemaProvider>,
+) -> Result<()> {
+    let derived = match linkml_map_core::normalize::derived_specification(spec, source) {
+        Ok(derived) => Some(derived),
+        Err(err)
+            if matches!(
+                err.py_class().as_deref(),
+                None | Some("ValueError" | "SyntaxError")
+            ) =>
+        {
+            messages.push(ValidationMessage::new(
+                Severity::Error,
+                "",
+                err.py_message(),
+            ));
+            None
+        }
+        Err(err) => return Err(err.into()),
+    };
+    messages.extend(validate_spec_semantics(
+        derived.as_ref().unwrap_or(spec),
+        Some(source),
+        target,
+        false,
+    )?);
+    for message in &messages {
+        eprintln!("{message}");
+    }
+    Ok(())
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────────

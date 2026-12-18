@@ -228,7 +228,9 @@ pub fn validate_spec_value(
 /// PARITY: `_resolve_schemaview` (validator.py L448-487) turns a schema that cannot be
 /// *loaded* into a message, but `SchemaView(path)` reads only the root file; its imports are
 /// loaded the first time the closure is read, by `set(source_sv.all_classes())` (L546), which
-/// nothing catches. An [`ImportError`] therefore ends the command, like an unreadable spec.
+/// nothing catches. An [`ImportError`] therefore ends the command, like an unreadable spec,
+/// and so does the `ValueError` of a class whose `is_a` or mixin names a missing class (see
+/// [`validate_spec_semantics`]).
 fn semantic_messages(
     spec: &TransformationSpecification,
     source_schema: Option<&str>,
@@ -261,7 +263,7 @@ fn semantic_messages(
         source.as_ref().map(|p| p as &dyn SchemaProvider),
         target.as_ref().map(|p| p as &dyn SchemaProvider),
         strict,
-    ));
+    )?);
     Ok(messages)
 }
 

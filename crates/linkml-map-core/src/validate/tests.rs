@@ -56,6 +56,17 @@ fn spec(mut value: serde_json::Value) -> TransformationSpecification {
     serde_json::from_value(value).expect("spec should deserialize")
 }
 
+/// [`super::validate_spec_semantics`] over schemas whose class hierarchy is whole, so it
+/// cannot raise.
+fn validate_spec_semantics(
+    spec: &TransformationSpecification,
+    source: Option<&dyn SchemaProvider>,
+    target: Option<&dyn SchemaProvider>,
+    strict: bool,
+) -> Vec<ValidationMessage> {
+    super::validate_spec_semantics(spec, source, target, strict).expect("no broken ancestry")
+}
+
 fn errors(msgs: &[ValidationMessage]) -> Vec<&ValidationMessage> {
     msgs.iter()
         .filter(|m| m.severity == Severity::Error)
@@ -1181,4 +1192,111 @@ fn attribute_reference_extraction_cases() {
 #[test]
 fn attribute_reference_extraction_unparsable_is_empty() {
     assert!(extract_expr_attribute_references("{{{{").is_empty());
+}
+
+// ── broken class hierarchy (SchemaView's `No such class`) ─────────────────────
+
+/// PARITY: `class_induced_slots` walks `class_ancestors` first, depth-first with the last
+/// parent pushed visited first (`is_a` after the mixins), and `get_class(strict=True)` raises
+/// for the first missing class it visits. Nothing in the validator catches it.
+#[test]
+fn a_class_whose_ancestry_names_a_missing_class_raises() {
+    let mut person = class("Person");
+    person.is_a = Some("Ghost".into());
+    person.mixins = vec!["Phantom".into(), "Mixin".into()];
+    let mut mixin = class("Mixin");
+    mixin.is_a = Some("Spook".into());
+    let sv = InMemorySchemaBuilder::new()
+        .add_class(person)
+        .add_slot("Person", slot("id", true, false))
+        .add_class(mixin)
+        .build();
+    let s = spec(json!({"class_derivations": {"Agent": {"populated_from": "Person"}}}));
+    let err = super::validate_spec_semantics(&s, Some(&sv), None, false).unwrap_err();
+    assert_eq!(err.py_line(), "ValueError: No such class: \"Ghost\"");
+
+    // Without `is_a`, the last mixin is walked first: its own `is_a` is missing.
+    let mut person = class("Person");
+    person.mixins = vec!["Phantom".into(), "Mixin".into()];
+    let mut mixin = class("Mixin");
+    mixin.is_a = Some("Spook".into());
+    let sv = InMemorySchemaBuilder::new()
+        .add_class(person)
+        .add_slot("Person", slot("id", true, false))
+        .add_class(mixin)
+        .build();
+    let err = super::validate_spec_semantics(&s, Some(&sv), None, false).unwrap_err();
+    assert_eq!(err.py_line(), "ValueError: No such class: \"Spook\"");
+
+    // The mixin itself: its own `is_a` is missing.
+    let s = spec(json!({"class_derivations": {"Mixin": {"populated_from": "Mixin"}}}));
+    let err = super::validate_spec_semantics(&s, Some(&sv), None, false).unwrap_err();
+    assert_eq!(err.py_line(), "ValueError: No such class: \"Spook\"");
+}
+
+/// `Person{id, code: MyStr, n: integer, tags: MyStr*}` where `MyStr` is a `typeof: string`;
+/// `string` is defined (with `base: str`) only when `with_string` holds.
+fn typed_schema(with_string: bool) -> InMemorySchema {
+    let mut b = InMemorySchemaBuilder::new()
+        .add_type("integer")
+        .with_type_base("integer", "int")
+        .add_type_with_parent("MyStr", "string");
+    if with_string {
+        b = b.add_type("string").with_type_base("string", "str");
+    }
+    let typed = |name: &str, range: &str, multivalued: bool| SlotDef {
+        range: RangeKind::Type(range.into()),
+        multivalued,
+        ..slot(name, false, false)
+    };
+    b.add_class(class("Person"))
+        .add_slot("Person", slot("id", true, false))
+        .add_slot("Person", typed("code", "MyStr", false))
+        .add_slot("Person", typed("n", "integer", false))
+        .add_slot("Person", typed("tags", "MyStr", true))
+        .build()
+}
+
+/// Upstream #289: a single-valued string-typed source slot used directly in non-additive
+/// arithmetic is a `type-coercion` warning (an error when strict).
+#[test]
+fn string_typed_slot_in_arithmetic_warns() {
+    let sv = typed_schema(true);
+    let s = spec(json!({"class_derivations": {"Agent": {
+        "populated_from": "Person",
+        "slot_derivations": {
+            "x": {"expr": "{code} * 2 + {n} * 2 + {tags} * 2 + str({code}) + {code}"}
+        }
+    }}}));
+    let msgs = validate_spec_semantics(&s, Some(&sv), None, false);
+    let coercions: Vec<_> = msgs
+        .iter()
+        .filter(|m| m.category.as_deref() == Some("type-coercion"))
+        .collect();
+    assert_eq!(coercions.len(), 1, "{msgs:?}");
+    assert_eq!(
+        coercions[0].to_string(),
+        "class_derivations[Agent].slot_derivations[x]: [warning] Expression uses 'code' in \
+         arithmetic, but it is declared with a non-numeric range on the source class; its value \
+         is coerced to a number at runtime. Declare a numeric range to make the intent explicit."
+    );
+    let msgs = validate_spec_semantics(&s, Some(&sv), None, true);
+    assert!(
+        msgs.iter().any(
+            |m| m.category.as_deref() == Some("type-coercion") && m.severity == Severity::Error
+        )
+    );
+}
+
+/// `SchemaView.type_ancestors` looks every type on the chain up strictly: a single-valued
+/// slot whose range is a `typeof` an undefined type raises, a multivalued one is not read.
+#[test]
+fn a_typeof_naming_a_missing_type_raises() {
+    let sv = typed_schema(false);
+    let s = spec(json!({"class_derivations": {"Agent": {"populated_from": "Person"}}}));
+    let err = super::validate_spec_semantics(&s, Some(&sv), None, false).unwrap_err();
+    assert_eq!(err.py_line(), "ValueError: No such type: \"string\"");
+    // No source class resolves: nothing is read.
+    let s = spec(json!({"class_derivations": {"Agent": {"populated_from": "Nope"}}}));
+    assert!(super::validate_spec_semantics(&s, Some(&sv), None, false).is_ok());
 }

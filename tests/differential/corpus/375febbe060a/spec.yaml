@@ -1,0 +1,8 @@
+class_derivations:
+  Agent:
+    populated_from: Person
+    is_a: Missing
+    slot_derivations:
+      id: {}
+      label:
+        expr: "{Org.label}"

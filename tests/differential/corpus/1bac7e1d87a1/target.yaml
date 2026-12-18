@@ -1,0 +1,37 @@
+id: https://example.org/t
+name: t
+prefixes:
+  linkml: https://w3id.org/linkml/
+imports:
+  - linkml:types
+default_range: string
+classes:
+  Agent:
+    attributes:
+      id:
+        identifier: true
+      label:
+        required: true
+      years:
+        range: integer
+      info:
+        range: Info
+        inlined: true
+  Info:
+    attributes:
+      inner:
+        range: Inner
+        inlined: true
+      nm: {}
+  Inner:
+    attributes:
+      years:
+        range: integer
+      label: {}
+      state:
+        range: StateEnum
+enums:
+  StateEnum:
+    permissible_values:
+      LIVING: {}
+      DECEASED: {}

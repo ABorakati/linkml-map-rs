@@ -60,6 +60,7 @@ fn enum_literal_msgs(slot_derivations: serde_json::Value, strict: bool) -> Vec<V
         Some(&target as &dyn SchemaProvider),
         strict,
     )
+    .unwrap()
     .into_iter()
     .filter(|m| m.category.as_deref() != Some("range-override"))
     .filter(|m| m.message.contains("permissible value"))
@@ -173,7 +174,8 @@ fn value_comes_before_value_mappings_in_declaration_order() {
 #[test]
 fn no_target_schema_means_no_check() {
     let msgs =
-        validate_spec_semantics(&spec(json!({"sex": {"value": "female"}})), None, None, true);
+        validate_spec_semantics(&spec(json!({"sex": {"value": "female"}})), None, None, true)
+            .unwrap();
     assert!(
         msgs.iter()
             .all(|m| !m.message.contains("permissible value"))

@@ -88,7 +88,7 @@ async fn open_stream(
         load_stream_with_numeric_hints(
             &seg.file,
             seg.format,
-            plan.numeric_column_hints_for_class(seg.table.as_deref()),
+            plan.numeric_column_hints_for_class(seg.table.as_deref())?,
         )
         .await
     }
@@ -102,7 +102,7 @@ async fn open_all(plan: &CompiledPlan, seg: &RowSegment) -> Result<Vec<Value>> {
         load_all_with_numeric_hints(
             &seg.file,
             seg.format,
-            plan.numeric_column_hints_for_class(seg.table.as_deref()),
+            plan.numeric_column_hints_for_class(seg.table.as_deref())?,
         )
         .await
     }
@@ -365,7 +365,7 @@ async fn lookup_index_for(
         let rows = load_all_with_numeric_hints(
             &file,
             fmt,
-            plan.numeric_column_hints_for_class(Some(table)),
+            plan.numeric_column_hints_for_class(Some(table))?,
         )
         .await
         .with_context(|| format!("loading joined table {table:?} from {}", file.display()))?;
