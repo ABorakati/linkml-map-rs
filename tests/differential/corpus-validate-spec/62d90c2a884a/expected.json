@@ -1,0 +1,6 @@
+{
+  "exit_code": 0,
+  "stdout": "/tmp/dfz-case/spec.yaml: ok (with warnings)\n",
+  "stderr": "/tmp/dfz-case/spec.yaml:\n  source_schema: [warning] Could not load source schema 'id: https://example.org/s\nname: s\nprefixes:\n  ex: [1]\n': expected string or bytes-like object, got 'list'\n",
+  "exception": null
+}

@@ -1,0 +1,6 @@
+{
+  "exit_code": 0,
+  "stdout": "/tmp/dfz-case/spec.yaml: ok (with warnings)\n",
+  "stderr": "/tmp/dfz-case/spec.yaml:\n  source_schema: [warning] Could not load source schema '- id: https://example.org/s\n  name: s\n': Result is not an instance of BaseModel or YAMLRoot: <class 'list'>\n",
+  "exception": null
+}

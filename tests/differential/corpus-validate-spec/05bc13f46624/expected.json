@@ -1,0 +1,6 @@
+{
+  "exit_code": 0,
+  "stdout": "/tmp/dfz-case/spec.yaml: ok (with warnings)\n",
+  "stderr": "/tmp/dfz-case/spec.yaml:\n  source_schema: [warning] Could not load source schema 'id: https://example.org/s\nname: s\nslots:\n  s:\n    multivalued: maybe\n': maybe: Must be a boolean value\n",
+  "exception": null
+}

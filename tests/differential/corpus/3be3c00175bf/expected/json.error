@@ -1,0 +1,5 @@
+{
+  "exit_code": 1,
+  "class": "ValueError",
+  "message": "JsonObj(**{'a-b': 1}): Must be a boolean value"
+}

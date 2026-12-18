@@ -1,0 +1,6 @@
+{
+  "exit_code": 0,
+  "stdout": "/tmp/dfz-case/spec.yaml: ok (with warnings)\n",
+  "stderr": "/tmp/dfz-case/spec.yaml:\n  source_schema: [warning] Could not load source schema 'id: https://example.org/s\nname: s\ncreated_on: 12:34\n': 754 is not a valid datetime\n",
+  "exception": null
+}

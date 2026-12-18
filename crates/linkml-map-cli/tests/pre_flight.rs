@@ -714,6 +714,33 @@ fn a_schema_given_as_text_is_loaded_as_yaml() {
             &["compile", "-T", "spec.yaml", "-s", "{'name': 'https://x'}"][..],
             ncname,
         ),
+        // `derive-schema` and `invert` load the schema after the pre-flight, which has
+        // imported `linkml.utils.rawloader`.
+        (
+            &["derive-schema", "-T", "spec.yaml", "{'name': 'https://x'}"][..],
+            ncname,
+        ),
+        (
+            &["invert", "-T", "spec.yaml", "{'name': 'https://x'}"][..],
+            ncname,
+        ),
+        (
+            &["derive-schema", "-T", "spec.yaml", "noid.yaml"][..],
+            "Error: ValueError: SchemaDefinition.id must be supplied",
+        ),
+        (
+            &["invert", "-T", "spec.yaml", "noid.yaml"][..],
+            "Error: ValueError: SchemaDefinition.id must be supplied",
+        ),
+        (
+            &["derive-schema", "-T", "spec.yaml", "{}\n"][..],
+            "Error: ValueError: Result is not an instance of BaseModel or YAMLRoot: <class \
+             'NoneType'>",
+        ),
+        (
+            &["invert", "-T", "spec.yaml", "a: 1\nname: x"][..],
+            "Error: TypeError: SchemaDefinition.__init__() got an unexpected keyword argument 'a'",
+        ),
     ] {
         let out = Command::new(env!("CARGO_BIN_EXE_linkml-tr-rs"))
             .args(args)
@@ -723,4 +750,81 @@ fn a_schema_given_as_text_is_loaded_as_yaml() {
         assert_eq!(out.status.code(), Some(1), "{args:?}");
         assert_eq!(last(&out), expected, "{args:?}");
     }
+}
+
+/// linkml-runtime's `__post_init__` coerces a field's value to the field's type (a
+/// `description: 5` is the string `'5'`, a `required: 'true'` the boolean), so a schema with
+/// such values loads for every command.
+// PARITY: the schema backends read the `SchemaDefinition` as linkml-runtime builds it.
+#[test]
+fn schema_values_linkml_runtime_coerces_load() {
+    let schema = SCHEMA
+        .replace("name: s\n", "name: s\ndescription: 5\n")
+        .replace(
+            "      name: {}\n",
+            "      name:\n        range: 5\n        description: 6\n        required: 'true'\n",
+        );
+    let spec = "\
+class_derivations:
+  Person:
+    populated_from: Person
+    slot_derivations:
+      name: {}
+      age: {}
+";
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path();
+    let out = map_data(dir, &schema, spec, false, &["--source-type", "Person"]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "age: 3\nname: Al\n");
+    let out = Command::new(env!("CARGO_BIN_EXE_linkml-tr-rs"))
+        .args(["derive-schema", "-T", "spec.yaml", "schema.yaml"])
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    assert!(
+        String::from_utf8_lossy(&out.stdout).contains("description: '6'"),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+}
+
+/// `derive-schema` and `invert` read a `URI_TO_LOCAL` metamodel URL from linkml_runtime's own
+/// copy (`Loader._read_source`), without a request.
+#[test]
+fn derive_schema_reads_a_metamodel_url_from_the_vendored_copy() {
+    let spec = "class_derivations:\n  Person:\n    populated_from: Person\n";
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path();
+    std::fs::write(dir.join("spec.yaml"), spec).unwrap();
+    for command in ["derive-schema", "invert"] {
+        let out = Command::new(env!("CARGO_BIN_EXE_linkml-tr-rs"))
+            .args([
+                command,
+                "-T",
+                "spec.yaml",
+                "https://w3id.org/linkml/types.yaml",
+            ])
+            .current_dir(dir)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0), "{command}: {}", stderr(&out));
+    }
+    let out = Command::new(env!("CARGO_BIN_EXE_linkml-tr-rs"))
+        .args([
+            "derive-schema",
+            "-T",
+            "spec.yaml",
+            "https://w3id.org/linkml/types.yaml",
+        ])
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert!(
+        String::from_utf8_lossy(&out.stdout)
+            .starts_with("name: types-derived\nid: https://w3id.org/linkml/types-derived\n"),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
 }

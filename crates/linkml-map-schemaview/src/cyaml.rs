@@ -14,12 +14,14 @@
 //! single document in the stream`), then the constructors, depth first.
 
 use std::collections::HashMap;
+use std::rc::Rc;
 
-use linkml_map_core::pyfmt::{py_float_repr, py_repr_str};
+use linkml_map_core::pyfmt::py_repr_str;
 use linkml_map_core::pyyaml::{LoadError, construct_scalar, resolve_scalar_tag};
 use linkml_map_core::value::Value;
 
 use crate::libyaml::{Event, EventKind, Mark, ParseError, Parser};
+use crate::pyinit::Py;
 
 const TAG_PREFIX: &str = "tag:yaml.org,2002:";
 
@@ -236,6 +238,12 @@ impl Composer<'_> {
 /// error upstream raises, as `Type: str(exc)`, or `None` when the text loads.
 // gate:internal — schema loading helper.
 pub fn check(text: &str, name: &str) -> Option<String> {
+    load(text, name).err()
+}
+
+/// `yaml.load(StringIO(text), DupCheckYamlLoader)` with the stream named `name`: the object
+/// it builds (`None` for an empty stream), or the error it raises, as `Type: str(exc)`.
+pub(crate) fn load(text: &str, name: &str) -> Result<Option<Py>, String> {
     // libyaml skips a leading byte-order mark before it counts columns.
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut composer = Composer {
@@ -244,10 +252,8 @@ pub fn check(text: &str, name: &str) -> Option<String> {
         nodes: Vec::new(),
         anchors: HashMap::new(),
     };
-    let root = match compose_single(&mut composer) {
-        Ok(Some(root)) => root,
-        Ok(None) => return None,
-        Err(e) => return Some(e),
+    let Some(root) = compose_single(&mut composer)? else {
+        return Ok(None);
     };
     let mut constructor = Constructor {
         nodes: &composer.nodes,
@@ -255,7 +261,7 @@ pub fn check(text: &str, name: &str) -> Option<String> {
         constructed: HashMap::new(),
         building: Vec::new(),
     };
-    constructor.construct_object(root).err()
+    constructor.construct_object(root).map(Some)
 }
 
 /// `CParser.get_single_node`.
@@ -290,7 +296,7 @@ struct Constructor<'n> {
     nodes: &'n [Node],
     name: &'n str,
     /// `constructed_objects`.
-    constructed: HashMap<usize, Value>,
+    constructed: HashMap<usize, Py>,
     /// `recursive_objects`.
     building: Vec<usize>,
 }
@@ -304,7 +310,7 @@ impl Constructor<'_> {
     }
 
     /// `construct_object(node)`.
-    fn construct_object(&mut self, id: usize) -> Result<Value, String> {
+    fn construct_object(&mut self, id: usize) -> Result<Py, String> {
         if let Some(value) = self.constructed.get(&id) {
             return Ok(value.clone());
         }
@@ -320,7 +326,7 @@ impl Constructor<'_> {
         Ok(value)
     }
 
-    fn construct(&mut self, id: usize) -> Result<Value, String> {
+    fn construct(&mut self, id: usize) -> Result<Py, String> {
         let node = &self.nodes[id];
         let suffix = node.tag.strip_prefix(TAG_PREFIX);
         match suffix {
@@ -334,15 +340,42 @@ impl Constructor<'_> {
                         id,
                     ));
                 };
-                construct_scalar(Some(&node.tag), text, false).map_err(|e| match e {
-                    LoadError::Yaml(m) | LoadError::Value(m) => m,
+                let value =
+                    construct_scalar(Some(&node.tag), text, false).map_err(|e| match e {
+                        LoadError::Yaml(m) | LoadError::Value(m) => m,
+                    })?;
+                // `DupCheckYamlLoader`'s `str`, `int` and `float` constructors keep the node's
+                // start (`TypedNode.add_node`).
+                let mark = Some(Some((node.start_mark.line, node.start_mark.column)));
+                Ok(match value {
+                    Value::Null => Py::None,
+                    Value::Bool(b) => Py::Bool(b),
+                    Value::Str(s) => Py::Str {
+                        s: s.into(),
+                        class: "extended_str",
+                        typed: mark,
+                    },
+                    Value::Temporal(t) => Py::Temporal(t),
+                    v @ (Value::Int(_) | Value::BigInt(_) | Value::Float(_)) => {
+                        Py::Num { v, typed: mark }
+                    }
+                    other => Py::Other {
+                        type_name: "object",
+                        repr: format!("{other:?}").into(),
+                    },
                 })
             }
             // `bytes`, a `set` and lists of pairs: what they hold cannot fail here, and
-            // only their hashability matters (as a key).
-            Some("binary") => Ok(Value::Str(String::new())),
-            Some("set") => Ok(Value::Set(Default::default())),
-            Some("omap" | "pairs") => Ok(Value::List(Vec::new())),
+            // only their hashability (as a key) and type are kept.
+            Some("binary") => Ok(Py::Other {
+                type_name: "bytes",
+                repr: "b''".into(),
+            }),
+            Some("set") => Ok(Py::Other {
+                type_name: "set",
+                repr: "set()".into(),
+            }),
+            Some("omap" | "pairs") => Ok(Py::List(Rc::new(Vec::new()))),
             _ => Err(self.constructor_error(
                 format!(
                     "could not determine a constructor for the tag {}",
@@ -354,7 +387,7 @@ impl Constructor<'_> {
     }
 
     /// `DupCheckYamlLoader.map_constructor`.
-    fn map_constructor(&mut self, id: usize) -> Result<Value, String> {
+    fn map_constructor(&mut self, id: usize) -> Result<Py, String> {
         let node = &self.nodes[id];
         let NodeValue::Mapping(pairs) = &node.value else {
             return Err(self.constructor_error(
@@ -362,28 +395,22 @@ impl Constructor<'_> {
                 id,
             ));
         };
-        let mut seen: Vec<Value> = Vec::new();
+        let mut mapping: Vec<(Py, Py)> = Vec::new();
         for &(key_node, value_node) in pairs {
             let key = self.construct_object(key_node)?;
-            self.construct_object(value_node)?;
+            let value = self.construct_object(value_node)?;
             // `key in mapping`: a list or dict key is unhashable.
-            match &key {
-                Value::List(_) => return Err("TypeError: unhashable type: 'list'".to_owned()),
-                Value::Map(_) => return Err("TypeError: unhashable type: 'dict'".to_owned()),
-                Value::Set(_) => return Err("TypeError: unhashable type: 'set'".to_owned()),
-                _ => {}
+            key.hashable().map_err(|e| e.0)?;
+            if mapping.iter().any(|(k, _)| k.py_eq(&key)) {
+                return Err(format!("ValueError: Duplicate key: \"{}\"", key.py_str()));
             }
-            if seen.iter().any(|k| k.py_eq(&key)) {
-                return Err(format!("ValueError: Duplicate key: \"{}\"", py_str(&key)));
-            }
-            seen.push(key);
+            mapping.push((key, value));
         }
-        // The mapping's contents do not matter: only the first error is wanted.
-        Ok(Value::Map(Default::default()))
+        Ok(Py::Dict(Rc::new(mapping)))
     }
 
     /// `DupCheckYamlLoader.seq_constructor`.
-    fn seq_constructor(&mut self, id: usize) -> Result<Value, String> {
+    fn seq_constructor(&mut self, id: usize) -> Result<Py, String> {
         let node = &self.nodes[id];
         let NodeValue::Sequence(items) = &node.value else {
             return Err(self.constructor_error(
@@ -396,25 +423,11 @@ impl Constructor<'_> {
                 self.constructor_error("Empty list elements are not allowed".to_owned(), id)
             );
         }
-        for &item in items {
-            self.construct_object(item)?;
-        }
-        Ok(Value::List(Vec::new()))
-    }
-}
-
-/// `str(key)`.
-fn py_str(key: &Value) -> String {
-    match key {
-        Value::Str(s) => s.clone(),
-        Value::Null => "None".to_owned(),
-        Value::Bool(true) => "True".to_owned(),
-        Value::Bool(false) => "False".to_owned(),
-        Value::Int(i) => i.to_string(),
-        Value::BigInt(n) => n.to_string(),
-        Value::Float(f) => py_float_repr(*f),
-        Value::Temporal(t) => t.to_string(),
-        other => format!("{other:?}"),
+        let items = items
+            .iter()
+            .map(|&item| self.construct_object(item))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(Py::List(Rc::new(items)))
     }
 }
 

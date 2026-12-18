@@ -1,0 +1,6 @@
+{
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "/tmp/dfz-case/spec.yaml:\n  class_derivations[Person]: [error] Source class 'Person' (populated_from) not found in source schema\n",
+  "exception": null
+}

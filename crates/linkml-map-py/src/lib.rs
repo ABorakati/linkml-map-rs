@@ -1375,9 +1375,10 @@ fn load_specification(py: Python<'_>, spec: &Bound<'_, PyAny>) -> PyResult<PyObj
 /// `linkml_map_rs` Python package (`python/linkml_map_rs/__init__.py`).
 #[pymodule]
 fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    // The schema loaders of `linkml-map-core` report libyaml's errors, as linkml-runtime does.
-    linkml_map_core::schema::imports::set_schema_yaml_check(
-        linkml_map_schemaview::schema_yaml_error,
+    // The schema loaders of `linkml-map-core` read a schema document as linkml-runtime does,
+    // with its errors (libyaml's, and those of building the `SchemaDefinition`).
+    linkml_map_core::schema::imports::set_schema_loader(
+        linkml_map_schemaview::schema_document_json,
     );
     m.add_class::<PyTransformer>()?;
     m.add_class::<PyValidationMessage>()?;

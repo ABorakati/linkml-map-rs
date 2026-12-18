@@ -35,15 +35,33 @@ use linkml_schemaview::schemaview::SchemaView;
 mod cyaml;
 mod imports;
 mod libyaml;
+mod pyinit;
 mod schema_text;
 // gate:internal — linkml-runtime's URI checks, shared with the CLI; not binding-consumed.
 pub mod uri_validator;
 // gate:internal — error type for the CLI; the Python binding sees it as text.
 pub use imports::ImportError;
 // gate:internal — schema-loading helpers for the CLI, not binding-consumed.
+use schema_text::rawloader_imported;
 pub use schema_text::{
-    SchemaPyError, is_schema_text, is_schema_url, note_rawloader_imported, py_exception_str,
+    SchemaPyError, is_schema_text, is_schema_url, note_imports_load_after_rawloader,
+    note_rawloader_imported, py_exception_str,
 };
+
+/// `YAMLLoader().load(text, target_class=SchemaDefinition)` of a schema document whose YAML
+/// stream is named `name`, with `linkml.utils.rawloader` imported or not: the loaded
+/// `SchemaDefinition` in a type-annotated JSON rendering, or the exception upstream raises,
+/// as `Type: str(exc)` (see `pyinit`).
+// gate:internal — differential testing helper (`examples/schema_load.rs`).
+pub fn load_schema_canonical(
+    text: &str,
+    name: &str,
+    rawloader: bool,
+) -> Result<serde_json::Value, String> {
+    pyinit::load_schema_definition(text, name, rawloader)
+        .map(|s| pyinit::canonical(&s))
+        .map_err(pyinit::LoadError::into_message)
+}
 
 /// A [`SchemaProvider`] backed by the pure-Rust `linkml_schemaview` crate.
 ///
@@ -254,10 +272,7 @@ impl SchemaViewProvider {
         if text.is_empty() {
             return Err(schema_text::empty_source_error().into());
         }
-        check_schema_yaml(text, "<file>")?;
-        let name = schema_text::check_schema_document(text, "<file>")?;
-        let loaded = load_schema_definition_from_str_named(text, name)
-            .map_err(|e| anyhow::anyhow!("failed to parse schema YAML: {}", e))?;
+        let loaded = load_schema_document(text, "<file>", rawloader_imported())?;
         Self::from_loaded(loaded, None, patch)
     }
 
@@ -269,11 +284,7 @@ impl SchemaViewProvider {
         // `URLError` and refuses a host that is not this one).
         let fetched = schema_text::open_url(url)?;
         let (text, location) = (fetched.text, fetched.url);
-        check_schema_yaml(&text, &location)?;
-        let name = location.rsplit('/').next().unwrap_or(&location);
-        let name = schema_text::check_schema_document(&text, name)?;
-        let loaded = load_schema_definition_from_str_named(&text, name)
-            .map_err(|e| anyhow::anyhow!("failed to parse schema YAML: {}", e))?;
+        let loaded = load_schema_document(&text, &location, rawloader_imported())?;
         Self::from_loaded(loaded, Some(location), patch)
     }
 
@@ -453,14 +464,97 @@ impl SlotOrder {
     }
 }
 
+/// The schema document `SchemaView(source)` reads (`hbread(source)`) and the location it was
+/// read from: linkml_runtime's own copy of a metamodel schema its `URI_TO_LOCAL` names,
+/// `source` itself when it is the document ([`is_schema_text`]), the URL it was read from
+/// when it is one ([`is_schema_url`]), else the file `source` names.
+///
+/// # Errors
+/// The exception upstream raises reading the document, as `Type: str(exc)`.
+// gate:internal — schema loading for `derive-schema` and `invert`.
+pub fn read_schema_source(source: &str) -> Result<(String, Option<String>), SchemaPyError> {
+    // `Loader._read_source` swaps a `URI_TO_LOCAL` key for linkml_runtime's own copy of the
+    // metamodel schema first (see `load_from_path_with_patch`); its imports are all `linkml:`
+    // CURIEs, so its `source_file` is never read.
+    if let Some(name) = linkml_map_core::schema::imports::uri_to_local(source) {
+        let text = linkml_map_core::schema::imports::builtin_schema_text(name).unwrap_or_default();
+        return Ok((text.to_owned(), None));
+    }
+    if source.is_empty() {
+        return Err(schema_text::empty_source_error());
+    }
+    if is_schema_text(source) {
+        return Ok((source.to_owned(), None));
+    }
+    if is_schema_url(source) {
+        let fetched = schema_text::open_url(source)?;
+        return Ok((fetched.text, Some(fetched.url)));
+    }
+    // `hbopen` opens the file by its absolute path, which is the path its error names.
+    let text = std::fs::read_to_string(source).map_err(|e| {
+        let message = linkml_map_core::schema::imports::py_os_error(
+            &e,
+            &linkml_map_core::schema::imports::abspath(source),
+        );
+        let class = linkml_map_core::schema::imports::exception_class(&message);
+        SchemaPyError(format!("{}: {message}", class.unwrap_or("OSError")))
+    })?;
+    Ok((text, Some(source.to_owned())))
+}
+
 fn load_schema_definition_from_path(path: &Path) -> anyhow::Result<LoadedSchema> {
     let yaml = std::fs::read_to_string(path)?;
-    let location = path.to_string_lossy();
-    check_schema_yaml(&yaml, &location)?;
-    // The stream's name is the file's path relative to its own directory.
-    let name = location.rsplit('/').next().unwrap_or(&location);
-    let name = schema_text::check_schema_document(&yaml, name)?;
-    load_schema_definition_from_str_named(&yaml, name)
+    load_schema_document(&yaml, &path.to_string_lossy(), rawloader_imported())
+}
+
+/// `YAMLLoader().load(text, target_class=SchemaDefinition)` of the schema document read from
+/// `location` (a path or URL; `<file>` for text given in place of one), as linkml-runtime
+/// loads it (see [`pyinit`]): the YAML marks name the stream after the location's last
+/// segment (`os.path.relpath(source_file, base_path)`, where `hbopen` makes `base_path` the
+/// file's own directory).
+///
+/// `rawloader` says whether `linkml.utils.rawloader` has been imported (see [`schema_text`]).
+///
+/// # Errors
+/// The exception upstream raises ([`SchemaYamlError`] or [`SchemaPyError`]), or the schema
+/// backend cannot read the `SchemaDefinition` built.
+pub(crate) fn load_schema_document(
+    text: &str,
+    location: &str,
+    rawloader: bool,
+) -> anyhow::Result<LoadedSchema> {
+    let name = location.rsplit('/').next().unwrap_or(location);
+    let schema =
+        pyinit::load_schema_definition(text, name, rawloader).map_err(|e| -> anyhow::Error {
+            match e {
+                pyinit::LoadError::Yaml(m) => SchemaYamlError(m).into(),
+                pyinit::LoadError::Construct(m) => SchemaPyError(m).into(),
+            }
+        })?;
+    // PARITY: the backend reads the `SchemaDefinition` as linkml-runtime built it, with the
+    // values its `__post_init__` coerced (a `description: 5` is the string `'5'`).
+    loaded_schema_from_value(pyinit::to_json(&schema))
+        .map_err(|e| anyhow::anyhow!("failed to parse schema YAML: {}", e))
+}
+
+/// What linkml-runtime raises loading the schema document `text` from a stream named `name`
+/// (see [`load_schema_document`]), as `Type: str(exc)`; `None` when it loads.
+// gate:internal — schema loading helper.
+pub fn schema_document_error(text: &str, name: &str) -> Option<String> {
+    schema_document_json(text, name).err()
+}
+
+/// The `SchemaDefinition` linkml-runtime loads from the schema document `text`, read from a
+/// stream named `name`, as JSON (its fields that are set), or the exception it raises, as
+/// `Type: str(exc)` (see [`load_schema_document`]).
+///
+/// # Errors
+/// The exception upstream raises.
+// gate:internal — wiring for the CLI and bindings (`set_schema_loader`).
+pub fn schema_document_json(text: &str, name: &str) -> Result<serde_json::Value, String> {
+    pyinit::load_schema_definition(text, name, rawloader_imported())
+        .map(|schema| pyinit::to_json(&schema))
+        .map_err(pyinit::LoadError::into_message)
 }
 
 /// A schema file that `yaml.load(..., DupCheckYamlLoader)` rejects: the last line of
@@ -483,30 +577,12 @@ pub fn schema_yaml_error(text: &str, name: &str) -> Option<String> {
     cyaml::check(text, name)
 }
 
-/// Load `text` as linkml-runtime does, which names the stream after the file
-/// (`os.path.relpath(source_file, base_path)` is its base name).
-fn check_schema_yaml(text: &str, location: &str) -> Result<(), SchemaYamlError> {
-    let name = location.rsplit('/').next().unwrap_or(location);
-    match cyaml::check(text, name) {
-        Some(error) => Err(SchemaYamlError(error)),
-        None => Ok(()),
-    }
-}
-
 fn load_schema_definition_from_str(yaml: &str) -> anyhow::Result<LoadedSchema> {
-    load_schema_definition_from_str_named(yaml, None)
+    loaded_schema_from_value(serde_yaml::from_str(yaml)?)
 }
 
-/// [`load_schema_definition_from_str`], naming the schema `name` when given (the name
-/// `rawloader` derives for a schema with none, see [`schema_text`]).
-fn load_schema_definition_from_str_named(
-    yaml: &str,
-    name: Option<String>,
-) -> anyhow::Result<LoadedSchema> {
-    let mut value: serde_json::Value = serde_yaml::from_str(yaml)?;
-    if let (Some(name), Some(map)) = (name, value.as_object_mut()) {
-        map.insert("name".to_owned(), serde_json::Value::String(name));
-    }
+/// The schema backend's reading of the schema `value` (LinkML-shaped JSON).
+fn loaded_schema_from_value(mut value: serde_json::Value) -> anyhow::Result<LoadedSchema> {
     normalise_python_compatible_metaslots(&mut value, false);
     let prefix_order = value
         .get("prefixes")
@@ -572,6 +648,20 @@ fn normalise_python_compatible_metaslots(value: &mut serde_json::Value, in_examp
                 if key == "in_subset" && child.is_string() {
                     *child = serde_json::Value::Array(vec![child.clone()]);
                     continue;
+                }
+                // An `Extension` (or `Annotation`) linkml-runtime builds without a value has
+                // `value: None`, which the backend's required `extension_value` reads as null.
+                if (key == "extensions" || key == "annotations")
+                    && let Some(entries) = child.as_object_mut()
+                {
+                    for entry in entries.values_mut() {
+                        if let Some(fields) = entry.as_object_mut()
+                            && fields.contains_key("tag")
+                            && !fields.contains_key("value")
+                        {
+                            fields.insert("value".to_owned(), serde_json::Value::Null);
+                        }
+                    }
                 }
                 if in_examples && key == "value" && !child.is_string() && !child.is_object() {
                     *child = serde_json::Value::String(match child {

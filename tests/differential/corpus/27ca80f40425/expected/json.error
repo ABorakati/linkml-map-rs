@@ -1,0 +1,5 @@
+{
+  "exit_code": 1,
+  "class": "ValueError",
+  "message": "File \"schema.yaml\", line 16, col 13: a: duplicate key"
+}

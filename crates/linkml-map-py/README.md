@@ -25,6 +25,12 @@ outs = t.transform_many([obj1, obj2])     # schema/spec parsed once
   `linkml_map_rs.PathNotFoundError`, which is both a `FileNotFoundError` (what
   upstream raises) and a `ValueError` (what this binding raised before it took
   `Path`s).
+- A schema read from a path or URL (and each schema it imports) is read as
+  linkml-runtime's `YAMLLoader` builds a `SchemaDefinition`: a value its
+  `__post_init__` coerces loads as the coerced value (`description: 5` is the
+  string `'5'`), and a document it refuses (an unknown key, a value of the
+  wrong type, a name that is not an NCName, a missing `id`) fails with the
+  text of the exception it raises.
 - `strict=True` (constructors and the free functions) mirrors upstream
   `ObjectTransformer.strict`: an expression reference that does not resolve
   raises instead of yielding `null`.

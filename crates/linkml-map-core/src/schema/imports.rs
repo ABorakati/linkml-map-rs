@@ -444,24 +444,34 @@ fn url_join(base: &str, relative: &str) -> String {
     format!("{head}{}", segments.join("/"))
 }
 
-/// What linkml-runtime's schema loader (`yaml.load(text, DupCheckYamlLoader)`, a libyaml
-/// `CSafeLoader`) raises for a document named `name`, as `Type: str(exc)`; `None` when it
-/// loads. The libyaml port lives in `linkml-map-schemaview`, which registers it here.
-pub type SchemaYamlCheck = fn(&str, &str) -> Option<String>;
+/// linkml-runtime's schema loader, `YAMLLoader().load(text, target_class=SchemaDefinition)`
+/// (`yaml.load(text, DupCheckYamlLoader)`, a libyaml `CSafeLoader`, then the
+/// `SchemaDefinition` built from the document), of a document named `name`: the
+/// `SchemaDefinition` as JSON (its fields that are set, with the values its `__post_init__`
+/// coerced), or the exception it raises, as `Type: str(exc)`. The port lives in
+/// `linkml-map-schemaview`, which registers it here.
+pub type SchemaLoader = fn(&str, &str) -> Result<serde_json::Value, String>;
 
-static SCHEMA_YAML_CHECK: std::sync::OnceLock<SchemaYamlCheck> = std::sync::OnceLock::new();
+static SCHEMA_LOADER: std::sync::OnceLock<SchemaLoader> = std::sync::OnceLock::new();
 
-/// Register the [`SchemaYamlCheck`] the schema loaders of this crate run (the first
-/// registration wins).
+/// Register the [`SchemaLoader`] the schema loaders of this crate use (the first registration
+/// wins).
 // gate:internal — wiring for the CLI and bindings, not part of the binding-consumed surface.
-pub fn set_schema_yaml_check(check: SchemaYamlCheck) {
-    let _ = SCHEMA_YAML_CHECK.set(check);
+pub fn set_schema_loader(loader: SchemaLoader) {
+    let _ = SCHEMA_LOADER.set(loader);
 }
 
-/// The registered [`SchemaYamlCheck`]'s verdict on `text`; `None` when none is registered.
+/// The registered [`SchemaLoader`]'s reading of `text`; `None` when none is registered.
+// gate:internal — import resolution helper.
+pub fn load_schema_document(text: &str, name: &str) -> Option<Result<serde_json::Value, String>> {
+    SCHEMA_LOADER.get().map(|load| load(text, name))
+}
+
+/// What the registered [`SchemaLoader`] raises for `text`, as `Type: str(exc)`; `None` when
+/// it loads or none is registered.
 // gate:internal — import resolution helper.
 pub fn schema_yaml_error(text: &str, name: &str) -> Option<String> {
-    SCHEMA_YAML_CHECK.get().and_then(|check| check(text, name))
+    load_schema_document(text, name).and_then(Result::err)
 }
 
 /// What loading a [`SchemaSource::Data`] import raises: `hbreader` hands the string itself to
@@ -472,27 +482,33 @@ pub fn schema_yaml_error(text: &str, name: &str) -> Option<String> {
 /// (`ValueError: Unexpected type <text>`, `loaders/loader_root.py` `_construct_target_class`),
 /// an empty document after a leading `#` (`Loader.load`'s `ValueError: Result is not an
 /// instance of BaseModel or YAMLRoot: <class 'NoneType'>`), or a YAML error (a quoted scalar,
-/// alias, anchor or tag), whose text is libyaml's: the registered [`SchemaYamlCheck`]'s, as
+/// alias, anchor or tag), whose text is libyaml's: the registered [`SchemaLoader`]'s, as
 /// `Type: str(exc)` (`hbreader` wraps the string in an unnamed `StringIO`, so the marks name
 /// `<file>`).
 // gate:internal — import resolution helper.
-pub fn inline_data_error(text: &str) -> String {
+pub fn inline_data_error(text: &str) -> PyException {
     if let Some(error) = schema_yaml_error(text, "<file>") {
-        return error;
+        return PyException::from_line(&error);
     }
     match serde_yaml_ng::from_str::<serde_yaml_ng::Value>(text) {
-        Ok(serde_yaml_ng::Value::String(s)) => format!("Unexpected type {s}"),
-        Ok(serde_yaml_ng::Value::Null) => {
-            "Result is not an instance of BaseModel or YAMLRoot: <class 'NoneType'>".to_owned()
+        Ok(serde_yaml_ng::Value::String(s)) => {
+            PyException::new("ValueError", format!("Unexpected type {s}"))
         }
-        Ok(serde_yaml_ng::Value::Tagged(tagged)) => format!(
-            "could not determine a constructor for the tag \"{}\"",
-            tagged.tag
+        Ok(serde_yaml_ng::Value::Null) => PyException::new(
+            "ValueError",
+            "Result is not an instance of BaseModel or YAMLRoot: <class 'NoneType'>",
+        ),
+        Ok(serde_yaml_ng::Value::Tagged(tagged)) => PyException::new(
+            "yaml.constructor.ConstructorError",
+            format!(
+                "could not determine a constructor for the tag \"{}\"",
+                tagged.tag
+            ),
         ),
         // Unreachable for a valid `URIorCURIE`, which has no `: ` to start a mapping.
-        Ok(other) => format!("Unexpected type {other:?}"),
+        Ok(other) => PyException::new("ValueError", format!("Unexpected type {other:?}")),
         // Without a registered check, libyaml's scanner and parser messages are not reproduced.
-        Err(e) => format!("while parsing {text:?}: {e}"),
+        Err(e) => PyException::new("yaml.YAMLError", format!("while parsing {text:?}: {e}")),
     }
 }
 
@@ -562,6 +578,30 @@ impl PyException {
             message: message.into(),
         }
     }
+
+    /// The exception whose traceback ends with `line`, `Type: str(exc)` (a class name has no
+    /// `": "`); a line without a class is a `ValueError`'s.
+    // gate:internal — import resolution helper.
+    pub fn from_line(line: &str) -> Self {
+        match line.split_once(": ") {
+            Some((class, message)) if !class.contains(' ') => Self::new(intern(class), message),
+            _ => Self::new("ValueError", line),
+        }
+    }
+}
+
+/// `class` as a `&'static str`: each distinct exception class name is allocated once.
+fn intern(class: &str) -> &'static str {
+    static CLASSES: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
+    let mut classes = CLASSES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(known) = classes.iter().find(|c| **c == class) {
+        return known;
+    }
+    let leaked: &'static str = Box::leak(class.to_owned().into_boxed_str());
+    classes.push(leaked);
+    leaked
 }
 
 impl std::fmt::Display for PyException {

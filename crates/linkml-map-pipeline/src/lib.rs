@@ -2162,24 +2162,32 @@ pub fn check_schema_readable(path: &Path) -> Result<()> {
     }
 }
 
-/// [`check_schema_readable`], then the error PyYAML raises loading the file as linkml-runtime
-/// does (`DupCheckYamlLoader`): `SchemaView(schema)` for `derive-schema` and `invert`, whose
-/// own schema loader does not port PyYAML's errors.
+/// `SchemaView(source)` for `derive-schema` and `invert` as far as linkml-runtime's loader
+/// goes (`YAMLLoader().load(source, target_class=SchemaDefinition)`): the schema document and
+/// its `source_file` (see [`linkml_map_schemaview::read_schema_source`]), for the commands'
+/// own schema view (`linkml_map_core::inference::SchemaView`) to read.
 ///
 /// # Errors
-/// The schema file cannot be read, or is not YAML linkml-runtime loads.
+/// The exception upstream raises: the document cannot be read, is not YAML linkml-runtime
+/// loads, or is not a `SchemaDefinition` it builds.
 // gate:internal — CLI error text, not part of the binding-consumed surface.
-pub fn check_schema_loadable(path: &Path) -> Result<()> {
-    check_schema_readable(path)?;
-    let location = path.to_string_lossy();
-    if location.starts_with("http://") || location.starts_with("https://") {
-        return Ok(());
+pub fn read_loadable_schema(source: &str) -> Result<(String, Option<String>)> {
+    if linkml_map_core::schema::imports::uri_to_local(source).is_none()
+        && !linkml_map_schemaview::is_schema_text(source)
+        && !linkml_map_schemaview::is_schema_url(source)
+    {
+        check_schema_readable(Path::new(source))?;
     }
-    let text = std::fs::read_to_string(path)?;
-    let name = location.rsplit('/').next().unwrap_or(&location);
-    match linkml_map_schemaview::schema_yaml_error(&text, name) {
+    let (text, source_file) =
+        linkml_map_schemaview::read_schema_source(source).map_err(|e| anyhow::anyhow!(e.0))?;
+    // The YAML marks name the stream after the file's base name, `<file>` for a document
+    // given in place of a location.
+    let name = source_file
+        .as_deref()
+        .map_or("<file>", |s| s.rsplit('/').next().unwrap_or(s));
+    match linkml_map_schemaview::schema_document_error(&text, name) {
         Some(error) => Err(anyhow::anyhow!(error)),
-        None => Ok(()),
+        None => Ok((text, source_file)),
     }
 }
 

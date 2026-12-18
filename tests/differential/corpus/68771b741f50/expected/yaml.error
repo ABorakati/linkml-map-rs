@@ -1,0 +1,5 @@
+{
+  "exit_code": 1,
+  "class": "ValueError",
+  "message": "File \"imp.yaml\", line 2, col 7: a b: Not a valid NCName"
+}

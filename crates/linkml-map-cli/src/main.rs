@@ -534,6 +534,8 @@ fn chunk_size(text: &str) -> i64 {
 }
 
 async fn dispatch_map_data(args: MapDataArgs) -> Result<()> {
+    // `SchemaView(schema)` reads the imports closure in `_pre_flight_validate`.
+    linkml_map_schemaview::note_imports_load_after_rawloader();
     // PARITY: cli.py `map_data` L190-195 loads `-F` modules first, by importing them. This
     // port cannot run Python, so a run that names one stops here, after click's checks.
     if let Some(path) = args.functions.first() {
@@ -584,6 +586,8 @@ async fn dispatch_map_data(args: MapDataArgs) -> Result<()> {
 /// `compile`: upstream `cli.py::compile` (L555-590). `dump_output(text, None, output)` writes
 /// the text as it is, to stdout when no (or an empty) output path is given.
 fn dispatch_compile(args: CompileArgs) -> Result<()> {
+    // `SchemaView(schema)` reads the imports closure in `_pre_flight_validate`.
+    linkml_map_schemaview::note_imports_load_after_rawloader();
     let text = run_compile(&CompileOptions {
         spec_files: args.spec,
         schema: args.schema,
@@ -617,10 +621,13 @@ fn dispatch_derive_schema(args: DeriveSchemaArgs) -> Result<()> {
     // `check_click_params` has refused a run without a schema.
     let schema = args.schema.unwrap_or_default();
     linkml_map_cli::validate_spec::pre_flight_validate(&spec, messages, &schema)?;
-    linkml_map_pipeline::check_schema_loadable(std::path::Path::new(&schema))?;
+    let (text, source_file) = linkml_map_pipeline::read_loadable_schema(&schema)?;
     // PARITY: cli.py `derive_schema` builds `SchemaMapper` over a plain
     // `SchemaView(schema)`; `source_schema_patches` are not applied to it.
-    let mut mapper = SchemaMapper::from_path(std::path::Path::new(&schema))?;
+    let mut mapper = SchemaMapper::new(linkml_map_core::inference::SchemaView::from_yaml_str(
+        &text,
+        source_file.as_deref(),
+    )?);
     let schema_doc = mapper.derive_schema(&spec)?;
     // PARITY: cli.py `derive-schema` writes `yaml_dumper.dumps(schema)`, i.e.
     // `yaml.dump(..., Dumper=SafeDumper, sort_keys=False, allow_unicode=True)`.
@@ -711,9 +718,10 @@ fn check_click_params(matches: &clap::ArgMatches) {
 
 #[tokio::main]
 async fn main() {
-    // The schema loaders of `linkml-map-core` report libyaml's errors, as linkml-runtime does.
-    linkml_map_core::schema::imports::set_schema_yaml_check(
-        linkml_map_schemaview::schema_yaml_error,
+    // The schema loaders of `linkml-map-core` read a schema document as linkml-runtime does,
+    // with its errors (libyaml's, and those of building the `SchemaDefinition`).
+    linkml_map_core::schema::imports::set_schema_loader(
+        linkml_map_schemaview::schema_document_json,
     );
     // PARITY: click parses the whole command line (unknown options, a missing option value)
     // before it checks any parameter, and refuses extra positionals after those checks.

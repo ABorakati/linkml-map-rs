@@ -28,9 +28,10 @@ use linkml_map_core::schema::imports::{
     schema_source, uri_for,
 };
 
+use crate::schema_text::imports_rawloader;
 use crate::{
-    LoadedSchema, SlotOrder, check_schema_yaml, load_schema_definition_from_str, own_prefixes,
-    push_new,
+    LoadedSchema, SchemaPyError, SchemaYamlError, SlotOrder, load_schema_definition_from_str,
+    load_schema_document, own_prefixes, push_new,
 };
 
 /// An import that could not be loaded, with the text of the exception upstream raises
@@ -57,6 +58,11 @@ impl ImportError {
             Some(class) => format!("{class}: {}", self.0),
             None => self.0.clone(),
         }
+    }
+
+    /// An exception rendered as `Type: str(exc)` (the last line of its traceback).
+    fn raised(line: &str) -> Self {
+        PyException::from_line(line).into()
     }
 }
 
@@ -166,16 +172,22 @@ impl Loader {
             SchemaSource::Builtin(name) => return builtin_schema(name),
             // `hbreader` hands the string to the loader in an unnamed `StringIO` (`<file>`).
             SchemaSource::Data(text) => {
-                return Err(ImportError::new(
-                    crate::schema_yaml_error(&text, "<file>")
-                        .unwrap_or_else(|| inline_data_error(&text)),
-                ));
+                return Err(match crate::schema_document_error(&text, "<file>") {
+                    Some(line) => ImportError::raised(&line),
+                    None => inline_data_error(&text).into(),
+                });
             }
         };
-        // A YAML error is upstream's exception as it stands (`Type: str(exc)`).
-        check_schema_yaml(&text, &location).map_err(|e| ImportError::new(e.0))?;
-        let loaded = load_schema_definition_from_str(&text)
-            .map_err(|e| ImportError::new(format!("loading import {imp} from {location}: {e}")))?;
+        // An exception of upstream's own is raised as it stands.
+        let loaded = load_schema_document(&text, &location, imports_rawloader()).map_err(|e| {
+            if let Some(e) = e.downcast_ref::<SchemaYamlError>() {
+                ImportError::raised(&e.0)
+            } else if let Some(e) = e.downcast_ref::<SchemaPyError>() {
+                ImportError::raised(&e.0)
+            } else {
+                ImportError::new(format!("loading import {imp} from {location}: {e}"))
+            }
+        })?;
         let source_file = location;
         Ok(Entry {
             loaded,

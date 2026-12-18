@@ -1,0 +1,6 @@
+{
+  "exit_code": 0,
+  "stdout": "/tmp/dfz-case/spec.yaml: ok (with warnings)\n",
+  "stderr": "/tmp/dfz-case/spec.yaml:\n  source_schema: [warning] Could not load source schema 'id: https://example.org/s\nname: s\nclasses:\n  Person:\n    attributes:\n      a:\n        b: 1\n': SlotDefinition.__init__() got an unexpected keyword argument 'b'\n",
+  "exception": null
+}

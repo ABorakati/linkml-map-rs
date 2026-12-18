@@ -1,0 +1,5 @@
+{
+  "exit_code": 1,
+  "class": "ValueError",
+  "message": "Result is not an instance of BaseModel or YAMLRoot: <class 'list'>"
+}

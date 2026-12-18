@@ -1,0 +1,8 @@
+id: x
+source_schema:
+  name: |
+    id: https://example.org/s/last
+    description: no name
+class_derivations:
+  Person:
+    populated_from: Person

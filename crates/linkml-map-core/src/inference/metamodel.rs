@@ -473,6 +473,20 @@ impl Object {
             fields,
         };
         if class == "SchemaDefinition" {
+            // PARITY: `self.name = SchemaDefinitionName(self.name)`, an `NCName`
+            // (`metamodelcore.py`), which `derive-schema`'s `<name>-derived` must also be. The
+            // check is exact for an ASCII name; a schema read from a document has had the
+            // loader's own (see `schema_view::load_schema_text`).
+            if let Node::Str(name) = object.get("name")
+                && !name.is_empty()
+                && name.is_ascii()
+                && !crate::schema::imports::is_ncname(&name)
+            {
+                return Err(MetamodelError(
+                    format!("{name}: Not a valid NCName"),
+                    Some("ValueError"),
+                ));
+            }
             // `if self.default_prefix is None: self.default_prefix = sfx(str(self.id))`
             let missing = matches!(object.get("default_prefix"), Node::None);
             if missing {

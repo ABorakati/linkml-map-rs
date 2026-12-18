@@ -1,0 +1,10 @@
+name: s
+imports:
+- linkml:types
+default_range: string
+classes:
+  Person:
+    attributes:
+      id:
+        identifier: true
+      name: {}

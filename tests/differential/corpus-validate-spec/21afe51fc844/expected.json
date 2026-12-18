@@ -1,0 +1,6 @@
+{
+  "exit_code": 0,
+  "stdout": "/tmp/dfz-case/spec.yaml: ok (with warnings)\n",
+  "stderr": "/tmp/dfz-case/spec.yaml:\n  source_schema: [warning] Could not load source schema 'id: https://example.org/s\nname: s\nclasses:\n  C:\n    slot_usage: 5\n': Slot: slot_usage - attribute name value (File \"<file>\", line 5, col 17: 5) does not match key (File \"<file>\", line 5, col 17: 5)\n",
+  "exception": null
+}

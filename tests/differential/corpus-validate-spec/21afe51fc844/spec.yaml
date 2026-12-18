@@ -1,0 +1,11 @@
+id: x
+source_schema:
+  name: |
+    id: https://example.org/s
+    name: s
+    classes:
+      C:
+        slot_usage: 5
+class_derivations:
+  Person:
+    populated_from: Person

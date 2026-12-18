@@ -1,0 +1,6 @@
+{
+  "exit_code": 0,
+  "stdout": "/tmp/dfz-case/spec.yaml: ok (with warnings)\n",
+  "stderr": "/tmp/dfz-case/spec.yaml:\n  source_schema: [warning] Could not load source schema 'id: https://example.org/s\nname: s\nslots:\n  s:\n    identifier:\n      a-b: 1\n      c: 2\n': JsonObj(c=2, **{'a-b': 1}): Must be a boolean value\n",
+  "exception": null
+}

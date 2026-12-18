@@ -4,8 +4,6 @@
 //! schema, inverts the specification with `TransformationSpecificationInverter` and
 //! writes the inverse as YAML (`dump_output(inverted_spec, "yaml", output)`).
 
-use std::path::Path;
-
 use std::collections::BTreeSet;
 
 use serde_json::Value;
@@ -90,10 +88,14 @@ pub fn run_invert(opts: &InvertOptions) -> Result<String, String> {
     // `_pre_flight_validate(tr, source_schema=schema)`, before `SchemaView(schema)`. Its
     // validator induces the slots of every source class the spec reads, which can raise before
     // any finding is printed (`preflight_source_classes`).
-    let loaded = linkml_map_pipeline::check_schema_loadable(Path::new(&opts.schema))
+    // `_pre_flight_validate` has imported `linkml_map.validator` (and with it
+    // `linkml.utils.rawloader`) by the time upstream reaches `SchemaView(schema)`.
+    linkml_map_schemaview::note_rawloader_imported();
+    let loaded = linkml_map_pipeline::read_loadable_schema(&opts.schema)
         .map_err(|e| e.to_string())
-        .and_then(|()| {
-            SchemaView::from_path(Path::new(&opts.schema)).map_err(|e| format!("Exception: {e}"))
+        .and_then(|(text, source_file)| {
+            SchemaView::from_yaml_str(&text, source_file.as_deref())
+                .map_err(|e| format!("Exception: {e}"))
         });
     if let Ok(source_schemaview) = &loaded {
         preflight_source_classes(&obj, source_schemaview)?;

@@ -87,15 +87,19 @@ fn read_schema_file(path: &str) -> MetamodelResult<String> {
 /// `YAMLLoader().load(path, target_class=SchemaDefinition)` followed by
 /// `source_file` bookkeeping.
 fn load_schema_text(text: &str, source_file: Option<&str>) -> MetamodelResult<Shared<Object>> {
-    // PARITY: a document libyaml rejects fails with its error (`Type: str(exc)`), the stream
-    // named after the file (`os.path.relpath(source_file, base_path)`).
-    if let Some(path) = source_file {
-        let name = path.rsplit('/').next().unwrap_or(path);
-        if let Some(error) = imports::schema_yaml_error(text, name) {
-            return Err(super::metamodel::MetamodelError::new(error));
-        }
-    }
-    let value = parse_yaml(text)?;
+    // PARITY: the registered loader reads the document as linkml-runtime does: a document
+    // libyaml rejects, or that is not a `SchemaDefinition` linkml-runtime builds, fails with its
+    // error, and the schema is the one it builds (YAML 1.1 scalars, the values `__post_init__`
+    // coerces, the name `rawloader` gives a schema with none). The YAML marks name the stream
+    // after the file (`os.path.relpath(source_file, base_path)`), `<file>` for text.
+    let name = source_file.map_or("<file>", |path| path.rsplit('/').next().unwrap_or(path));
+    let value = match imports::load_schema_document(text, name) {
+        Some(Ok(json)) => serde_json::from_value(json).map_err(|e| {
+            super::metamodel::MetamodelError::new(format!("parsing schema YAML: {e}"))
+        })?,
+        Some(Err(error)) => return Err(imports::PyException::from_line(&error).into()),
+        None => parse_yaml(text)?,
+    };
     let Value::Map(map) = value else {
         return err("schema YAML must be a mapping");
     };
@@ -223,7 +227,7 @@ impl SchemaView {
                 (fetched.text, fetched.url)
             }
             imports::SchemaSource::Data(text) => {
-                return err(imports::inline_data_error(&text));
+                return Err(imports::inline_data_error(&text).into());
             }
             // `URI_TO_LOCAL`: the same vendored copy a `linkml:` import reads.
             imports::SchemaSource::Builtin(name) => {

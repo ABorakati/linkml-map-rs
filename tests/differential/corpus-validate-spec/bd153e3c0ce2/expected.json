@@ -1,0 +1,6 @@
+{
+  "exit_code": 0,
+  "stdout": "/tmp/dfz-case/spec.yaml: ok (with warnings)\n",
+  "stderr": "/tmp/dfz-case/spec.yaml:\n  source_schema: [warning] Could not load source schema 'id: https://example.org/s\nname: s\nenums:\n  E:\n    permissible_values:\n      - text: a\n      - text: a\n': File \"<file>\", line 7, col 15: a: duplicate key\n",
+  "exception": null
+}
