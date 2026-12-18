@@ -43,7 +43,7 @@ mod parser;
 mod scanner;
 
 pub use constructor::{KeyRole, LoadError, construct_scalar, key_role};
-pub use load::{safe_load, safe_load_all};
+pub use load::{Graph, GraphNode, safe_load, safe_load_all, safe_load_graph};
 pub use parser::resolve_scalar_tag;
 pub use scanner::YamlSource;
 

@@ -1,0 +1,6 @@
+class_derivations:
+  Person:
+    slot_derivations:
+      tags:
+        populated_from: tags
+        cast_collection_as: Bag

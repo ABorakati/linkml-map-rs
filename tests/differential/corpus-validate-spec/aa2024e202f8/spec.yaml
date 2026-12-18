@@ -1,0 +1,12 @@
+prefixes:
+  ex: https://example.org/
+  bad: 3
+class_derivations:
+  Person:
+    populated_from: Person
+    slot_derivations:
+      age:
+        populated_from: age
+        unit_conversion:
+          source_unit: m
+          target_unit: [cm]

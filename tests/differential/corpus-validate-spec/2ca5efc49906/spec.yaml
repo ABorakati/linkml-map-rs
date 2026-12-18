@@ -1,0 +1,7 @@
+class_derivations:
+  Person:
+    populated_from: Person
+    bogus key: 1
+    slot_derivations:
+      id:
+        populated_from: id

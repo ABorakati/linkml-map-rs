@@ -1,0 +1,5 @@
+class_derivations:
+  Base:
+    slot_derivations:
+      label:
+        null: []

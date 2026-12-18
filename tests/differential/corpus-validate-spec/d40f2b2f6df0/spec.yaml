@@ -1,0 +1,7 @@
+class_derivations:
+  Person:
+    slot_derivations:
+      null:
+        x:y: 1
+      ok:
+        hide: maybe

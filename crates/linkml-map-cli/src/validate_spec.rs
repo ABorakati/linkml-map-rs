@@ -8,19 +8,18 @@
 //! warning under `--strict`.
 //!
 //! Layers: the structural check (upstream validates the normalised dict against the
-//! JSON Schema generated from `transformer_model.yaml`; here the typed datamodel's
-//! deserialisation plays that part, so a structural message carries serde's text, not
-//! jsonschema's), then the deprecated-field scan, then the semantic checks against the
-//! source / target schemas (explicit, or auto-detected from the spec).
+//! JSON Schema generated from `transformer_model.yaml`; ported in [`crate::structural`],
+//! with jsonschema's messages), then the deprecated-field scan, then the semantic checks
+//! against the source / target schemas (explicit, or auto-detected from the spec).
 
 use std::io::Write;
 use std::path::Path;
 
-use linkml_map_core::datamodel::{TransformationSpecification, normalise_spec_json};
-use linkml_map_core::schema::SchemaProvider;
-use linkml_map_core::validate::{
-    Severity, ValidationMessage, check_deprecated_fields, validate_spec_semantics,
+use linkml_map_core::datamodel::{
+    SchemaReference, TransformationSpecification, normalise_spec_json,
 };
+use linkml_map_core::schema::SchemaProvider;
+use linkml_map_core::validate::{Severity, ValidationMessage, validate_spec_semantics};
 use linkml_map_pipeline::spec_merge::{
     SpecMergeError, class_derivation_names, load_and_merge_specs, py_path_str, py_type_name,
     resolve_spec_paths,
@@ -28,6 +27,8 @@ use linkml_map_pipeline::spec_merge::{
 use linkml_map_pipeline::{dump_specification_yaml, resolve_schemaview};
 use linkml_map_schemaview::ImportError;
 use serde_json::{Map, Value as Json};
+
+use crate::structural::{pyobj::Obj, structural_check};
 
 /// The `validate-spec` options (upstream's click options).
 #[derive(Debug, Clone, Default)]
@@ -171,8 +172,14 @@ pub fn validate_spec_file(
     use anyhow::Context as _;
     let text = std::fs::read_to_string(path)
         .with_context(|| format!("reading spec {}", path.display()))?;
-    let data = load_yaml(&text, &linkml_map_pipeline::spec_merge::py_path_str(path))
-        .with_context(|| format!("parsing spec {}", path.display()))?;
+    let name = linkml_map_pipeline::spec_merge::py_path_str(path);
+    // The `yaml.YAMLError` escapes as it is: its last traceback line is `Type: str(exc)`.
+    let data = load_yaml(&text, &name)?;
+    // The same document as Python objects (aliases shared, keys typed), for the
+    // structural check.
+    let raw = linkml_map_io::yaml_load::safe_load_graph_file(&text, &name)
+        .map(|graph| Obj::from_graph(&graph))
+        .unwrap_or_else(|_| Obj::from_json(&data));
     if !data.is_object() {
         return Ok(vec![ValidationMessage::new(
             Severity::Error,
@@ -183,36 +190,81 @@ pub fn validate_spec_file(
             ),
         )]);
     }
-    validate_spec_value(&data, source_schema, target_schema, strict, path.parent())
+    validate_spec_value(
+        &data,
+        Some(&raw),
+        source_schema,
+        target_schema,
+        strict,
+        path.parent(),
+    )
 }
 
 /// `validator.validate_spec`: the structural check, then (only when it finds nothing)
 /// the deprecated-field scan and the semantic checks.
 ///
-/// `base_path` is the directory relative schema paths in the spec resolve against.
+/// `raw` is the spec as the Python objects `yaml.safe_load` builds (see
+/// [`Obj::from_graph`]); without it the structural check reads `data` as `json.loads`
+/// would give it. `base_path` is the directory relative schema paths in the spec
+/// resolve against.
 ///
 /// # Errors
-/// A schema's import cannot be loaded (see [`semantic_messages`]).
+/// A schema's import cannot be loaded (see [`semantic_messages`]), or the structural
+/// check raises what upstream lets escape (see [`crate::structural::structural_messages`]).
 pub fn validate_spec_value(
     data: &Json,
+    raw: Option<&Obj>,
     source_schema: Option<&str>,
     target_schema: Option<&str>,
     strict: bool,
     base_path: Option<&Path>,
 ) -> anyhow::Result<Vec<ValidationMessage>> {
-    // The scan reads the raw shape (it handles compact keys itself); the typed
-    // datamodel needs the normalised one.
-    let scan_messages = check_deprecated_fields(data);
+    let from_json;
+    let raw = match raw {
+        Some(raw) => raw,
+        None => {
+            from_json = Obj::from_json(data);
+            &from_json
+        }
+    };
+    let check = structural_check(raw)?;
+    if !check.errors.is_empty() {
+        return Ok(check.errors);
+    }
+    let scan_messages = check.scan;
     let mut normalised = data.clone();
     normalise_spec_json(&mut normalised);
     let spec: TransformationSpecification = match serde_json::from_value(normalised) {
         Ok(spec) => spec,
         Err(e) => {
-            return Ok(vec![ValidationMessage::new(
-                Severity::Error,
-                "$",
-                e.to_string(),
-            )]);
+            // PARITY: upstream checks the dict `normalize_spec` produced, in which
+            // `ReferenceValidator` has already coerced what the typed model refuses in the
+            // raw spec (`title: [a, b]` is `'a'`, `expr: 3` is `'3'`); read that one.
+            let mut from_normalized = Json::from(&check.normalized.to_value());
+            normalise_spec_json(&mut from_normalized);
+            match serde_json::from_value(from_normalized) {
+                Ok(spec) => spec,
+                Err(_) => {
+                    // Upstream's semantic checks read the dict, untyped, and stop when neither
+                    // schema loads (validator.py L527-535): nothing the typed model refuses is
+                    // read then.
+                    if let Some(found) = schema_messages_without_schemas(
+                        &check.normalized,
+                        source_schema,
+                        target_schema,
+                        base_path,
+                    )? {
+                        let mut messages = scan_messages;
+                        messages.extend(found);
+                        return Ok(messages);
+                    }
+                    return Ok(vec![ValidationMessage::new(
+                        Severity::Error,
+                        "$",
+                        e.to_string(),
+                    )]);
+                }
+            }
         }
     };
 
@@ -225,6 +277,54 @@ pub fn validate_spec_value(
         base_path,
     )?);
     Ok(messages)
+}
+
+/// `validate_spec_semantics(data, ...)` up to its return when neither schema loads
+/// (validator.py L525-535): the load-failure messages, or `None` when a schema loads (the
+/// checks that follow need the typed spec) or a `source_schema` / `target_schema` value is
+/// not one the typed model reads.
+///
+/// # Errors
+/// As [`resolve_schemaview`].
+fn schema_messages_without_schemas(
+    data: &Obj,
+    source_schema: Option<&str>,
+    target_schema: Option<&str>,
+    base_path: Option<&Path>,
+) -> anyhow::Result<Option<Vec<ValidationMessage>>> {
+    let mut messages = Vec::new();
+    for (field, explicit) in [
+        ("source_schema", source_schema),
+        ("target_schema", target_schema),
+    ] {
+        let value = match data {
+            Obj::Dict(d) => d.borrow().get_str(field).unwrap_or(Obj::None),
+            _ => Obj::None,
+        };
+        // `_resolve_schema_path` reads the spec's value only without an explicit path.
+        let spec_value: Option<SchemaReference> = match value {
+            _ if explicit.is_some() => None,
+            Obj::None => None,
+            Obj::Dict(_) => match serde_json::from_value(Json::from(&value.to_value())) {
+                Ok(reference) => Some(reference),
+                Err(_) => return Ok(None),
+            },
+            // `spec_value.get` raises.
+            _ => return Ok(None),
+        };
+        if resolve_schemaview(
+            spec_value.as_ref(),
+            explicit,
+            base_path,
+            field,
+            &mut messages,
+        )?
+        .is_some()
+        {
+            return Ok(None);
+        }
+    }
+    Ok(Some(messages))
 }
 
 /// `cli._pre_flight_validate(tr, source_schema=schema)` for `derive-schema` and `invert`: the
@@ -339,6 +439,7 @@ fn validate_spec_merged(
 
     let messages = match validate_spec_value(
         &Json::Object(merged.clone()),
+        None,
         opts.source_schema.as_deref(),
         opts.target_schema.as_deref(),
         opts.strict,

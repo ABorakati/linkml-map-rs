@@ -1,0 +1,5 @@
+class_derivations:
+  Person:
+    slot_derivations:
+      2020-01-01:
+        x:y: 1

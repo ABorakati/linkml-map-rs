@@ -1,0 +1,6 @@
+{
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "/tmp/dfz-case/spec.yaml:\n  $.class_derivations[0].slot_derivations: [error] [{'id': {'populated_from': 'id'}}, {'name': {'extra': 1}}] is not of type 'object', 'null'\n",
+  "exception": null
+}

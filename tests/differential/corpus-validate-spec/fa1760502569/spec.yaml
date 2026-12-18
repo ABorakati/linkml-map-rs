@@ -1,0 +1,6 @@
+id: https://example.org/s
+foo: 1
+bar baz: 2
+class_derivations:
+  Person:
+    populated_from: Person

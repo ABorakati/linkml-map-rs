@@ -1,0 +1,11 @@
+class_derivations:
+  Person:
+    slot_derivations:
+      address:
+        class_derivations:
+          Address:
+            populated_from: Address
+            id: https://example.org/x
+            slot_derivations:
+              street:
+                bogus: 1

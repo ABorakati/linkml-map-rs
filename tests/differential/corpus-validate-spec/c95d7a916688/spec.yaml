@@ -1,0 +1,6 @@
+class_derivations:
+  - name: 1
+    sources: [Person]
+  - name: B
+    sources: [Other]
+    unknown_field: 1

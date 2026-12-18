@@ -1,0 +1,9 @@
+class_derivations:
+  Person:
+    slot_derivations:
+      status:
+        populated_from: s
+        value_mappings:
+          a: b
+          c: {value: d}
+          e: [1, 2]

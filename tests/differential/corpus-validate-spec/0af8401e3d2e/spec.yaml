@@ -1,0 +1,10 @@
+class_derivations:
+  Person:
+    populated_from: Person
+    slot_derivations: &sd
+      id:
+        populated_from: id
+        foo: 1
+  Other:
+    populated_from: Other
+    slot_derivations: *sd

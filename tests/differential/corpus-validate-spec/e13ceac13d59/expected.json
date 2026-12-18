@@ -1,0 +1,6 @@
+{
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "",
+  "exception": "Error: ParserError: while parsing a flow sequence\n  in \"/tmp/dfz-case/spec.yaml\", line 2, column 11\nexpected ',' or ']', but got '<stream end>'\n  in \"/tmp/dfz-case/spec.yaml\", line 3, column 1"
+}

@@ -1,0 +1,5 @@
+class_derivations:
+  Person:
+    populated_from: [Person, Other]
+    slot_derivations: 3
+enum_derivations: 5

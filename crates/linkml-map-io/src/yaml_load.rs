@@ -29,7 +29,7 @@
 //! Not supported (PyYAML builds Python types [`Value`] cannot hold): `!!binary`,
 //! `!!set`, `!!omap`, `!!pairs` (a `ConstructorError` here) and recursive aliases.
 
-pub use linkml_map_core::pyyaml::{LoadError, YamlSource};
+pub use linkml_map_core::pyyaml::{Graph, GraphNode, LoadError, YamlSource};
 use linkml_map_core::value::Value;
 
 /// `list(yaml.safe_load_all(text))` of a `str`: one [`Value`] per document.
@@ -69,6 +69,16 @@ pub fn safe_load(text: &str) -> Result<Value, LoadError> {
 /// As [`safe_load`].
 pub fn safe_load_file(text: &str, name: &str) -> Result<Value, LoadError> {
     linkml_map_core::pyyaml::safe_load(&universal_newlines(text), YamlSource::Stream(name))
+}
+
+/// `with open(path) as f: yaml.safe_load(f)` as a [`Graph`] of Python objects (aliased
+/// collections shared, mapping keys typed); see [`safe_load_file`].
+///
+/// # Errors
+/// As [`safe_load`].
+// gate:internal — spec validation helper, not part of the binding-consumed surface.
+pub fn safe_load_graph_file(text: &str, name: &str) -> Result<Graph, LoadError> {
+    linkml_map_core::pyyaml::safe_load_graph(&universal_newlines(text), YamlSource::Stream(name))
 }
 
 /// `list(yaml.safe_load_all(f))` of an open file; see [`safe_load_file`].

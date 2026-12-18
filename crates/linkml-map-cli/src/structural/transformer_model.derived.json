@@ -1,0 +1,1614 @@
+{
+ "classes": {
+  "Any": {
+   "any": true,
+   "tree_root": false,
+   "attributes": []
+  },
+  "SpecificationComponent": {
+   "any": false,
+   "tree_root": false,
+   "attributes": [
+    {
+     "name": "description",
+     "range": null,
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "implements",
+     "range": "uriorcurie",
+     "multivalued": true,
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "comments",
+     "range": "string",
+     "multivalued": true,
+     "inlined": true,
+     "inlined_as_list": true
+    }
+   ]
+  },
+  "TransformationSpecification": {
+   "any": false,
+   "tree_root": true,
+   "attributes": [
+    {
+     "name": "id",
+     "range": null,
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "title",
+     "range": null,
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "publication_date",
+     "range": "date",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "license",
+     "range": "uriorcurie",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "version",
+     "range": "string",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "prefixes",
+     "range": "KeyVal",
+     "multivalued": true,
+     "inlined": true
+    },
+    {
+     "name": "copy_directives",
+     "range": "CopyDirective",
+     "multivalued": true,
+     "inlined": true
+    },
+    {
+     "name": "source_schema",
+     "range": "SchemaReference",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "target_schema",
+     "range": "SchemaReference",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "source_schema_patches",
+     "range": "Any",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "creator",
+     "range": "Agent",
+     "multivalued": true,
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "author",
+     "range": "Agent",
+     "multivalued": true,
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "reviewer",
+     "range": "Agent",
+     "multivalued": true,
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "mapping_method",
+     "range": "uriorcurie",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "documentation",
+     "range": "uri",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "content_url",
+     "range": "uri",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "mint_ids",
+     "range": "boolean",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "class_defaults",
+     "range": "ClassDefault",
+     "multivalued": true,
+     "inlined": true
+    },
+    {
+     "name": "class_derivations",
+     "range": "ClassDerivation",
+     "multivalued": true,
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "enum_derivations",
+     "range": "EnumDerivation",
+     "multivalued": true,
+     "inlined": true
+    },
+    {
+     "name": "slot_derivations",
+     "range": "SlotDerivation",
+     "multivalued": true,
+     "inlined": true
+    },
+    {
+     "name": "description",
+     "range": null,
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "implements",
+     "range": "uriorcurie",
+     "multivalued": true,
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "comments",
+     "range": "string",
+     "multivalued": true,
+     "inlined": true,
+     "inlined_as_list": true
+    }
+   ]
+  },
+  "SchemaReference": {
+   "any": false,
+   "tree_root": false,
+   "attributes": [
+    {
+     "name": "name",
+     "range": "string",
+     "inlined": true,
+     "inlined_as_list": true,
+     "required": true
+    },
+    {
+     "name": "version",
+     "range": "string",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "schema_uri",
+     "range": "uri",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "source_file",
+     "range": "string",
+     "inlined": true,
+     "inlined_as_list": true
+    }
+   ]
+  },
+  "ElementDerivation": {
+   "any": false,
+   "tree_root": false,
+   "attributes": [
+    {
+     "name": "name",
+     "range": null,
+     "inlined": true,
+     "inlined_as_list": true,
+     "identifier": true,
+     "required": true
+    },
+    {
+     "name": "copy_directives",
+     "range": "CopyDirective",
+     "multivalued": true,
+     "inlined": true
+    },
+    {
+     "name": "overrides",
+     "range": "Any",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "is_a",
+     "range": "ElementDerivation"
+    },
+    {
+     "name": "mixins",
+     "range": "ElementDerivation",
+     "multivalued": true
+    },
+    {
+     "name": "value_mappings",
+     "range": "KeyVal",
+     "multivalued": true,
+     "inlined": true
+    },
+    {
+     "name": "expression_mappings",
+     "range": "KeyVal",
+     "multivalued": true,
+     "inlined": true
+    },
+    {
+     "name": "expression_to_value_mappings",
+     "range": "KeyVal",
+     "multivalued": true,
+     "inlined": true
+    },
+    {
+     "name": "expression_to_expression_mappings",
+     "range": "KeyVal",
+     "multivalued": true,
+     "inlined": true
+    },
+    {
+     "name": "mirror_source",
+     "range": "boolean",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "description",
+     "range": null,
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "implements",
+     "range": "uriorcurie",
+     "multivalued": true,
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "comments",
+     "range": "string",
+     "multivalued": true,
+     "inlined": true,
+     "inlined_as_list": true
+    }
+   ]
+  },
+  "ClassDefault": {
+   "any": false,
+   "tree_root": false,
+   "attributes": [
+    {
+     "name": "name",
+     "range": null,
+     "inlined": true,
+     "inlined_as_list": true,
+     "identifier": true,
+     "required": true
+    },
+    {
+     "name": "mint_ids",
+     "range": "boolean",
+     "inlined": true,
+     "inlined_as_list": true
+    }
+   ]
+  },
+  "ClassDerivation": {
+   "any": false,
+   "tree_root": false,
+   "attributes": [
+    {
+     "name": "populated_from",
+     "range": "ClassReference",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "sources",
+     "range": "ClassReference",
+     "multivalued": true,
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "joins",
+     "range": "AliasedClass",
+     "multivalued": true,
+     "inlined": true
+    },
+    {
+     "name": "slot_derivations",
+     "range": "SlotDerivation",
+     "multivalued": true,
+     "inlined": true
+    },
+    {
+     "name": "target_definition",
+     "range": "Any",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "pivot_operation",
+     "range": "PivotOperation",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "mint_ids",
+     "range": "boolean",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "name",
+     "range": null,
+     "inlined": true,
+     "inlined_as_list": true,
+     "identifier": true,
+     "required": true
+    },
+    {
+     "name": "copy_directives",
+     "range": "CopyDirective",
+     "multivalued": true,
+     "inlined": true
+    },
+    {
+     "name": "overrides",
+     "range": "Any",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "is_a",
+     "range": "ElementDerivation"
+    },
+    {
+     "name": "mixins",
+     "range": "ElementDerivation",
+     "multivalued": true
+    },
+    {
+     "name": "value_mappings",
+     "range": "KeyVal",
+     "multivalued": true,
+     "inlined": true
+    },
+    {
+     "name": "expression_mappings",
+     "range": "KeyVal",
+     "multivalued": true,
+     "inlined": true
+    },
+    {
+     "name": "expression_to_value_mappings",
+     "range": "KeyVal",
+     "multivalued": true,
+     "inlined": true
+    },
+    {
+     "name": "expression_to_expression_mappings",
+     "range": "KeyVal",
+     "multivalued": true,
+     "inlined": true
+    },
+    {
+     "name": "mirror_source",
+     "range": "boolean",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "description",
+     "range": null,
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "implements",
+     "range": "uriorcurie",
+     "multivalued": true,
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "comments",
+     "range": "string",
+     "multivalued": true,
+     "inlined": true,
+     "inlined_as_list": true
+    }
+   ]
+  },
+  "ObjectDerivation": {
+   "any": false,
+   "tree_root": false,
+   "attributes": [
+    {
+     "name": "name",
+     "range": null,
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "class_derivations",
+     "range": "ClassDerivation",
+     "multivalued": true,
+     "inlined": true
+    },
+    {
+     "name": "copy_directives",
+     "range": "CopyDirective",
+     "multivalued": true,
+     "inlined": true
+    },
+    {
+     "name": "overrides",
+     "range": "Any",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "is_a",
+     "range": "ElementDerivation"
+    },
+    {
+     "name": "mixins",
+     "range": "ElementDerivation",
+     "multivalued": true
+    },
+    {
+     "name": "value_mappings",
+     "range": "KeyVal",
+     "multivalued": true,
+     "inlined": true
+    },
+    {
+     "name": "expression_mappings",
+     "range": "KeyVal",
+     "multivalued": true,
+     "inlined": true
+    },
+    {
+     "name": "expression_to_value_mappings",
+     "range": "KeyVal",
+     "multivalued": true,
+     "inlined": true
+    },
+    {
+     "name": "expression_to_expression_mappings",
+     "range": "KeyVal",
+     "multivalued": true,
+     "inlined": true
+    },
+    {
+     "name": "mirror_source",
+     "range": "boolean",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "description",
+     "range": null,
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "implements",
+     "range": "uriorcurie",
+     "multivalued": true,
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "comments",
+     "range": "string",
+     "multivalued": true,
+     "inlined": true,
+     "inlined_as_list": true
+    }
+   ]
+  },
+  "AliasedClass": {
+   "any": false,
+   "tree_root": false,
+   "attributes": [
+    {
+     "name": "alias",
+     "range": null,
+     "inlined": true,
+     "inlined_as_list": true,
+     "key": true,
+     "required": true
+    },
+    {
+     "name": "class_named",
+     "range": null,
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "source_key",
+     "range": null,
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "lookup_key",
+     "range": null,
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "join_on",
+     "range": null,
+     "inlined": true,
+     "inlined_as_list": true
+    }
+   ]
+  },
+  "SlotDerivation": {
+   "any": false,
+   "tree_root": false,
+   "attributes": [
+    {
+     "name": "name",
+     "range": null,
+     "inlined": true,
+     "inlined_as_list": true,
+     "key": true,
+     "required": true
+    },
+    {
+     "name": "populated_from",
+     "range": "SlotReference",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "sources",
+     "range": "SlotReference",
+     "multivalued": true,
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "class_derivations",
+     "range": "ClassDerivation",
+     "multivalued": true,
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "object_derivations",
+     "range": "ObjectDerivation",
+     "multivalued": true,
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "derived_from",
+     "range": "SlotReference",
+     "multivalued": true,
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "expr",
+     "range": "string",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "value",
+     "range": "Any",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "missing_values",
+     "range": "Any",
+     "multivalued": true,
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "range",
+     "range": "string",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "unit_conversion",
+     "range": "UnitConversionConfiguration",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "inverse_of",
+     "range": "Inverse",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "hide",
+     "range": "boolean",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "type_designator",
+     "range": "boolean",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "target_definition",
+     "range": "Any",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "cast_collection_as",
+     "range": "CollectionType",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "dictionary_key",
+     "range": "string",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "stringification",
+     "range": "StringificationConfiguration",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "aggregation_operation",
+     "range": "AggregationOperation",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "pivot_operation",
+     "range": "PivotOperation",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "offset",
+     "range": "Offset",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "copy_directives",
+     "range": "CopyDirective",
+     "multivalued": true,
+     "inlined": true
+    },
+    {
+     "name": "overrides",
+     "range": "Any",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "is_a",
+     "range": "ElementDerivation"
+    },
+    {
+     "name": "mixins",
+     "range": "ElementDerivation",
+     "multivalued": true
+    },
+    {
+     "name": "value_mappings",
+     "range": "KeyVal",
+     "multivalued": true,
+     "inlined": true
+    },
+    {
+     "name": "expression_mappings",
+     "range": "KeyVal",
+     "multivalued": true,
+     "inlined": true
+    },
+    {
+     "name": "expression_to_value_mappings",
+     "range": "KeyVal",
+     "multivalued": true,
+     "inlined": true
+    },
+    {
+     "name": "expression_to_expression_mappings",
+     "range": "KeyVal",
+     "multivalued": true,
+     "inlined": true
+    },
+    {
+     "name": "mirror_source",
+     "range": "boolean",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "description",
+     "range": null,
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "implements",
+     "range": "uriorcurie",
+     "multivalued": true,
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "comments",
+     "range": "string",
+     "multivalued": true,
+     "inlined": true,
+     "inlined_as_list": true
+    }
+   ]
+  },
+  "EnumDerivation": {
+   "any": false,
+   "tree_root": false,
+   "attributes": [
+    {
+     "name": "name",
+     "range": null,
+     "inlined": true,
+     "inlined_as_list": true,
+     "key": true,
+     "required": true
+    },
+    {
+     "name": "populated_from",
+     "range": "EnumReference",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "sources",
+     "range": "EnumReference",
+     "multivalued": true,
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "expr",
+     "range": "string",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "hide",
+     "range": "boolean",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "permissible_value_derivations",
+     "range": "PermissibleValueDerivation",
+     "multivalued": true,
+     "inlined": true
+    },
+    {
+     "name": "copy_directives",
+     "range": "CopyDirective",
+     "multivalued": true,
+     "inlined": true
+    },
+    {
+     "name": "overrides",
+     "range": "Any",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "is_a",
+     "range": "ElementDerivation"
+    },
+    {
+     "name": "mixins",
+     "range": "ElementDerivation",
+     "multivalued": true
+    },
+    {
+     "name": "value_mappings",
+     "range": "KeyVal",
+     "multivalued": true,
+     "inlined": true
+    },
+    {
+     "name": "expression_mappings",
+     "range": "KeyVal",
+     "multivalued": true,
+     "inlined": true
+    },
+    {
+     "name": "expression_to_value_mappings",
+     "range": "KeyVal",
+     "multivalued": true,
+     "inlined": true
+    },
+    {
+     "name": "expression_to_expression_mappings",
+     "range": "KeyVal",
+     "multivalued": true,
+     "inlined": true
+    },
+    {
+     "name": "mirror_source",
+     "range": "boolean",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "description",
+     "range": null,
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "implements",
+     "range": "uriorcurie",
+     "multivalued": true,
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "comments",
+     "range": "string",
+     "multivalued": true,
+     "inlined": true,
+     "inlined_as_list": true
+    }
+   ]
+  },
+  "PermissibleValueDerivation": {
+   "any": false,
+   "tree_root": false,
+   "attributes": [
+    {
+     "name": "name",
+     "range": null,
+     "inlined": true,
+     "inlined_as_list": true,
+     "key": true,
+     "required": true
+    },
+    {
+     "name": "expr",
+     "range": "string",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "populated_from",
+     "range": "string",
+     "multivalued": true,
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "sources",
+     "range": "string",
+     "multivalued": true,
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "hide",
+     "range": "boolean",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "copy_directives",
+     "range": "CopyDirective",
+     "multivalued": true,
+     "inlined": true
+    },
+    {
+     "name": "overrides",
+     "range": "Any",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "is_a",
+     "range": "ElementDerivation"
+    },
+    {
+     "name": "mixins",
+     "range": "ElementDerivation",
+     "multivalued": true
+    },
+    {
+     "name": "value_mappings",
+     "range": "KeyVal",
+     "multivalued": true,
+     "inlined": true
+    },
+    {
+     "name": "expression_mappings",
+     "range": "KeyVal",
+     "multivalued": true,
+     "inlined": true
+    },
+    {
+     "name": "expression_to_value_mappings",
+     "range": "KeyVal",
+     "multivalued": true,
+     "inlined": true
+    },
+    {
+     "name": "expression_to_expression_mappings",
+     "range": "KeyVal",
+     "multivalued": true,
+     "inlined": true
+    },
+    {
+     "name": "mirror_source",
+     "range": "boolean",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "description",
+     "range": null,
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "implements",
+     "range": "uriorcurie",
+     "multivalued": true,
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "comments",
+     "range": "string",
+     "multivalued": true,
+     "inlined": true,
+     "inlined_as_list": true
+    }
+   ]
+  },
+  "PrefixDerivation": {
+   "any": false,
+   "tree_root": false,
+   "attributes": [
+    {
+     "name": "name",
+     "range": null,
+     "inlined": true,
+     "inlined_as_list": true,
+     "identifier": true,
+     "required": true
+    },
+    {
+     "name": "copy_directives",
+     "range": "CopyDirective",
+     "multivalued": true,
+     "inlined": true
+    },
+    {
+     "name": "overrides",
+     "range": "Any",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "is_a",
+     "range": "ElementDerivation"
+    },
+    {
+     "name": "mixins",
+     "range": "ElementDerivation",
+     "multivalued": true
+    },
+    {
+     "name": "value_mappings",
+     "range": "KeyVal",
+     "multivalued": true,
+     "inlined": true
+    },
+    {
+     "name": "expression_mappings",
+     "range": "KeyVal",
+     "multivalued": true,
+     "inlined": true
+    },
+    {
+     "name": "expression_to_value_mappings",
+     "range": "KeyVal",
+     "multivalued": true,
+     "inlined": true
+    },
+    {
+     "name": "expression_to_expression_mappings",
+     "range": "KeyVal",
+     "multivalued": true,
+     "inlined": true
+    },
+    {
+     "name": "mirror_source",
+     "range": "boolean",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "description",
+     "range": null,
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "implements",
+     "range": "uriorcurie",
+     "multivalued": true,
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "comments",
+     "range": "string",
+     "multivalued": true,
+     "inlined": true,
+     "inlined_as_list": true
+    }
+   ]
+  },
+  "UnitConversionConfiguration": {
+   "any": false,
+   "tree_root": false,
+   "attributes": [
+    {
+     "name": "target_unit",
+     "range": null,
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "target_unit_scheme",
+     "range": "string",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "source_unit",
+     "range": null,
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "source_unit_scheme",
+     "range": "string",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "source_unit_slot",
+     "range": null,
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "source_magnitude_slot",
+     "range": null,
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "target_unit_slot",
+     "range": null,
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "target_magnitude_slot",
+     "range": null,
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "none_if_non_numeric",
+     "range": "boolean",
+     "inlined": true,
+     "inlined_as_list": true
+    }
+   ]
+  },
+  "Offset": {
+   "any": false,
+   "tree_root": false,
+   "attributes": [
+    {
+     "name": "offset_value",
+     "range": "float",
+     "inlined": true,
+     "inlined_as_list": true,
+     "required": true
+    },
+    {
+     "name": "offset_field",
+     "range": "string",
+     "inlined": true,
+     "inlined_as_list": true,
+     "required": true
+    },
+    {
+     "name": "offset_reverse",
+     "range": "boolean",
+     "inlined": true,
+     "inlined_as_list": true
+    }
+   ]
+  },
+  "StringificationConfiguration": {
+   "any": false,
+   "tree_root": false,
+   "attributes": [
+    {
+     "name": "delimiter",
+     "range": "string",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "reversed",
+     "range": "boolean",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "over_slots",
+     "range": "string",
+     "multivalued": true,
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "syntax",
+     "range": "SerializationSyntaxType",
+     "inlined": true,
+     "inlined_as_list": true
+    }
+   ]
+  },
+  "Inverse": {
+   "any": false,
+   "tree_root": false,
+   "attributes": [
+    {
+     "name": "slot_name",
+     "range": null,
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "class_name",
+     "range": null,
+     "inlined": true,
+     "inlined_as_list": true
+    }
+   ]
+  },
+  "TransformationOperation": {
+   "any": false,
+   "tree_root": false,
+   "attributes": []
+  },
+  "AggregationOperation": {
+   "any": false,
+   "tree_root": false,
+   "attributes": [
+    {
+     "name": "operator",
+     "range": "AggregationType",
+     "inlined": true,
+     "inlined_as_list": true,
+     "required": true
+    },
+    {
+     "name": "null_handling",
+     "range": "InvalidValueHandlingStrategy",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "invalid_value_handling",
+     "range": "InvalidValueHandlingStrategy",
+     "inlined": true,
+     "inlined_as_list": true
+    }
+   ]
+  },
+  "GroupingOperation": {
+   "any": false,
+   "tree_root": false,
+   "attributes": [
+    {
+     "name": "null_handling",
+     "range": "InvalidValueHandlingStrategy",
+     "inlined": true,
+     "inlined_as_list": true
+    }
+   ]
+  },
+  "PivotOperation": {
+   "any": false,
+   "tree_root": false,
+   "attributes": [
+    {
+     "name": "direction",
+     "range": "PivotDirectionType",
+     "inlined": true,
+     "inlined_as_list": true,
+     "required": true
+    },
+    {
+     "name": "variable_slot",
+     "range": "SlotReference",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "value_slot",
+     "range": "SlotReference",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "unmelt_to_class",
+     "range": "ClassReference",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "unmelt_to_slots",
+     "range": "SlotReference",
+     "multivalued": true,
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "unit_slot",
+     "range": "SlotReference",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "slot_name_template",
+     "range": "string",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "source_slots",
+     "range": "SlotReference",
+     "multivalued": true,
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "id_slots",
+     "range": "SlotReference",
+     "multivalued": true,
+     "inlined": true,
+     "inlined_as_list": true
+    }
+   ]
+  },
+  "KeyVal": {
+   "any": false,
+   "tree_root": false,
+   "attributes": [
+    {
+     "name": "key",
+     "range": null,
+     "inlined": true,
+     "inlined_as_list": true,
+     "key": true,
+     "required": true
+    },
+    {
+     "name": "value",
+     "range": "Any",
+     "inlined": true,
+     "inlined_as_list": true
+    }
+   ]
+  },
+  "Agent": {
+   "any": false,
+   "tree_root": false,
+   "attributes": [
+    {
+     "name": "id",
+     "range": "uriorcurie",
+     "inlined": true,
+     "inlined_as_list": true,
+     "identifier": true,
+     "required": true
+    },
+    {
+     "name": "name",
+     "range": "string",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "type",
+     "range": "string",
+     "inlined": true,
+     "inlined_as_list": true,
+     "designates_type": true
+    }
+   ]
+  },
+  "Person": {
+   "any": false,
+   "tree_root": false,
+   "attributes": [
+    {
+     "name": "orcid",
+     "range": "uriorcurie",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "affiliation",
+     "range": "string",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "id",
+     "range": "uriorcurie",
+     "inlined": true,
+     "inlined_as_list": true,
+     "identifier": true,
+     "required": true
+    },
+    {
+     "name": "name",
+     "range": "string",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "type",
+     "range": "string",
+     "inlined": true,
+     "inlined_as_list": true,
+     "designates_type": true
+    }
+   ]
+  },
+  "Organization": {
+   "any": false,
+   "tree_root": false,
+   "attributes": [
+    {
+     "name": "ror_id",
+     "range": "uriorcurie",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "url",
+     "range": "uri",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "id",
+     "range": "uriorcurie",
+     "inlined": true,
+     "inlined_as_list": true,
+     "identifier": true,
+     "required": true
+    },
+    {
+     "name": "name",
+     "range": "string",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "type",
+     "range": "string",
+     "inlined": true,
+     "inlined_as_list": true,
+     "designates_type": true
+    }
+   ]
+  },
+  "Software": {
+   "any": false,
+   "tree_root": false,
+   "attributes": [
+    {
+     "name": "version",
+     "range": "string",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "repository_url",
+     "range": "uri",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "id",
+     "range": "uriorcurie",
+     "inlined": true,
+     "inlined_as_list": true,
+     "identifier": true,
+     "required": true
+    },
+    {
+     "name": "name",
+     "range": "string",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "type",
+     "range": "string",
+     "inlined": true,
+     "inlined_as_list": true,
+     "designates_type": true
+    }
+   ]
+  },
+  "CopyDirective": {
+   "any": false,
+   "tree_root": false,
+   "attributes": [
+    {
+     "name": "element_name",
+     "range": null,
+     "inlined": true,
+     "inlined_as_list": true,
+     "key": true,
+     "required": true
+    },
+    {
+     "name": "copy_all",
+     "range": "boolean",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "exclude_all",
+     "range": "boolean",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "exclude",
+     "range": "Any",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "include",
+     "range": "Any",
+     "inlined": true,
+     "inlined_as_list": true
+    },
+    {
+     "name": "add",
+     "range": "Any",
+     "inlined": true,
+     "inlined_as_list": true
+    }
+   ]
+  }
+ },
+ "enums": {
+  "CollectionType": [
+   "SingleValued",
+   "MultiValued",
+   "MultiValuedList",
+   "MultiValuedDict"
+  ],
+  "SerializationSyntaxType": [
+   "JSON",
+   "YAML",
+   "TURTLE"
+  ],
+  "AggregationType": [
+   "SUM",
+   "AVERAGE",
+   "COUNT",
+   "MIN",
+   "MAX",
+   "STD_DEV",
+   "VARIANCE",
+   "MEDIAN",
+   "MODE",
+   "CUSTOM",
+   "SET",
+   "LIST",
+   "ARRAY"
+  ],
+  "InvalidValueHandlingStrategy": [
+   "IGNORE",
+   "TREAT_AS_ZERO",
+   "ERROR_OUT"
+  ],
+  "PivotDirectionType": [
+   "MELT",
+   "UNMELT"
+  ]
+ },
+ "types": {
+  "ClassReference": "xsd:string",
+  "SlotReference": "xsd:string",
+  "EnumReference": "xsd:string",
+  "string": "xsd:string",
+  "integer": "xsd:integer",
+  "boolean": "xsd:boolean",
+  "float": "xsd:float",
+  "double": "xsd:double",
+  "decimal": "xsd:decimal",
+  "time": "xsd:time",
+  "date": "xsd:date",
+  "datetime": "xsd:dateTime",
+  "date_or_datetime": "unmapped",
+  "uriorcurie": "URIorCURIE",
+  "curie": "xsd:string",
+  "uri": "URI",
+  "ncname": "NCName",
+  "objectidentifier": "ElementIdentifier",
+  "nodeidentifier": "NodeIdentifier",
+  "jsonpointer": "xsd:string",
+  "jsonpath": "xsd:string",
+  "sparqlpath": "xsd:string"
+ }
+}

@@ -1,0 +1,6 @@
+{
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "/tmp/dfz-case/spec.yaml:\n  $.class_derivations[0].slot_derivations.tags: [error] {'populated_from': 'tags', 'cast_collection_as': 'Bag', 'name': 'tags'} is not valid under any of the given schemas\n",
+  "exception": null
+}

@@ -7,6 +7,7 @@ use std::path::Path;
 
 pub mod compile;
 pub mod invert;
+pub mod structural;
 pub mod validate_spec;
 
 use anyhow::Result;

@@ -1,0 +1,6 @@
+{
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "/tmp/dfz-case/spec.yaml:\n  $.class_derivations[Person].slot_derivations[b]: [error] SlotDerivation 'b' sets both 'object_derivations' and 'class_derivations'. Remove 'object_derivations' and use 'class_derivations' only.\n  $.enum_derivations[E].permissible_value_derivations[P]: [error] PermissibleValueDerivation 'P' sets both 'populated_from' and 'sources'. These are alternative spellings of the same field; set only 'populated_from' (which now accepts a list).\n  $.PermissibleValueDerivation: [warning] 1 PermissibleValueDerivation(s) use 'sources', which is deprecated: P. Use 'populated_from' instead. 'sources' will be removed in a future version.\n  $.SlotDerivation: [warning] 1 SlotDerivation(s) use 'object_derivations', which is deprecated and flattened into 'class_derivations' at load time: b. Use list-based 'class_derivations' instead. 'object_derivations' will be removed in a future version. See https://github.com/linkml/linkml-map/issues/112\n",
+  "exception": null
+}

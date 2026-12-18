@@ -1,0 +1,6 @@
+id: https://example.org/s
+version: 1.0
+publication_date: 2024-01-02
+class_derivations:
+  Person:
+    populated_from: Person

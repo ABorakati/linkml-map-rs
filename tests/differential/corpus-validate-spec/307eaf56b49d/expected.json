@@ -1,0 +1,6 @@
+{
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "/tmp/dfz-case/spec.yaml:\n  $.class_derivations[0]: [error] Additional properties are not allowed ('x:y' was unexpected)\n",
+  "exception": null
+}

@@ -1,0 +1,6 @@
+{
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "/tmp/dfz-case/spec.yaml:\n  $.class_derivations[0].slot_derivations.address: [error] {'class_derivations': [{'populated_from': 'Address', 'id': 'https://example.org/x', 'slot_derivations': {'street': {'bogus': 1, 'name': 'street'}}, 'name': 'Address'}], 'name': 'address'} is not valid under any of the given schemas\n",
+  "exception": null
+}

@@ -1,0 +1,4 @@
+class_derivations: Person
+enum_derivations: [E]
+slot_derivations: 3
+prefixes: x

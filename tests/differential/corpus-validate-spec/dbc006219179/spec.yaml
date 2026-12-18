@@ -1,0 +1,20 @@
+source_schema: my_source
+target_schema: my_target
+class_derivations:
+  Person:
+    sources: [Person]
+    slot_derivations:
+      a:
+        sources: [x]
+        derived_from: [x]
+      b:
+        object_derivations:
+          - class_derivations:
+              Inner:
+                populated_from: Inner
+enum_derivations:
+  E:
+    sources: [S]
+    permissible_value_derivations:
+      P:
+        sources: [p]

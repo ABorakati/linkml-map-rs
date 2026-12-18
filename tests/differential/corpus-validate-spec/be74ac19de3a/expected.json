@@ -1,0 +1,6 @@
+{
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "/tmp/dfz-case/spec.yaml:\n  $.class_derivations: [error] {'Person': {'populated_from': ['Person', 'Other'], 'slot_derivations': 3}} is not of type 'array', 'null'\n  $.enum_derivations: [error] 5 is not of type 'object', 'null'\n",
+  "exception": null
+}

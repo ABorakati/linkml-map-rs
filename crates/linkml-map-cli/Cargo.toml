@@ -20,7 +20,10 @@ linkml-map-schemaview = { path = "../linkml-map-schemaview" }
 clap = { workspace = true }
 tokio = { workspace = true }
 anyhow = { workspace = true }
+serde = { workspace = true }
 serde_json = { workspace = true }
+indexmap = { workspace = true }
+regex = "1"
 log = { workspace = true }
 # Only for reading Parquet/DuckDB output back in the `columnar` tests.
 linkml-map-duckdb = { path = "../linkml-map-duckdb", optional = true }

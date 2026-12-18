@@ -1,0 +1,17 @@
+class_derivations:
+  Person:
+    slot_derivations:
+      b:
+        object_derivations:
+          - class_derivations:
+              Inner:
+                populated_from: Inner
+        class_derivations:
+          Other:
+            populated_from: Other
+enum_derivations:
+  E:
+    permissible_value_derivations:
+      P:
+        sources: [p]
+        populated_from: q

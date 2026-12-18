@@ -1,0 +1,4 @@
+{
+  "command": "validate-spec",
+  "spec": "spec.yaml"
+}

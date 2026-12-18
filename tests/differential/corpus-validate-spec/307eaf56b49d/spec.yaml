@@ -1,0 +1,4 @@
+class_derivations:
+  Person:
+    populated_from: Person
+    x:y: 1

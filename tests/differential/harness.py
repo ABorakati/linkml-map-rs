@@ -377,6 +377,62 @@ def save_corpus_case(case: Case, results: list[FormatResult], corpus_dir: Path, 
     return dest
 
 
+# ── validate-spec corpus ─────────────────────────────────────────────────────
+
+#: ``validate-spec`` cases live apart from the ``map-data`` corpus, whose tools expect a schema and input per case
+VALIDATE_SPEC_CORPUS = HERE / "corpus-validate-spec"
+#: the directory a recorded case's spec is reported under (the scratch directory it ran in is replaced by it)
+CASE_DIR_MASK = "/tmp/dfz-case"
+
+
+def run_upstream_validate_spec(spec_text: bytes) -> dict:
+    """Run upstream ``validate-spec`` in process on ``spec_text`` saved as ``<scratch>/spec.yaml``.
+
+    Returns the exit code, stdout, stderr and (for an exception that escapes the command) its
+    ``Error: <Type>: <str(exc)>`` line, with the scratch directory replaced by :data:`CASE_DIR_MASK`.
+    """
+    main, runner = _inproc_main()
+    with tmp_case_dir() as d:
+        spec = d / "spec.yaml"
+        spec.write_bytes(spec_text)
+        res = runner.invoke(main, ["validate-spec", str(spec)], catch_exceptions=True)
+        exc = res.exception
+        escaped = None
+        if exc is not None and not isinstance(exc, SystemExit):
+            escaped = f"Error: {type(exc).__name__}: {exc}"
+
+        def mask(text: str) -> str:
+            return text.replace(str(d), CASE_DIR_MASK)
+
+        return {
+            "exit_code": res.exit_code,
+            "stdout": mask(res.stdout),
+            "stderr": mask(res.stderr),
+            "exception": mask(escaped) if escaped is not None else None,
+        }
+
+
+def save_validate_spec_case(spec_text: bytes, corpus_dir: Path = VALIDATE_SPEC_CORPUS, *, note: str = "",
+                            allow_overwrite: bool = False) -> Path:
+    """Persist a ``validate-spec`` case: ``spec.yaml``, ``case.json`` and upstream's result in ``expected.json``.
+
+    ``crates/linkml-map-cli/tests/differential_corpus.rs`` replays it: stdout, the exit code and stderr must match
+    (for an escaping exception, stderr must end with its ``Error:`` line), the case directory read as
+    :data:`CASE_DIR_MASK`.
+    """
+    dest = corpus_dir / hashlib.sha1(b"validate-spec\0" + spec_text).hexdigest()[:12]
+    if dest.exists() and not allow_overwrite:
+        return dest
+    dest.mkdir(parents=True, exist_ok=True)
+    (dest / "spec.yaml").write_bytes(spec_text)
+    (dest / "case.json").write_text(json.dumps({"command": "validate-spec", "spec": "spec.yaml"}, indent=2) + "\n")
+    expected = run_upstream_validate_spec(spec_text)
+    (dest / "expected.json").write_text(json.dumps(expected, indent=2, ensure_ascii=False) + "\n")
+    if note:
+        (dest / "notes.md").write_text(f"# validate-spec case {dest.name}\n\n{note}\n")
+    return dest
+
+
 def write_run(d: Path, fmt: str, run: Run | None) -> None:
     if run is None:
         return

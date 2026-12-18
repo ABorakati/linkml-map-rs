@@ -1,0 +1,3987 @@
+{
+ "$defs": {
+  "Agent": {
+   "additionalProperties": false,
+   "description": "An entity that can create or contribute to a digital object, such as an author or creator.",
+   "properties": {
+    "id": {
+     "description": "Identifier for the agent",
+     "type": "string"
+    },
+    "name": {
+     "description": "Name of the agent",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "type": {
+     "description": "Type of the agent",
+     "enum": [
+      "Agent"
+     ],
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "id"
+   ],
+   "title": "Agent",
+   "type": "object"
+  },
+  "AggregationOperation": {
+   "additionalProperties": false,
+   "description": "An operation that reduces multiple input values to a single value using an aggregation function such as sum, average, or count.",
+   "properties": {
+    "invalid_value_handling": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/InvalidValueHandlingStrategy"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "How to handle values that cannot be interpreted as valid input to the aggregation."
+    },
+    "null_handling": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/InvalidValueHandlingStrategy"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "How to handle null values encountered during aggregation."
+    },
+    "operator": {
+     "$ref": "#/$defs/AggregationType",
+     "description": "The aggregation function to apply (for example SUM, AVERAGE, COUNT)."
+    }
+   },
+   "required": [
+    "operator"
+   ],
+   "title": "AggregationOperation",
+   "type": "object"
+  },
+  "AggregationType": {
+   "description": "",
+   "enum": [
+    "SUM",
+    "AVERAGE",
+    "COUNT",
+    "MIN",
+    "MAX",
+    "STD_DEV",
+    "VARIANCE",
+    "MEDIAN",
+    "MODE",
+    "CUSTOM",
+    "SET",
+    "LIST",
+    "ARRAY"
+   ],
+   "title": "AggregationType",
+   "type": "string"
+  },
+  "AliasedClass": {
+   "additionalProperties": false,
+   "description": "alias-class key value pairs for classes",
+   "properties": {
+    "alias": {
+     "description": "name of the class to be aliased"
+    },
+    "class_named": {
+     "description": "local alias for the class"
+    },
+    "join_on": {
+     "description": "shorthand for source_key and lookup_key when both share the same column name"
+    },
+    "lookup_key": {
+     "description": "column in the secondary (joined) table used as the join key"
+    },
+    "source_key": {
+     "description": "column in the primary (populated_from) table used as the join key"
+    }
+   },
+   "required": [
+    "alias"
+   ],
+   "title": "AliasedClass",
+   "type": "object"
+  },
+  "AliasedClass__identifier_optional": {
+   "additionalProperties": false,
+   "description": "alias-class key value pairs for classes",
+   "properties": {
+    "alias": {
+     "description": "name of the class to be aliased"
+    },
+    "class_named": {
+     "description": "local alias for the class"
+    },
+    "join_on": {
+     "description": "shorthand for source_key and lookup_key when both share the same column name"
+    },
+    "lookup_key": {
+     "description": "column in the secondary (joined) table used as the join key"
+    },
+    "source_key": {
+     "description": "column in the primary (populated_from) table used as the join key"
+    }
+   },
+   "required": [],
+   "title": "AliasedClass",
+   "type": "object"
+  },
+  "Any": {
+   "additionalProperties": true,
+   "description": "A wildcard type that accepts any value. Used where the model deliberately avoids coupling to a specific range, such as embedded LinkML definition objects.",
+   "title": "Any",
+   "type": [
+    "null",
+    "boolean",
+    "object",
+    "number",
+    "string"
+   ]
+  },
+  "ClassDefault": {
+   "additionalProperties": false,
+   "description": "Settings applied to every class derivation that targets this class, unless the derivation sets its own.",
+   "properties": {
+    "mint_ids": {
+     "description": "Whether derivations of this class mint content-hash identifiers. Takes precedence over the specification's mint_ids; a class derivation's own mint_ids takes precedence over this.",
+     "type": [
+      "boolean",
+      "null"
+     ]
+    },
+    "name": {
+     "description": "Name of the class in the target schema"
+    }
+   },
+   "required": [
+    "name"
+   ],
+   "title": "ClassDefault",
+   "type": "object"
+  },
+  "ClassDefault__identifier_optional": {
+   "additionalProperties": false,
+   "description": "Settings applied to every class derivation that targets this class, unless the derivation sets its own.",
+   "properties": {
+    "mint_ids": {
+     "description": "Whether derivations of this class mint content-hash identifiers. Takes precedence over the specification's mint_ids; a class derivation's own mint_ids takes precedence over this.",
+     "type": [
+      "boolean",
+      "null"
+     ]
+    },
+    "name": {
+     "description": "Name of the class in the target schema"
+    }
+   },
+   "required": [],
+   "title": "ClassDefault",
+   "type": "object"
+  },
+  "ClassDerivation": {
+   "additionalProperties": false,
+   "description": "A specification of how to derive a target class from a source class.",
+   "properties": {
+    "comments": {
+     "description": "A list of comments about this component. Comments are free text, and may be used to provide additional information about the component, including instructions for its use.",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "copy_directives": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/CopyDirective__identifier_optional"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "Directives controlling which sub-elements of the source element are copied into the derived target element.",
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "description": {
+     "description": "description of the specification component"
+    },
+    "expression_mappings": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/KeyVal__identifier_optional"
+       },
+       {
+        "$ref": "#/$defs/Any",
+        "description": "The value associated with the key."
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "A mapping table where the values are expressions evaluated against source bindings. Looked up by the same key as value_mappings (the stringified source value). Keys should always be quoted (see value_mappings). If both value_mappings and expression_mappings are present, value_mappings takes precedence for keys that appear in both.",
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "expression_to_expression_mappings": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/KeyVal__identifier_optional"
+       },
+       {
+        "$ref": "#/$defs/Any",
+        "description": "The value associated with the key."
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "A mapping table in which the keys and values are expressions",
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "expression_to_value_mappings": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/KeyVal__identifier_optional"
+       },
+       {
+        "$ref": "#/$defs/Any",
+        "description": "The value associated with the key."
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "A mapping table in which the keys are boolean expressions and the values are literal results. On enum derivations, used for scalar binning: each key is evaluated with value() bound to the incoming value, and the first truthy key's value is returned as the target permissible value. See issue #99.",
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "implements": {
+     "description": "A reference to a specification that this component implements.",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "is_a": {
+     "description": "The parent element that the derived target element inherits from."
+    },
+    "joins": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/AliasedClass__identifier_optional"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "Additional classes to be joined to derive instances of the target class",
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "mint_ids": {
+     "description": "Overrides the specification's mint_ids, and the target class's entry in class_defaults, for this class derivation. Set to false on classes whose identifiers other records reference, so a missing derivation is an error rather than a content hash.",
+     "type": [
+      "boolean",
+      "null"
+     ]
+    },
+    "mirror_source": {
+     "description": "If true, pass the source value through unchanged instead of transforming it.",
+     "type": [
+      "boolean",
+      "null"
+     ]
+    },
+    "mixins": {
+     "description": "Mixin elements applied to the derived target element.",
+     "items": {},
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "name": {
+     "description": "Name of the element in the target schema"
+    },
+    "overrides": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Any"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "overrides source schema slots"
+    },
+    "pivot_operation": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/PivotOperation"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "Configuration for pivot (unmelt) operations at class level"
+    },
+    "populated_from": {
+     "description": "Source class to derive this target class from.",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "slot_derivations": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/SlotDerivation__identifier_optional"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "Instructions on how to derive the slots of this target class from source data.",
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "sources": {
+     "description": "Deprecated. Use populated_from instead.",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "target_definition": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Any"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "LinkML class definition object for this slot."
+    },
+    "value_mappings": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/KeyVal__identifier_optional"
+       },
+       {
+        "$ref": "#/$defs/Any",
+        "description": "The value associated with the key."
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "A mapping table that is applied directly to mappings, in order of precedence. Keys should always be quoted in YAML to prevent type coercion — unquoted true/false become booleans and bare numbers become integers, which will not match the stringified source value used for lookup.",
+     "type": [
+      "object",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "name"
+   ],
+   "title": "ClassDerivation",
+   "type": "object"
+  },
+  "ClassDerivation__identifier_optional": {
+   "additionalProperties": false,
+   "description": "A specification of how to derive a target class from a source class.",
+   "properties": {
+    "comments": {
+     "description": "A list of comments about this component. Comments are free text, and may be used to provide additional information about the component, including instructions for its use.",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "copy_directives": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/CopyDirective__identifier_optional"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "Directives controlling which sub-elements of the source element are copied into the derived target element.",
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "description": {
+     "description": "description of the specification component"
+    },
+    "expression_mappings": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/KeyVal__identifier_optional"
+       },
+       {
+        "$ref": "#/$defs/Any",
+        "description": "The value associated with the key."
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "A mapping table where the values are expressions evaluated against source bindings. Looked up by the same key as value_mappings (the stringified source value). Keys should always be quoted (see value_mappings). If both value_mappings and expression_mappings are present, value_mappings takes precedence for keys that appear in both.",
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "expression_to_expression_mappings": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/KeyVal__identifier_optional"
+       },
+       {
+        "$ref": "#/$defs/Any",
+        "description": "The value associated with the key."
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "A mapping table in which the keys and values are expressions",
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "expression_to_value_mappings": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/KeyVal__identifier_optional"
+       },
+       {
+        "$ref": "#/$defs/Any",
+        "description": "The value associated with the key."
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "A mapping table in which the keys are boolean expressions and the values are literal results. On enum derivations, used for scalar binning: each key is evaluated with value() bound to the incoming value, and the first truthy key's value is returned as the target permissible value. See issue #99.",
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "implements": {
+     "description": "A reference to a specification that this component implements.",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "is_a": {
+     "description": "The parent element that the derived target element inherits from."
+    },
+    "joins": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/AliasedClass__identifier_optional"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "Additional classes to be joined to derive instances of the target class",
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "mint_ids": {
+     "description": "Overrides the specification's mint_ids, and the target class's entry in class_defaults, for this class derivation. Set to false on classes whose identifiers other records reference, so a missing derivation is an error rather than a content hash.",
+     "type": [
+      "boolean",
+      "null"
+     ]
+    },
+    "mirror_source": {
+     "description": "If true, pass the source value through unchanged instead of transforming it.",
+     "type": [
+      "boolean",
+      "null"
+     ]
+    },
+    "mixins": {
+     "description": "Mixin elements applied to the derived target element.",
+     "items": {},
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "name": {
+     "description": "Name of the element in the target schema"
+    },
+    "overrides": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Any"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "overrides source schema slots"
+    },
+    "pivot_operation": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/PivotOperation"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "Configuration for pivot (unmelt) operations at class level"
+    },
+    "populated_from": {
+     "description": "Source class to derive this target class from.",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "slot_derivations": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/SlotDerivation__identifier_optional"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "Instructions on how to derive the slots of this target class from source data.",
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "sources": {
+     "description": "Deprecated. Use populated_from instead.",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "target_definition": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Any"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "LinkML class definition object for this slot."
+    },
+    "value_mappings": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/KeyVal__identifier_optional"
+       },
+       {
+        "$ref": "#/$defs/Any",
+        "description": "The value associated with the key."
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "A mapping table that is applied directly to mappings, in order of precedence. Keys should always be quoted in YAML to prevent type coercion — unquoted true/false become booleans and bare numbers become integers, which will not match the stringified source value used for lookup.",
+     "type": [
+      "object",
+      "null"
+     ]
+    }
+   },
+   "required": [],
+   "title": "ClassDerivation",
+   "type": "object"
+  },
+  "CollectionType": {
+   "description": "",
+   "enum": [
+    "SingleValued",
+    "MultiValued",
+    "MultiValuedList",
+    "MultiValuedDict"
+   ],
+   "title": "CollectionType",
+   "type": "string"
+  },
+  "CopyDirective": {
+   "additionalProperties": false,
+   "description": "Instructs a Schema Mapper in how to map to a target schema. Not used for data transformation.\nThis is the process to process a directive: 1. If `copy_all`, add all sub-elements to the list of sub-elements to be copied. 2. If `exclude`, remove the specified sub-elements from the above list. 3. If `exclude_all`, clean-up the above list. Effectively making previous steps useless. 4. If `include`, add the specified sub-elements from the list result of previous steps.\nImplementations might decide to somehow report (error, warning,...) meaningless combinations (like specifying `copy_all` and `exclude_all`).\nValidation on the correctness of the resulting derived schema might be done optionally by the implementation. For example, removing a slot but keeping a class that requires it would invalidate the derived-schema. It is always possible to validate the schema with the LinkML linter after derivation.\nWhat are the considered sub-elements depends on the calls of Element to be transformed. For example, for a class they are `slots` and `attributes`.",
+   "properties": {
+    "add": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Any"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "Add new sub-elements that are not present in the source element. Currently under-specified and not yet implemented (see issue #245)."
+    },
+    "copy_all": {
+     "description": "Copy all sub-elements of the Element being derived.",
+     "type": [
+      "boolean",
+      "null"
+     ]
+    },
+    "element_name": {
+     "description": "Name of the source element this directive applies to (a class, slot, enum, etc.)."
+    },
+    "exclude": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Any"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "Remove certain sub-elements from the list of sub-elements to be copied.\nAs of now there it is under-specified, how to specify the sub-elements to exclude. One possible implementation would be a list where all element types can be mixed, since there might not be name conflicts across element types."
+    },
+    "exclude_all": {
+     "description": "Do not copy any of the sub-elements of the Element being derived.",
+     "type": [
+      "boolean",
+      "null"
+     ]
+    },
+    "include": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Any"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "Add certain sub-elements to the list of sub-elements to be copied.\nAs of now there it is under-specified, how to specify the sub-elements to include. One possible implementation would be a list where all element types can be mixed, since there might not be name conflicts across element types."
+    }
+   },
+   "required": [
+    "element_name"
+   ],
+   "title": "CopyDirective",
+   "type": "object"
+  },
+  "CopyDirective__identifier_optional": {
+   "additionalProperties": false,
+   "description": "Instructs a Schema Mapper in how to map to a target schema. Not used for data transformation.\nThis is the process to process a directive: 1. If `copy_all`, add all sub-elements to the list of sub-elements to be copied. 2. If `exclude`, remove the specified sub-elements from the above list. 3. If `exclude_all`, clean-up the above list. Effectively making previous steps useless. 4. If `include`, add the specified sub-elements from the list result of previous steps.\nImplementations might decide to somehow report (error, warning,...) meaningless combinations (like specifying `copy_all` and `exclude_all`).\nValidation on the correctness of the resulting derived schema might be done optionally by the implementation. For example, removing a slot but keeping a class that requires it would invalidate the derived-schema. It is always possible to validate the schema with the LinkML linter after derivation.\nWhat are the considered sub-elements depends on the calls of Element to be transformed. For example, for a class they are `slots` and `attributes`.",
+   "properties": {
+    "add": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Any"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "Add new sub-elements that are not present in the source element. Currently under-specified and not yet implemented (see issue #245)."
+    },
+    "copy_all": {
+     "description": "Copy all sub-elements of the Element being derived.",
+     "type": [
+      "boolean",
+      "null"
+     ]
+    },
+    "element_name": {
+     "description": "Name of the source element this directive applies to (a class, slot, enum, etc.)."
+    },
+    "exclude": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Any"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "Remove certain sub-elements from the list of sub-elements to be copied.\nAs of now there it is under-specified, how to specify the sub-elements to exclude. One possible implementation would be a list where all element types can be mixed, since there might not be name conflicts across element types."
+    },
+    "exclude_all": {
+     "description": "Do not copy any of the sub-elements of the Element being derived.",
+     "type": [
+      "boolean",
+      "null"
+     ]
+    },
+    "include": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Any"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "Add certain sub-elements to the list of sub-elements to be copied.\nAs of now there it is under-specified, how to specify the sub-elements to include. One possible implementation would be a list where all element types can be mixed, since there might not be name conflicts across element types."
+    }
+   },
+   "required": [],
+   "title": "CopyDirective",
+   "type": "object"
+  },
+  "ElementDerivation": {
+   "additionalProperties": false,
+   "description": "An abstract grouping for classes that provide a specification of how to derive a target element from a source element.",
+   "properties": {
+    "comments": {
+     "description": "A list of comments about this component. Comments are free text, and may be used to provide additional information about the component, including instructions for its use.",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "copy_directives": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/CopyDirective__identifier_optional"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "Directives controlling which sub-elements of the source element are copied into the derived target element.",
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "description": {
+     "description": "description of the specification component"
+    },
+    "expression_mappings": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/KeyVal__identifier_optional"
+       },
+       {
+        "$ref": "#/$defs/Any",
+        "description": "The value associated with the key."
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "A mapping table where the values are expressions evaluated against source bindings. Looked up by the same key as value_mappings (the stringified source value). Keys should always be quoted (see value_mappings). If both value_mappings and expression_mappings are present, value_mappings takes precedence for keys that appear in both.",
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "expression_to_expression_mappings": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/KeyVal__identifier_optional"
+       },
+       {
+        "$ref": "#/$defs/Any",
+        "description": "The value associated with the key."
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "A mapping table in which the keys and values are expressions",
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "expression_to_value_mappings": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/KeyVal__identifier_optional"
+       },
+       {
+        "$ref": "#/$defs/Any",
+        "description": "The value associated with the key."
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "A mapping table in which the keys are boolean expressions and the values are literal results. On enum derivations, used for scalar binning: each key is evaluated with value() bound to the incoming value, and the first truthy key's value is returned as the target permissible value. See issue #99.",
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "implements": {
+     "description": "A reference to a specification that this component implements.",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "is_a": {
+     "description": "The parent element that the derived target element inherits from."
+    },
+    "mirror_source": {
+     "description": "If true, pass the source value through unchanged instead of transforming it.",
+     "type": [
+      "boolean",
+      "null"
+     ]
+    },
+    "mixins": {
+     "description": "Mixin elements applied to the derived target element.",
+     "items": {},
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "name": {
+     "description": "Name of the element in the target schema"
+    },
+    "overrides": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Any"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "overrides source schema slots"
+    },
+    "value_mappings": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/KeyVal__identifier_optional"
+       },
+       {
+        "$ref": "#/$defs/Any",
+        "description": "The value associated with the key."
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "A mapping table that is applied directly to mappings, in order of precedence. Keys should always be quoted in YAML to prevent type coercion — unquoted true/false become booleans and bare numbers become integers, which will not match the stringified source value used for lookup.",
+     "type": [
+      "object",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "name"
+   ],
+   "title": "ElementDerivation",
+   "type": "object"
+  },
+  "EnumDerivation": {
+   "additionalProperties": false,
+   "description": "A specification of how to derive the value of a target enum from a source enum",
+   "properties": {
+    "comments": {
+     "description": "A list of comments about this component. Comments are free text, and may be used to provide additional information about the component, including instructions for its use.",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "copy_directives": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/CopyDirective__identifier_optional"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "Directives controlling which sub-elements of the source element are copied into the derived target element.",
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "description": {
+     "description": "description of the specification component"
+    },
+    "expr": {
+     "description": "An expression to be evaluated on the source object to derive the target slot. Should be specified using the LinkML expression language.",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "expression_mappings": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/KeyVal__identifier_optional"
+       },
+       {
+        "$ref": "#/$defs/Any",
+        "description": "The value associated with the key."
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "A mapping table where the values are expressions evaluated against source bindings. Looked up by the same key as value_mappings (the stringified source value). Keys should always be quoted (see value_mappings). If both value_mappings and expression_mappings are present, value_mappings takes precedence for keys that appear in both.",
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "expression_to_expression_mappings": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/KeyVal__identifier_optional"
+       },
+       {
+        "$ref": "#/$defs/Any",
+        "description": "The value associated with the key."
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "A mapping table in which the keys and values are expressions",
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "expression_to_value_mappings": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/KeyVal__identifier_optional"
+       },
+       {
+        "$ref": "#/$defs/Any",
+        "description": "The value associated with the key."
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "A mapping table in which the keys are boolean expressions and the values are literal results. On enum derivations, used for scalar binning: each key is evaluated with value() bound to the incoming value, and the first truthy key's value is returned as the target permissible value. See issue #99.",
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "hide": {
+     "description": "True if this is suppressed",
+     "type": [
+      "boolean",
+      "null"
+     ]
+    },
+    "implements": {
+     "description": "A reference to a specification that this component implements.",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "is_a": {
+     "description": "The parent element that the derived target element inherits from."
+    },
+    "mirror_source": {
+     "description": "If true, pass the source value through unchanged instead of transforming it.",
+     "type": [
+      "boolean",
+      "null"
+     ]
+    },
+    "mixins": {
+     "description": "Mixin elements applied to the derived target element.",
+     "items": {},
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "name": {
+     "description": "Target enum name"
+    },
+    "overrides": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Any"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "overrides source schema slots"
+    },
+    "permissible_value_derivations": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/PermissibleValueDerivation__identifier_optional"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "Instructions on how to derive a set of PVs in the target schema",
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "populated_from": {
+     "description": "Source enum to derive this target enum from.",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "sources": {
+     "description": "Deprecated. Use populated_from instead.",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "value_mappings": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/KeyVal__identifier_optional"
+       },
+       {
+        "$ref": "#/$defs/Any",
+        "description": "The value associated with the key."
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "A mapping table that is applied directly to mappings, in order of precedence. Keys should always be quoted in YAML to prevent type coercion — unquoted true/false become booleans and bare numbers become integers, which will not match the stringified source value used for lookup.",
+     "type": [
+      "object",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "name"
+   ],
+   "title": "EnumDerivation",
+   "type": "object"
+  },
+  "EnumDerivation__identifier_optional": {
+   "additionalProperties": false,
+   "description": "A specification of how to derive the value of a target enum from a source enum",
+   "properties": {
+    "comments": {
+     "description": "A list of comments about this component. Comments are free text, and may be used to provide additional information about the component, including instructions for its use.",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "copy_directives": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/CopyDirective__identifier_optional"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "Directives controlling which sub-elements of the source element are copied into the derived target element.",
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "description": {
+     "description": "description of the specification component"
+    },
+    "expr": {
+     "description": "An expression to be evaluated on the source object to derive the target slot. Should be specified using the LinkML expression language.",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "expression_mappings": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/KeyVal__identifier_optional"
+       },
+       {
+        "$ref": "#/$defs/Any",
+        "description": "The value associated with the key."
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "A mapping table where the values are expressions evaluated against source bindings. Looked up by the same key as value_mappings (the stringified source value). Keys should always be quoted (see value_mappings). If both value_mappings and expression_mappings are present, value_mappings takes precedence for keys that appear in both.",
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "expression_to_expression_mappings": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/KeyVal__identifier_optional"
+       },
+       {
+        "$ref": "#/$defs/Any",
+        "description": "The value associated with the key."
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "A mapping table in which the keys and values are expressions",
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "expression_to_value_mappings": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/KeyVal__identifier_optional"
+       },
+       {
+        "$ref": "#/$defs/Any",
+        "description": "The value associated with the key."
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "A mapping table in which the keys are boolean expressions and the values are literal results. On enum derivations, used for scalar binning: each key is evaluated with value() bound to the incoming value, and the first truthy key's value is returned as the target permissible value. See issue #99.",
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "hide": {
+     "description": "True if this is suppressed",
+     "type": [
+      "boolean",
+      "null"
+     ]
+    },
+    "implements": {
+     "description": "A reference to a specification that this component implements.",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "is_a": {
+     "description": "The parent element that the derived target element inherits from."
+    },
+    "mirror_source": {
+     "description": "If true, pass the source value through unchanged instead of transforming it.",
+     "type": [
+      "boolean",
+      "null"
+     ]
+    },
+    "mixins": {
+     "description": "Mixin elements applied to the derived target element.",
+     "items": {},
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "name": {
+     "description": "Target enum name"
+    },
+    "overrides": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Any"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "overrides source schema slots"
+    },
+    "permissible_value_derivations": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/PermissibleValueDerivation__identifier_optional"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "Instructions on how to derive a set of PVs in the target schema",
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "populated_from": {
+     "description": "Source enum to derive this target enum from.",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "sources": {
+     "description": "Deprecated. Use populated_from instead.",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "value_mappings": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/KeyVal__identifier_optional"
+       },
+       {
+        "$ref": "#/$defs/Any",
+        "description": "The value associated with the key."
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "A mapping table that is applied directly to mappings, in order of precedence. Keys should always be quoted in YAML to prevent type coercion — unquoted true/false become booleans and bare numbers become integers, which will not match the stringified source value used for lookup.",
+     "type": [
+      "object",
+      "null"
+     ]
+    }
+   },
+   "required": [],
+   "title": "EnumDerivation",
+   "type": "object"
+  },
+  "GroupingOperation": {
+   "additionalProperties": false,
+   "description": "An operation that groups source rows prior to aggregation.",
+   "properties": {
+    "null_handling": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/InvalidValueHandlingStrategy"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "How to handle null values when grouping."
+    }
+   },
+   "title": "GroupingOperation",
+   "type": "object"
+  },
+  "InvalidValueHandlingStrategy": {
+   "description": "",
+   "enum": [
+    "IGNORE",
+    "TREAT_AS_ZERO",
+    "ERROR_OUT"
+   ],
+   "title": "InvalidValueHandlingStrategy",
+   "type": "string"
+  },
+  "Inverse": {
+   "additionalProperties": false,
+   "description": "Used for back references in mapping to relational model",
+   "properties": {
+    "class_name": {
+     "description": "Name of the class that holds the back-reference (foreign key) slot."
+    },
+    "slot_name": {
+     "description": "Name of the slot on the referenced class that back-references the derived slot."
+    }
+   },
+   "title": "Inverse",
+   "type": "object"
+  },
+  "KeyVal": {
+   "additionalProperties": false,
+   "description": "A generic key-value pair.",
+   "properties": {
+    "key": {
+     "description": "The key."
+    },
+    "value": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Any"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "The value associated with the key."
+    }
+   },
+   "required": [
+    "key"
+   ],
+   "title": "KeyVal",
+   "type": "object"
+  },
+  "KeyVal__identifier_optional": {
+   "additionalProperties": false,
+   "description": "A generic key-value pair.",
+   "properties": {
+    "key": {
+     "description": "The key."
+    },
+    "value": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Any"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "The value associated with the key."
+    }
+   },
+   "required": [],
+   "title": "KeyVal",
+   "type": "object"
+  },
+  "ObjectDerivation": {
+   "additionalProperties": false,
+   "description": "Deprecated. A nested derivation for constructing slot values that are class instances. Use list-based class_derivations instead.",
+   "properties": {
+    "class_derivations": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/ClassDerivation__identifier_optional"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "Class derivations used to construct nested instances for this (deprecated) object derivation.",
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "comments": {
+     "description": "A list of comments about this component. Comments are free text, and may be used to provide additional information about the component, including instructions for its use.",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "copy_directives": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/CopyDirective__identifier_optional"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "Directives controlling which sub-elements of the source element are copied into the derived target element.",
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "description": {
+     "description": "description of the specification component"
+    },
+    "expression_mappings": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/KeyVal__identifier_optional"
+       },
+       {
+        "$ref": "#/$defs/Any",
+        "description": "The value associated with the key."
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "A mapping table where the values are expressions evaluated against source bindings. Looked up by the same key as value_mappings (the stringified source value). Keys should always be quoted (see value_mappings). If both value_mappings and expression_mappings are present, value_mappings takes precedence for keys that appear in both.",
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "expression_to_expression_mappings": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/KeyVal__identifier_optional"
+       },
+       {
+        "$ref": "#/$defs/Any",
+        "description": "The value associated with the key."
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "A mapping table in which the keys and values are expressions",
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "expression_to_value_mappings": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/KeyVal__identifier_optional"
+       },
+       {
+        "$ref": "#/$defs/Any",
+        "description": "The value associated with the key."
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "A mapping table in which the keys are boolean expressions and the values are literal results. On enum derivations, used for scalar binning: each key is evaluated with value() bound to the incoming value, and the first truthy key's value is returned as the target permissible value. See issue #99.",
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "implements": {
+     "description": "A reference to a specification that this component implements.",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "is_a": {
+     "description": "The parent element that the derived target element inherits from."
+    },
+    "mirror_source": {
+     "description": "If true, pass the source value through unchanged instead of transforming it.",
+     "type": [
+      "boolean",
+      "null"
+     ]
+    },
+    "mixins": {
+     "description": "Mixin elements applied to the derived target element.",
+     "items": {},
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "name": {
+     "description": "Name of the element in the target schema"
+    },
+    "overrides": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Any"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "overrides source schema slots"
+    },
+    "value_mappings": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/KeyVal__identifier_optional"
+       },
+       {
+        "$ref": "#/$defs/Any",
+        "description": "The value associated with the key."
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "A mapping table that is applied directly to mappings, in order of precedence. Keys should always be quoted in YAML to prevent type coercion — unquoted true/false become booleans and bare numbers become integers, which will not match the stringified source value used for lookup.",
+     "type": [
+      "object",
+      "null"
+     ]
+    }
+   },
+   "title": "ObjectDerivation",
+   "type": "object"
+  },
+  "Offset": {
+   "additionalProperties": false,
+   "description": "Configuration for calculating a value by applying an offset to a baseline value. The baseline value comes from the slot's populated_from field. This is commonly used for longitudinal data where measurements are recorded relative to a baseline. For example, calculating age_at_visit from age + (days * 1/365).\nThe calculation is: result = baseline ± (offset_value * offset_field_value) where baseline comes from populated_from.",
+   "properties": {
+    "offset_field": {
+     "description": "Name of the field in the source object that contains the offset amount. This value will be multiplied by offset_value.",
+     "type": "string"
+    },
+    "offset_reverse": {
+     "description": "If true, subtract the offset from the baseline (baseline - offset). If false, add the offset to the baseline (baseline + offset). Defaults to false (addition).",
+     "type": [
+      "boolean",
+      "null"
+     ]
+    },
+    "offset_value": {
+     "description": "Multiplier applied to the offset field value. For example, use 1/365 (or 0.00273973) to convert days to years, or 1/12 (or 0.0833333) to convert months to years.",
+     "type": "number"
+    }
+   },
+   "required": [
+    "offset_value",
+    "offset_field"
+   ],
+   "title": "Offset",
+   "type": "object"
+  },
+  "Organization": {
+   "additionalProperties": false,
+   "description": "An organization or institution that contributes to a mapping specification",
+   "properties": {
+    "id": {
+     "description": "Identifier for the agent",
+     "type": "string"
+    },
+    "name": {
+     "description": "Name of the agent",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "ror_id": {
+     "description": "ROR (Research Organization Registry) identifier",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "type": {
+     "description": "Type of the agent",
+     "enum": [
+      "Organization"
+     ],
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "url": {
+     "description": "URL or web address of the organization",
+     "format": "uri",
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "id"
+   ],
+   "title": "Organization",
+   "type": "object"
+  },
+  "PermissibleValueDerivation": {
+   "additionalProperties": false,
+   "description": "A specification of how to derive the value of a PV from a source enum",
+   "properties": {
+    "comments": {
+     "description": "A list of comments about this component. Comments are free text, and may be used to provide additional information about the component, including instructions for its use.",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "copy_directives": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/CopyDirective__identifier_optional"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "Directives controlling which sub-elements of the source element are copied into the derived target element.",
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "description": {
+     "description": "description of the specification component"
+    },
+    "expr": {
+     "description": "An expression evaluated on the source object to derive this permissible value. Should be specified using the LinkML expression language.",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "expression_mappings": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/KeyVal__identifier_optional"
+       },
+       {
+        "$ref": "#/$defs/Any",
+        "description": "The value associated with the key."
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "A mapping table where the values are expressions evaluated against source bindings. Looked up by the same key as value_mappings (the stringified source value). Keys should always be quoted (see value_mappings). If both value_mappings and expression_mappings are present, value_mappings takes precedence for keys that appear in both.",
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "expression_to_expression_mappings": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/KeyVal__identifier_optional"
+       },
+       {
+        "$ref": "#/$defs/Any",
+        "description": "The value associated with the key."
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "A mapping table in which the keys and values are expressions",
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "expression_to_value_mappings": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/KeyVal__identifier_optional"
+       },
+       {
+        "$ref": "#/$defs/Any",
+        "description": "The value associated with the key."
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "A mapping table in which the keys are boolean expressions and the values are literal results. On enum derivations, used for scalar binning: each key is evaluated with value() bound to the incoming value, and the first truthy key's value is returned as the target permissible value. See issue #99.",
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "hide": {
+     "description": "True if this is suppressed",
+     "type": [
+      "boolean",
+      "null"
+     ]
+    },
+    "implements": {
+     "description": "A reference to a specification that this component implements.",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "is_a": {
+     "description": "The parent element that the derived target element inherits from."
+    },
+    "mirror_source": {
+     "description": "If true, pass the source value through unchanged instead of transforming it.",
+     "type": [
+      "boolean",
+      "null"
+     ]
+    },
+    "mixins": {
+     "description": "Mixin elements applied to the derived target element.",
+     "items": {},
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "name": {
+     "description": "Target permissible value text"
+    },
+    "overrides": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Any"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "overrides source schema slots"
+    },
+    "populated_from": {
+     "description": "Source permissible value(s) that map to this target permissible value. Accepts a single value or a list; scalar input is normalized to a one-element list at load time.",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "sources": {
+     "description": "Deprecated. Use populated_from instead.",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "value_mappings": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/KeyVal__identifier_optional"
+       },
+       {
+        "$ref": "#/$defs/Any",
+        "description": "The value associated with the key."
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "A mapping table that is applied directly to mappings, in order of precedence. Keys should always be quoted in YAML to prevent type coercion — unquoted true/false become booleans and bare numbers become integers, which will not match the stringified source value used for lookup.",
+     "type": [
+      "object",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "name"
+   ],
+   "title": "PermissibleValueDerivation",
+   "type": "object"
+  },
+  "PermissibleValueDerivation__identifier_optional": {
+   "additionalProperties": false,
+   "description": "A specification of how to derive the value of a PV from a source enum",
+   "properties": {
+    "comments": {
+     "description": "A list of comments about this component. Comments are free text, and may be used to provide additional information about the component, including instructions for its use.",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "copy_directives": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/CopyDirective__identifier_optional"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "Directives controlling which sub-elements of the source element are copied into the derived target element.",
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "description": {
+     "description": "description of the specification component"
+    },
+    "expr": {
+     "description": "An expression evaluated on the source object to derive this permissible value. Should be specified using the LinkML expression language.",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "expression_mappings": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/KeyVal__identifier_optional"
+       },
+       {
+        "$ref": "#/$defs/Any",
+        "description": "The value associated with the key."
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "A mapping table where the values are expressions evaluated against source bindings. Looked up by the same key as value_mappings (the stringified source value). Keys should always be quoted (see value_mappings). If both value_mappings and expression_mappings are present, value_mappings takes precedence for keys that appear in both.",
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "expression_to_expression_mappings": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/KeyVal__identifier_optional"
+       },
+       {
+        "$ref": "#/$defs/Any",
+        "description": "The value associated with the key."
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "A mapping table in which the keys and values are expressions",
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "expression_to_value_mappings": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/KeyVal__identifier_optional"
+       },
+       {
+        "$ref": "#/$defs/Any",
+        "description": "The value associated with the key."
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "A mapping table in which the keys are boolean expressions and the values are literal results. On enum derivations, used for scalar binning: each key is evaluated with value() bound to the incoming value, and the first truthy key's value is returned as the target permissible value. See issue #99.",
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "hide": {
+     "description": "True if this is suppressed",
+     "type": [
+      "boolean",
+      "null"
+     ]
+    },
+    "implements": {
+     "description": "A reference to a specification that this component implements.",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "is_a": {
+     "description": "The parent element that the derived target element inherits from."
+    },
+    "mirror_source": {
+     "description": "If true, pass the source value through unchanged instead of transforming it.",
+     "type": [
+      "boolean",
+      "null"
+     ]
+    },
+    "mixins": {
+     "description": "Mixin elements applied to the derived target element.",
+     "items": {},
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "name": {
+     "description": "Target permissible value text"
+    },
+    "overrides": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Any"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "overrides source schema slots"
+    },
+    "populated_from": {
+     "description": "Source permissible value(s) that map to this target permissible value. Accepts a single value or a list; scalar input is normalized to a one-element list at load time.",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "sources": {
+     "description": "Deprecated. Use populated_from instead.",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "value_mappings": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/KeyVal__identifier_optional"
+       },
+       {
+        "$ref": "#/$defs/Any",
+        "description": "The value associated with the key."
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "A mapping table that is applied directly to mappings, in order of precedence. Keys should always be quoted in YAML to prevent type coercion — unquoted true/false become booleans and bare numbers become integers, which will not match the stringified source value used for lookup.",
+     "type": [
+      "object",
+      "null"
+     ]
+    }
+   },
+   "required": [],
+   "title": "PermissibleValueDerivation",
+   "type": "object"
+  },
+  "Person": {
+   "additionalProperties": false,
+   "description": "An individual person who contributes to a mapping specification",
+   "properties": {
+    "affiliation": {
+     "description": "Institutional affiliation of the person",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "id": {
+     "description": "Identifier for the agent",
+     "type": "string"
+    },
+    "name": {
+     "description": "Name of the agent",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "orcid": {
+     "description": "ORCID identifier for the person",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "type": {
+     "description": "Type of the agent",
+     "enum": [
+      "Person"
+     ],
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "id"
+   ],
+   "title": "Person",
+   "type": "object"
+  },
+  "PivotDirectionType": {
+   "description": "",
+   "enum": [
+    "MELT",
+    "UNMELT"
+   ],
+   "title": "PivotDirectionType",
+   "type": "string"
+  },
+  "PivotOperation": {
+   "additionalProperties": false,
+   "description": "An operation that reshapes data between wide and long (EAV) representations, i.e. melt (wide to long) and unmelt (long to wide).",
+   "properties": {
+    "direction": {
+     "$ref": "#/$defs/PivotDirectionType",
+     "description": "Whether to MELT (wide to long) or UNMELT (long to wide)."
+    },
+    "id_slots": {
+     "description": "Slots that identify the entity (not pivoted)",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "slot_name_template": {
+     "description": "Template for generating target slot names. Supports {variable} and {unit}.",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "source_slots": {
+     "description": "For MELT, the list of wide-format slots to melt",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "unit_slot": {
+     "description": "Optional slot containing unit information for {variable}_{unit} naming",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "unmelt_to_class": {
+     "description": "In an unmelt operation, attributes (which are values in the long/melted/EAV representation) must conform to valid attributes in this class",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "unmelt_to_slots": {
+     "description": "For an unmelt operation, the target wide-format slots to populate from the long/EAV rows.",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "value_slot": {
+     "description": "Slot to use for the value column in the melted/long representation. In EAV this is the name of the 'V' variable",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "variable_slot": {
+     "description": "Slot to use for the variable column in the melted/long representation. In EAV this is the name of the 'A' variable",
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "direction"
+   ],
+   "title": "PivotOperation",
+   "type": "object"
+  },
+  "PrefixDerivation": {
+   "additionalProperties": false,
+   "description": "A specification of how to derive a target prefix declaration. Currently a placeholder with no additional fields.",
+   "properties": {
+    "comments": {
+     "description": "A list of comments about this component. Comments are free text, and may be used to provide additional information about the component, including instructions for its use.",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "copy_directives": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/CopyDirective__identifier_optional"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "Directives controlling which sub-elements of the source element are copied into the derived target element.",
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "description": {
+     "description": "description of the specification component"
+    },
+    "expression_mappings": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/KeyVal__identifier_optional"
+       },
+       {
+        "$ref": "#/$defs/Any",
+        "description": "The value associated with the key."
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "A mapping table where the values are expressions evaluated against source bindings. Looked up by the same key as value_mappings (the stringified source value). Keys should always be quoted (see value_mappings). If both value_mappings and expression_mappings are present, value_mappings takes precedence for keys that appear in both.",
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "expression_to_expression_mappings": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/KeyVal__identifier_optional"
+       },
+       {
+        "$ref": "#/$defs/Any",
+        "description": "The value associated with the key."
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "A mapping table in which the keys and values are expressions",
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "expression_to_value_mappings": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/KeyVal__identifier_optional"
+       },
+       {
+        "$ref": "#/$defs/Any",
+        "description": "The value associated with the key."
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "A mapping table in which the keys are boolean expressions and the values are literal results. On enum derivations, used for scalar binning: each key is evaluated with value() bound to the incoming value, and the first truthy key's value is returned as the target permissible value. See issue #99.",
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "implements": {
+     "description": "A reference to a specification that this component implements.",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "is_a": {
+     "description": "The parent element that the derived target element inherits from."
+    },
+    "mirror_source": {
+     "description": "If true, pass the source value through unchanged instead of transforming it.",
+     "type": [
+      "boolean",
+      "null"
+     ]
+    },
+    "mixins": {
+     "description": "Mixin elements applied to the derived target element.",
+     "items": {},
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "name": {
+     "description": "Name of the element in the target schema"
+    },
+    "overrides": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Any"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "overrides source schema slots"
+    },
+    "value_mappings": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/KeyVal__identifier_optional"
+       },
+       {
+        "$ref": "#/$defs/Any",
+        "description": "The value associated with the key."
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "A mapping table that is applied directly to mappings, in order of precedence. Keys should always be quoted in YAML to prevent type coercion — unquoted true/false become booleans and bare numbers become integers, which will not match the stringified source value used for lookup.",
+     "type": [
+      "object",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "name"
+   ],
+   "title": "PrefixDerivation",
+   "type": "object"
+  },
+  "SchemaReference": {
+   "additionalProperties": false,
+   "description": "A reference to a LinkML schema, with optional version and locator metadata. Used by `source_schema` and `target_schema` on `TransformationSpecification`.",
+   "properties": {
+    "name": {
+     "description": "The name or identifier of the schema.",
+     "type": "string"
+    },
+    "schema_uri": {
+     "description": "The URI/IRI identifier of the schema (matches the schema's `id`).",
+     "format": "uri",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "source_file": {
+     "description": "Optional file path or URL from which the schema can be loaded.",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "version": {
+     "description": "Version string for the schema (e.g. semver or date-based).",
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "name"
+   ],
+   "title": "SchemaReference",
+   "type": "object"
+  },
+  "SerializationSyntaxType": {
+   "description": "",
+   "enum": [
+    "JSON",
+    "YAML",
+    "TURTLE"
+   ],
+   "title": "SerializationSyntaxType",
+   "type": "string"
+  },
+  "SlotDerivation": {
+   "additionalProperties": false,
+   "description": "A specification of how to derive the value of a target slot from a source slot",
+   "properties": {
+    "aggregation_operation": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/AggregationOperation"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "An aggregation operation that reduces multiple source values into this slot's value."
+    },
+    "cast_collection_as": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/CollectionType"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "Coerce the derived slot's collection form (for example single-valued, list, or dictionary)."
+    },
+    "class_derivations": {
+     "description": "Instructions on how to derive nested class instances for this slot. Each entry specifies how to construct an instance of a target class from source data. For multivalued slots, each entry produces one object in the resulting list.",
+     "items": {
+      "$ref": "#/$defs/ClassDerivation"
+     },
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "comments": {
+     "description": "A list of comments about this component. Comments are free text, and may be used to provide additional information about the component, including instructions for its use.",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "copy_directives": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/CopyDirective__identifier_optional"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "Directives controlling which sub-elements of the source element are copied into the derived target element.",
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "derived_from": {
+     "description": "Deprecated. This field is ignored by the runtime and will be removed. It was intended to list source slots feeding into an expr-based derivation, but this information is fully derivable from the expr itself.",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "description": {
+     "description": "description of the specification component"
+    },
+    "dictionary_key": {
+     "description": "When the derived value is a list of objects, the slot whose value is used as the key to index them into a dictionary.",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "expr": {
+     "description": "An expression to be evaluated on the source object to derive the target slot. Should be specified using the LinkML expression language.",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "expression_mappings": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/KeyVal__identifier_optional"
+       },
+       {
+        "$ref": "#/$defs/Any",
+        "description": "The value associated with the key."
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "A mapping table where the values are expressions evaluated against source bindings. Looked up by the same key as value_mappings (the stringified source value). Keys should always be quoted (see value_mappings). If both value_mappings and expression_mappings are present, value_mappings takes precedence for keys that appear in both.",
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "expression_to_expression_mappings": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/KeyVal__identifier_optional"
+       },
+       {
+        "$ref": "#/$defs/Any",
+        "description": "The value associated with the key."
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "A mapping table in which the keys and values are expressions",
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "expression_to_value_mappings": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/KeyVal__identifier_optional"
+       },
+       {
+        "$ref": "#/$defs/Any",
+        "description": "The value associated with the key."
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "A mapping table in which the keys are boolean expressions and the values are literal results. On enum derivations, used for scalar binning: each key is evaluated with value() bound to the incoming value, and the first truthy key's value is returned as the target permissible value. See issue #99.",
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "hide": {
+     "description": "True if this is suppressed",
+     "type": [
+      "boolean",
+      "null"
+     ]
+    },
+    "implements": {
+     "description": "A reference to a specification that this component implements.",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "inverse_of": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Inverse"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "Used to specify a class-slot tuple that is the inverse of the derived/target slot. This is used primarily for mapping to relational databases or formalisms that do not allow multiple values. The class representing the repeated element has a foreign key slot inserted in that 'back references' the original multivalued slot."
+    },
+    "is_a": {
+     "description": "The parent element that the derived target element inherits from."
+    },
+    "mirror_source": {
+     "description": "If true, pass the source value through unchanged instead of transforming it.",
+     "type": [
+      "boolean",
+      "null"
+     ]
+    },
+    "missing_values": {
+     "description": "Source values to treat as missing and emit as null instead of the literal value — e.g. sentinel codes like -9, 99, or 999 meaning \"not collected\". Accepts a single value or a list.",
+     "items": {
+      "$ref": "#/$defs/Any"
+     },
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "mixins": {
+     "description": "Mixin elements applied to the derived target element.",
+     "items": {},
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "name": {
+     "description": "Target slot name"
+    },
+    "object_derivations": {
+     "description": "Deprecated. Use list-based class_derivations instead. One or more object derivations used to construct the slot value(s), which must be instances of a class.",
+     "items": {
+      "$ref": "#/$defs/ObjectDerivation"
+     },
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "offset": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Offset"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "Configuration for calculating a value by applying an offset to a baseline value. The baseline value comes from the slot's populated_from field. This is commonly used for longitudinal data where measurements are recorded relative to a baseline. For example, calculating age_at_visit from age + (days * 1/365)."
+    },
+    "overrides": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Any"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "overrides source schema slots"
+    },
+    "pivot_operation": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/PivotOperation"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "Configuration for pivot (melt) operations producing this slot"
+    },
+    "populated_from": {
+     "description": "Source slot to derive this target slot from.",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "range": {
+     "description": "The range (value type) to assign to the derived target slot, overriding the range inferred from the source.",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "sources": {
+     "description": "Deprecated. Use populated_from instead.",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "stringification": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/StringificationConfiguration"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "Configuration for combining multiple values into a single string value."
+    },
+    "target_definition": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Any"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "LinkML definition object for this slot."
+    },
+    "type_designator": {
+     "description": "True if this target slot designates the type (class) of the instance, analogous to LinkML's designates_type.",
+     "type": [
+      "boolean",
+      "null"
+     ]
+    },
+    "unit_conversion": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/UnitConversionConfiguration"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "Configuration for converting the source value's unit of measure when deriving this slot."
+    },
+    "value": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Any"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "A constant value to assign to the target slot."
+    },
+    "value_mappings": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/KeyVal__identifier_optional"
+       },
+       {
+        "$ref": "#/$defs/Any",
+        "description": "The value associated with the key."
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "A mapping table that is applied directly to mappings, in order of precedence. Keys should always be quoted in YAML to prevent type coercion — unquoted true/false become booleans and bare numbers become integers, which will not match the stringified source value used for lookup.",
+     "type": [
+      "object",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "name"
+   ],
+   "title": "SlotDerivation",
+   "type": "object"
+  },
+  "SlotDerivation__identifier_optional": {
+   "additionalProperties": false,
+   "description": "A specification of how to derive the value of a target slot from a source slot",
+   "properties": {
+    "aggregation_operation": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/AggregationOperation"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "An aggregation operation that reduces multiple source values into this slot's value."
+    },
+    "cast_collection_as": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/CollectionType"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "Coerce the derived slot's collection form (for example single-valued, list, or dictionary)."
+    },
+    "class_derivations": {
+     "description": "Instructions on how to derive nested class instances for this slot. Each entry specifies how to construct an instance of a target class from source data. For multivalued slots, each entry produces one object in the resulting list.",
+     "items": {
+      "$ref": "#/$defs/ClassDerivation"
+     },
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "comments": {
+     "description": "A list of comments about this component. Comments are free text, and may be used to provide additional information about the component, including instructions for its use.",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "copy_directives": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/CopyDirective__identifier_optional"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "Directives controlling which sub-elements of the source element are copied into the derived target element.",
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "derived_from": {
+     "description": "Deprecated. This field is ignored by the runtime and will be removed. It was intended to list source slots feeding into an expr-based derivation, but this information is fully derivable from the expr itself.",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "description": {
+     "description": "description of the specification component"
+    },
+    "dictionary_key": {
+     "description": "When the derived value is a list of objects, the slot whose value is used as the key to index them into a dictionary.",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "expr": {
+     "description": "An expression to be evaluated on the source object to derive the target slot. Should be specified using the LinkML expression language.",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "expression_mappings": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/KeyVal__identifier_optional"
+       },
+       {
+        "$ref": "#/$defs/Any",
+        "description": "The value associated with the key."
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "A mapping table where the values are expressions evaluated against source bindings. Looked up by the same key as value_mappings (the stringified source value). Keys should always be quoted (see value_mappings). If both value_mappings and expression_mappings are present, value_mappings takes precedence for keys that appear in both.",
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "expression_to_expression_mappings": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/KeyVal__identifier_optional"
+       },
+       {
+        "$ref": "#/$defs/Any",
+        "description": "The value associated with the key."
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "A mapping table in which the keys and values are expressions",
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "expression_to_value_mappings": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/KeyVal__identifier_optional"
+       },
+       {
+        "$ref": "#/$defs/Any",
+        "description": "The value associated with the key."
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "A mapping table in which the keys are boolean expressions and the values are literal results. On enum derivations, used for scalar binning: each key is evaluated with value() bound to the incoming value, and the first truthy key's value is returned as the target permissible value. See issue #99.",
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "hide": {
+     "description": "True if this is suppressed",
+     "type": [
+      "boolean",
+      "null"
+     ]
+    },
+    "implements": {
+     "description": "A reference to a specification that this component implements.",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "inverse_of": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Inverse"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "Used to specify a class-slot tuple that is the inverse of the derived/target slot. This is used primarily for mapping to relational databases or formalisms that do not allow multiple values. The class representing the repeated element has a foreign key slot inserted in that 'back references' the original multivalued slot."
+    },
+    "is_a": {
+     "description": "The parent element that the derived target element inherits from."
+    },
+    "mirror_source": {
+     "description": "If true, pass the source value through unchanged instead of transforming it.",
+     "type": [
+      "boolean",
+      "null"
+     ]
+    },
+    "missing_values": {
+     "description": "Source values to treat as missing and emit as null instead of the literal value — e.g. sentinel codes like -9, 99, or 999 meaning \"not collected\". Accepts a single value or a list.",
+     "items": {
+      "$ref": "#/$defs/Any"
+     },
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "mixins": {
+     "description": "Mixin elements applied to the derived target element.",
+     "items": {},
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "name": {
+     "description": "Target slot name"
+    },
+    "object_derivations": {
+     "description": "Deprecated. Use list-based class_derivations instead. One or more object derivations used to construct the slot value(s), which must be instances of a class.",
+     "items": {
+      "$ref": "#/$defs/ObjectDerivation"
+     },
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "offset": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Offset"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "Configuration for calculating a value by applying an offset to a baseline value. The baseline value comes from the slot's populated_from field. This is commonly used for longitudinal data where measurements are recorded relative to a baseline. For example, calculating age_at_visit from age + (days * 1/365)."
+    },
+    "overrides": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Any"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "overrides source schema slots"
+    },
+    "pivot_operation": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/PivotOperation"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "Configuration for pivot (melt) operations producing this slot"
+    },
+    "populated_from": {
+     "description": "Source slot to derive this target slot from.",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "range": {
+     "description": "The range (value type) to assign to the derived target slot, overriding the range inferred from the source.",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "sources": {
+     "description": "Deprecated. Use populated_from instead.",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "stringification": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/StringificationConfiguration"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "Configuration for combining multiple values into a single string value."
+    },
+    "target_definition": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Any"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "LinkML definition object for this slot."
+    },
+    "type_designator": {
+     "description": "True if this target slot designates the type (class) of the instance, analogous to LinkML's designates_type.",
+     "type": [
+      "boolean",
+      "null"
+     ]
+    },
+    "unit_conversion": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/UnitConversionConfiguration"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "Configuration for converting the source value's unit of measure when deriving this slot."
+    },
+    "value": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Any"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "A constant value to assign to the target slot."
+    },
+    "value_mappings": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/KeyVal__identifier_optional"
+       },
+       {
+        "$ref": "#/$defs/Any",
+        "description": "The value associated with the key."
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "A mapping table that is applied directly to mappings, in order of precedence. Keys should always be quoted in YAML to prevent type coercion — unquoted true/false become booleans and bare numbers become integers, which will not match the stringified source value used for lookup.",
+     "type": [
+      "object",
+      "null"
+     ]
+    }
+   },
+   "required": [],
+   "title": "SlotDerivation",
+   "type": "object"
+  },
+  "Software": {
+   "additionalProperties": false,
+   "description": "A software tool or system used in creating mappings",
+   "properties": {
+    "id": {
+     "description": "Identifier for the agent",
+     "type": "string"
+    },
+    "name": {
+     "description": "Name of the agent",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "repository_url": {
+     "description": "URL to a code repository",
+     "format": "uri",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "type": {
+     "description": "Type of the agent",
+     "enum": [
+      "Software"
+     ],
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "version": {
+     "description": "Version of the software",
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "id"
+   ],
+   "title": "Software",
+   "type": "object"
+  },
+  "SpecificationComponent": {
+   "additionalProperties": false,
+   "description": "",
+   "properties": {
+    "comments": {
+     "description": "A list of comments about this component. Comments are free text, and may be used to provide additional information about the component, including instructions for its use.",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "description": {
+     "description": "description of the specification component"
+    },
+    "implements": {
+     "description": "A reference to a specification that this component implements.",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "array",
+      "null"
+     ]
+    }
+   },
+   "title": "SpecificationComponent",
+   "type": "object"
+  },
+  "StringificationConfiguration": {
+   "additionalProperties": false,
+   "description": "Configuration for collapsing multiple values into a single delimited or serialized string value.",
+   "properties": {
+    "delimiter": {
+     "description": "Delimiter used to join multiple values into a single string.",
+     "examples": [
+      ",",
+      "|",
+      ";"
+     ],
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "over_slots": {
+     "description": "The source slots whose values are combined into the stringified result.",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "reversed": {
+     "description": "If true, reverse the operation, splitting a delimited or serialized string back into multiple values.",
+     "type": [
+      "boolean",
+      "null"
+     ]
+    },
+    "syntax": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/SerializationSyntaxType"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "Serialization syntax used to stringify the values when no delimiter is given.",
+     "examples": [
+      "json",
+      "yaml"
+     ]
+    }
+   },
+   "title": "StringificationConfiguration",
+   "type": "object"
+  },
+  "TransformationOperation": {
+   "additionalProperties": false,
+   "description": "",
+   "title": "TransformationOperation",
+   "type": "object"
+  },
+  "TransformationSpecification": {
+   "additionalProperties": false,
+   "description": "A collection of mappings between source and target classes",
+   "properties": {
+    "author": {
+     "description": "A list of authors of this transformation specification",
+     "items": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/Person"
+       },
+       {
+        "$ref": "#/$defs/Organization"
+       },
+       {
+        "$ref": "#/$defs/Software"
+       }
+      ]
+     },
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "class_defaults": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/ClassDefault__identifier_optional"
+       },
+       {
+        "description": "Whether derivations of this class mint content-hash identifiers. Takes precedence over the specification's mint_ids; a class derivation's own mint_ids takes precedence over this.",
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "Settings for every class derivation whose target is the named class, unless the derivation sets its own. Holds per-class policy settings only; derivation content belongs in class_derivations.",
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "class_derivations": {
+     "description": "Instructions on how to derive a set of classes in the target schema from classes in the source schema.",
+     "items": {
+      "$ref": "#/$defs/ClassDerivation"
+     },
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "comments": {
+     "description": "A list of comments about this component. Comments are free text, and may be used to provide additional information about the component, including instructions for its use.",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "content_url": {
+     "description": "Reference to the actual content of the mapping specification",
+     "format": "uri",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "copy_directives": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/CopyDirective__identifier_optional"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "Directives controlling which elements of the source schema are copied into the target schema.",
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "creator": {
+     "description": "A list of creators of this transformation specification",
+     "items": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/Person"
+       },
+       {
+        "$ref": "#/$defs/Organization"
+       },
+       {
+        "$ref": "#/$defs/Software"
+       }
+      ]
+     },
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "description": {
+     "description": "description of the specification component"
+    },
+    "documentation": {
+     "description": "URL or reference to documentation for the mapping specification",
+     "format": "uri",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "enum_derivations": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/EnumDerivation__identifier_optional"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "Instructions on how to derive a set of enums in the target schema",
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "id": {
+     "description": "Unique identifier for this transformation specification"
+    },
+    "implements": {
+     "description": "A reference to a specification that this component implements.",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "license": {
+     "description": "license under which this transformation specification is published",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "mapping_method": {
+     "description": "The method used to create this mapping, e.g. manual curation, automated mapping, etc.",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "mint_ids": {
+     "description": "Whether to synthesize an identifier from a hash of the record's content when the target class has an identifier slot that the class derivation does not derive. Defaults to false. An identifier that is neither derived nor minted is an error, and no records are produced. Overridden by the target class's entry in class_defaults, and by a class derivation's own mint_ids.",
+     "type": [
+      "boolean",
+      "null"
+     ]
+    },
+    "prefixes": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/KeyVal__identifier_optional"
+       },
+       {
+        "$ref": "#/$defs/Any",
+        "description": "The value associated with the key."
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "maps prefixes to URL expansions",
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "publication_date": {
+     "description": "date of publication of this transformation specification",
+     "format": "date",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "reviewer": {
+     "description": "A list of reviewers of this transformation specification",
+     "items": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/Person"
+       },
+       {
+        "$ref": "#/$defs/Organization"
+       },
+       {
+        "$ref": "#/$defs/Software"
+       }
+      ]
+     },
+     "type": [
+      "array",
+      "null"
+     ]
+    },
+    "slot_derivations": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/SlotDerivation__identifier_optional"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": "Instructions on how to derive a set of top level slots in the target schema",
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "source_schema": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/SchemaReference"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "Reference to the schema that describes the source (input) objects."
+    },
+    "source_schema_patches": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Any"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "Schema patches to apply to the source schema before transformation. Useful for adding foreign key relationships to auto-generated schemas. Uses LinkML schema YAML structure (classes, slots, attributes, etc.)."
+    },
+    "target_schema": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/SchemaReference"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "Reference to the schema that describes the target (output) objects."
+    },
+    "title": {
+     "description": "human readable title for this transformation specification"
+    },
+    "version": {
+     "description": "version of this transformation specification",
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   },
+   "title": "TransformationSpecification",
+   "type": "object"
+  },
+  "UnitConversionConfiguration": {
+   "additionalProperties": false,
+   "description": "Configuration for converting a slot value from a source unit of measure to a target unit during transformation.",
+   "properties": {
+    "none_if_non_numeric": {
+     "description": "If true, return None when the source value cannot be coerced to a numeric type instead of raising an error. This is an explicit opt-in for columns that contain non-numeric coded values (e.g. 'A', 'M') mixed with numeric data.",
+     "type": [
+      "boolean",
+      "null"
+     ]
+    },
+    "source_magnitude_slot": {
+     "description": "For structured value-and-unit source input, the key within the source value that holds the numeric magnitude."
+    },
+    "source_unit": {
+     "description": "The unit the source value is expressed in. Cross-checked against any unit declared on the source slot in the schema."
+    },
+    "source_unit_scheme": {
+     "description": "The unit scheme or system identifying source_unit (for example ucum).",
+     "examples": [
+      "ucum"
+     ],
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "source_unit_slot": {
+     "description": "For structured value-and-unit source input, the key within the source value that holds the unit."
+    },
+    "target_magnitude_slot": {
+     "description": "When emitting structured output, the key to write the converted magnitude into. Its presence makes the result a structured value rather than a bare number."
+    },
+    "target_unit": {
+     "description": "The unit to convert the value into. If omitted, the source unit is used unchanged."
+    },
+    "target_unit_scheme": {
+     "description": "The unit scheme or system identifying target_unit (for example ucum).",
+     "examples": [
+      "ucum"
+     ],
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "target_unit_slot": {
+     "description": "When emitting structured output, the key to write the target unit into."
+    }
+   },
+   "title": "UnitConversionConfiguration",
+   "type": "object"
+  },
+  "ElementDerivation__identifier_optional": {
+   "type": "string",
+   "description": "Reference by name"
+  }
+ },
+ "$id": "https://w3id.org/linkml/transformer",
+ "$schema": "https://json-schema.org/draft/2019-09/schema",
+ "additionalProperties": false,
+ "description": "A collection of mappings between source and target classes",
+ "metamodel_version": "1.12.0",
+ "properties": {
+  "author": {
+   "description": "A list of authors of this transformation specification",
+   "items": {
+    "anyOf": [
+     {
+      "$ref": "#/$defs/Person"
+     },
+     {
+      "$ref": "#/$defs/Organization"
+     },
+     {
+      "$ref": "#/$defs/Software"
+     }
+    ]
+   },
+   "type": [
+    "array",
+    "null"
+   ]
+  },
+  "class_defaults": {
+   "additionalProperties": {
+    "anyOf": [
+     {
+      "$ref": "#/$defs/ClassDefault__identifier_optional"
+     },
+     {
+      "description": "Whether derivations of this class mint content-hash identifiers. Takes precedence over the specification's mint_ids; a class derivation's own mint_ids takes precedence over this.",
+      "type": "boolean"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "description": "Settings for every class derivation whose target is the named class, unless the derivation sets its own. Holds per-class policy settings only; derivation content belongs in class_derivations.",
+   "type": [
+    "object",
+    "null"
+   ]
+  },
+  "class_derivations": {
+   "description": "Instructions on how to derive a set of classes in the target schema from classes in the source schema.",
+   "items": {
+    "$ref": "#/$defs/ClassDerivation"
+   },
+   "type": [
+    "array",
+    "null"
+   ]
+  },
+  "comments": {
+   "description": "A list of comments about this component. Comments are free text, and may be used to provide additional information about the component, including instructions for its use.",
+   "items": {
+    "type": "string"
+   },
+   "type": [
+    "array",
+    "null"
+   ]
+  },
+  "content_url": {
+   "description": "Reference to the actual content of the mapping specification",
+   "format": "uri",
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "copy_directives": {
+   "additionalProperties": {
+    "anyOf": [
+     {
+      "$ref": "#/$defs/CopyDirective__identifier_optional"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "description": "Directives controlling which elements of the source schema are copied into the target schema.",
+   "type": [
+    "object",
+    "null"
+   ]
+  },
+  "creator": {
+   "description": "A list of creators of this transformation specification",
+   "items": {
+    "anyOf": [
+     {
+      "$ref": "#/$defs/Person"
+     },
+     {
+      "$ref": "#/$defs/Organization"
+     },
+     {
+      "$ref": "#/$defs/Software"
+     }
+    ]
+   },
+   "type": [
+    "array",
+    "null"
+   ]
+  },
+  "description": {
+   "description": "description of the specification component"
+  },
+  "documentation": {
+   "description": "URL or reference to documentation for the mapping specification",
+   "format": "uri",
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "enum_derivations": {
+   "additionalProperties": {
+    "anyOf": [
+     {
+      "$ref": "#/$defs/EnumDerivation__identifier_optional"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "description": "Instructions on how to derive a set of enums in the target schema",
+   "type": [
+    "object",
+    "null"
+   ]
+  },
+  "id": {
+   "description": "Unique identifier for this transformation specification"
+  },
+  "implements": {
+   "description": "A reference to a specification that this component implements.",
+   "items": {
+    "type": "string"
+   },
+   "type": [
+    "array",
+    "null"
+   ]
+  },
+  "license": {
+   "description": "license under which this transformation specification is published",
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "mapping_method": {
+   "description": "The method used to create this mapping, e.g. manual curation, automated mapping, etc.",
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "mint_ids": {
+   "description": "Whether to synthesize an identifier from a hash of the record's content when the target class has an identifier slot that the class derivation does not derive. Defaults to false. An identifier that is neither derived nor minted is an error, and no records are produced. Overridden by the target class's entry in class_defaults, and by a class derivation's own mint_ids.",
+   "type": [
+    "boolean",
+    "null"
+   ]
+  },
+  "prefixes": {
+   "additionalProperties": {
+    "anyOf": [
+     {
+      "$ref": "#/$defs/KeyVal__identifier_optional"
+     },
+     {
+      "$ref": "#/$defs/Any",
+      "description": "The value associated with the key."
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "description": "maps prefixes to URL expansions",
+   "type": [
+    "object",
+    "null"
+   ]
+  },
+  "publication_date": {
+   "description": "date of publication of this transformation specification",
+   "format": "date",
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "reviewer": {
+   "description": "A list of reviewers of this transformation specification",
+   "items": {
+    "anyOf": [
+     {
+      "$ref": "#/$defs/Person"
+     },
+     {
+      "$ref": "#/$defs/Organization"
+     },
+     {
+      "$ref": "#/$defs/Software"
+     }
+    ]
+   },
+   "type": [
+    "array",
+    "null"
+   ]
+  },
+  "slot_derivations": {
+   "additionalProperties": {
+    "anyOf": [
+     {
+      "$ref": "#/$defs/SlotDerivation__identifier_optional"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "description": "Instructions on how to derive a set of top level slots in the target schema",
+   "type": [
+    "object",
+    "null"
+   ]
+  },
+  "source_schema": {
+   "anyOf": [
+    {
+     "$ref": "#/$defs/SchemaReference"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "description": "Reference to the schema that describes the source (input) objects."
+  },
+  "source_schema_patches": {
+   "anyOf": [
+    {
+     "$ref": "#/$defs/Any"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "description": "Schema patches to apply to the source schema before transformation. Useful for adding foreign key relationships to auto-generated schemas. Uses LinkML schema YAML structure (classes, slots, attributes, etc.)."
+  },
+  "target_schema": {
+   "anyOf": [
+    {
+     "$ref": "#/$defs/SchemaReference"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "description": "Reference to the schema that describes the target (output) objects."
+  },
+  "title": {
+   "description": "human readable title for this transformation specification"
+  },
+  "version": {
+   "description": "version of this transformation specification",
+   "type": [
+    "string",
+    "null"
+   ]
+  }
+ },
+ "title": "linkml-map",
+ "type": "object",
+ "version": null
+}

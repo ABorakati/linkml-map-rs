@@ -1,0 +1,6 @@
+{
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "/tmp/dfz-case/spec.yaml:\n  $.class_derivations[0].slot_derivations: [error] {'x:y': 1, 'name': None} is not valid under any of the given schemas\n  $.class_derivations[0].slot_derivations.ok: [error] {'hide': 'maybe', 'name': 'ok'} is not valid under any of the given schemas\n",
+  "exception": null
+}

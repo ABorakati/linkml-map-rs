@@ -1,0 +1,6 @@
+class_derivations:
+  Person:
+    slot_derivations:
+      label:
+        expr: {a: 1}
+        populated_from: [x, y]

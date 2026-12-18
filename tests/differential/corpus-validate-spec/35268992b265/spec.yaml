@@ -1,0 +1,11 @@
+class_derivations:
+  Person:
+    populated_from: Person
+    slot_derivations:
+      id:
+        populated_from: id
+enum_derivations:
+  E:
+    permissible_value_derivations:
+      P:
+        name: {}

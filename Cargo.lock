@@ -1054,6 +1054,7 @@ version = "0.1.58"
 dependencies = [
  "anyhow",
  "clap",
+ "indexmap",
  "linkml-map-core",
  "linkml-map-duckdb",
  "linkml-map-io",
@@ -1062,6 +1063,8 @@ dependencies = [
  "log",
  "minijinja",
  "minijinja-contrib",
+ "regex",
+ "serde",
  "serde_json",
  "serde_yaml_ng",
  "tempfile",

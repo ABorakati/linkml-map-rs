@@ -7,6 +7,10 @@
 //!
 //! * [`corpus_matches_upstream`] must pass: every case without an `expected_divergence.md` has to reproduce
 //!   upstream byte for byte (or fail with a non-zero exit where upstream failed).
+//! * [`validate_spec_corpus_matches_upstream`] replays the `validate-spec` cases under
+//!   `tests/differential/corpus-validate-spec/<hash>/` (written by
+//!   `tests/differential/record_validate_spec_cases.py`): stdout, stderr and the exit code must be
+//!   upstream's, with the case directory read as `/tmp/dfz-case`.
 //! * Cases carrying `expected_divergence.md` are *known* divergences (parity gaps or in-flight ports).  They are
 //!   listed with their reason on every run, and [`known_divergences_now_match`] (ignored by default) asserts that
 //!   they match, so `cargo test -p linkml-map-cli --test differential_corpus -- --ignored` shows what is still open
@@ -209,6 +213,71 @@ fn known_divergences_now_match() {
         failures.is_empty(),
         "{} divergent case(s):\n{}",
         failures.len(),
+        failures.join("\n")
+    );
+}
+
+// ── validate-spec ────────────────────────────────────────────────────────────
+
+/// The `validate-spec` case directories, sorted.
+fn validate_spec_cases() -> Vec<PathBuf> {
+    let root = corpus_dir().with_file_name("corpus-validate-spec");
+    let Ok(rd) = fs::read_dir(&root) else {
+        return Vec::new();
+    };
+    let mut dirs: Vec<PathBuf> = rd
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| p.join("case.json").is_file())
+        .collect();
+    dirs.sort();
+    dirs
+}
+
+/// Run `validate-spec` on one case; describe how it differs from `expected.json`, if it does.
+fn replay_validate_spec(dir: &Path) -> Option<String> {
+    let expected: Value = serde_json::from_str(
+        &fs::read_to_string(dir.join("expected.json")).expect("expected.json"),
+    )
+    .expect("expected.json is valid JSON");
+    let text = |k: &str| expected.get(k).and_then(Value::as_str).unwrap_or("");
+    let out = Command::new(env!("CARGO_BIN_EXE_linkml-tr-rs"))
+        .arg("validate-spec")
+        .arg(dir.join("spec.yaml"))
+        .env("RUST_BACKTRACE", "0")
+        .output()
+        .expect("spawn linkml-tr-rs");
+    let dir_text = dir.display().to_string();
+    let mask = |b: &[u8]| String::from_utf8_lossy(b).replace(&dir_text, "/tmp/dfz-case");
+    let (stdout, stderr) = (mask(&out.stdout), mask(&out.stderr));
+    // An exception that escapes the command: upstream's traceback ends with
+    // `Type: str(exc)`, which the Rust CLI prints as its `Error:` line.
+    let want_stderr = match expected.get("exception").and_then(Value::as_str) {
+        Some(exception) => format!("{}{exception}\n", text("stderr")),
+        None => text("stderr").to_owned(),
+    };
+    let want_code = expected.get("exit_code").and_then(Value::as_i64);
+    let code = out.status.code().map(i64::from);
+    (code != want_code || stdout != text("stdout") || stderr != want_stderr).then(|| {
+        format!(
+            "--- upstream (exit {want_code:?}) ---\n{}{want_stderr}--- rust (exit {code:?}) ---\n{stdout}{stderr}",
+            text("stdout")
+        )
+    })
+}
+
+#[test]
+fn validate_spec_corpus_matches_upstream() {
+    let all = validate_spec_cases();
+    assert!(!all.is_empty(), "no validate-spec corpus cases");
+    let failures: Vec<String> = all
+        .iter()
+        .filter_map(|dir| replay_validate_spec(dir).map(|d| format!("{}:\n{d}", dir.display())))
+        .collect();
+    eprintln!("validate-spec corpus: {} replayed", all.len());
+    assert!(
+        failures.is_empty(),
+        "validate-spec regressions:\n{}",
         failures.join("\n")
     );
 }

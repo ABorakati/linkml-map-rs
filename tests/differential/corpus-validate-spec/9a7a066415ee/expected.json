@@ -1,0 +1,6 @@
+{
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "/tmp/dfz-case/spec.yaml:\n  $: [error] Additional properties are not allowed ('zzz' was unexpected)\n  $.class_derivations[0]: [error] Additional properties are not allowed ('weird' was unexpected)\n  $.enum_derivations.E: [error] {'mirror_source': 'maybe', 'name': 'E'} is not valid under any of the given schemas\n",
+  "exception": null
+}

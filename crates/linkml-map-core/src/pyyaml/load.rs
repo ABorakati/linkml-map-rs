@@ -130,6 +130,101 @@ pub fn safe_load_all(text: &str, source: YamlSource<'_>) -> Result<Vec<Value>, L
     })
 }
 
+/// A constructed document as a graph of Python objects: one node per object, so that a
+/// collection reached through several aliases (`*a`) is one node, as it is one object in
+/// Python, and a mapping keeps the typed keys PyYAML gives it (`1`, `None`, a `date`).
+///
+/// [`safe_load`]'s [`Value`] copies an aliased collection at each use and turns keys
+/// into text; callers that mutate the loaded dict in place, or validate its key types,
+/// as upstream's spec normaliser and validator do, need the graph.
+#[derive(Debug, Clone)]
+pub struct Graph {
+    /// The objects, indexed by [`GraphNode`] references; `root` is the document's.
+    pub nodes: Vec<GraphNode>,
+    /// The document's object; `None` for an empty stream (`safe_load` gives `None`).
+    pub root: Option<usize>,
+}
+
+/// One object of a [`Graph`].
+#[derive(Debug, Clone)]
+pub enum GraphNode {
+    /// A scalar (`str`, `int`, `float`, `bool`, `None`, `date`, `datetime`).
+    Scalar(Value),
+    /// A `list`: the indices of its items.
+    Seq(Vec<usize>),
+    /// A `dict`: its `(key, value)` pairs in order, merge keys (`<<`) already flattened.
+    /// A key may repeat; `dict` assignment keeps the first key and the last value.
+    Map(Vec<(usize, usize)>),
+}
+
+/// `yaml.safe_load` as a [`Graph`]: the same document, errors and values as [`safe_load`].
+///
+/// # Errors
+/// As [`safe_load`].
+pub fn safe_load_graph(text: &str, source: YamlSource<'_>) -> Result<Graph, LoadError> {
+    with_composer(text, source, |composer| {
+        match composer.get_single_node()? {
+            Some(mut document) => {
+                // The first pass and the build raise what `safe_load` raises.
+                construct_document(&mut document)?;
+                let mut graph = Graph {
+                    nodes: Vec::new(),
+                    root: None,
+                };
+                let mut index = std::collections::HashMap::new();
+                let root = export(&document, document.root, &mut graph, &mut index)?;
+                graph.root = Some(root);
+                Ok(graph)
+            }
+            None => Ok(Graph {
+                nodes: Vec::new(),
+                root: None,
+            }),
+        }
+    })
+}
+
+/// The graph node of document node `id`, exported once (an alias reuses it).
+fn export(
+    document: &Document,
+    id: NodeId,
+    graph: &mut Graph,
+    index: &mut std::collections::HashMap<NodeId, usize>,
+) -> FResult<usize> {
+    if let Some(&at) = index.get(&id) {
+        return Ok(at);
+    }
+    let node = &document.nodes[id];
+    let at = graph.nodes.len();
+    graph.nodes.push(GraphNode::Seq(Vec::new()));
+    index.insert(id, at);
+    let exported = match (constructor_for(&node.tag), &node.value) {
+        (Constructor::Seq, NodeValue::Sequence(items)) => GraphNode::Seq(
+            items
+                .iter()
+                .map(|&item| export(document, item, graph, index))
+                .collect::<FResult<_>>()?,
+        ),
+        (Constructor::Map, NodeValue::Mapping(pairs)) => GraphNode::Map(
+            pairs
+                .iter()
+                .map(|&(k, v)| {
+                    Ok((
+                        export(document, k, graph, index)?,
+                        export(document, v, graph, index)?,
+                    ))
+                })
+                .collect::<FResult<_>>()?,
+        ),
+        _ => {
+            let text = construct_scalar_text(document, id)?;
+            GraphNode::Scalar(construct_scalar(Some(&node.tag), &text, false)?)
+        }
+    };
+    graph.nodes[at] = exported;
+    Ok(at)
+}
+
 /// What `SafeConstructor` registers for a tag.
 enum Constructor {
     /// `construct_yaml_null` / `_bool` / `_int` / `_float` / `_timestamp` / `_str`.

@@ -1,0 +1,6 @@
+{
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "/tmp/dfz-case/spec.yaml:\n  $: [error] Additional properties are not allowed ('bar baz', 'foo' were unexpected)\n  $.class_derivations: [error] {'Person': {'populated_from': 'Person'}} is not of type 'array', 'null'\n",
+  "exception": null
+}

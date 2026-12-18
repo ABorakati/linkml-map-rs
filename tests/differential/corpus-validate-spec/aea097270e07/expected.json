@@ -1,0 +1,6 @@
+{
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "/tmp/dfz-case/spec.yaml:\n  $.class_derivations[0].slot_derivations.id: [error] {'populated_from': 'id', 'hide': 'maybe', 'stringification': {'delimiter': ',', 'reversed': True}, 'name': 'id'} is not valid under any of the given schemas\n",
+  "exception": null
+}

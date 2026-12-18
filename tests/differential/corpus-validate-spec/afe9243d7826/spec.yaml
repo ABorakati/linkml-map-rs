@@ -1,0 +1,8 @@
+class_derivations:
+  - Person:
+      populated_from: Person
+      slot_derivations:
+        - id:
+            populated_from: id
+        - name:
+            extra: 1

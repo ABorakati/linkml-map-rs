@@ -1,0 +1,9 @@
+zzz: 1
+class_derivations:
+  - name: B
+    weird: 1
+  - name: A
+    populated_from: {x: 1}
+enum_derivations:
+  E:
+    mirror_source: maybe

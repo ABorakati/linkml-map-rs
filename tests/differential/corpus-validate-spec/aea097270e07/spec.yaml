@@ -1,0 +1,10 @@
+class_derivations:
+  Person:
+    populated_from: Person
+    slot_derivations:
+      id:
+        populated_from: id
+        hide: maybe
+        stringification:
+          delimiter: ','
+          reversed: 1
