@@ -3,7 +3,7 @@
 //! and `str()`), with the proxy environment the case gives and no other.
 
 use std::io::{Read, Write};
-use std::net::{Shutdown, TcpListener};
+use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -254,22 +254,183 @@ fn a_data_url_fails_to_split() {
     );
 }
 
-/// A server that writes `welcome` and closes.
-fn ftp_server(welcome: &'static [u8]) -> u16 {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    std::thread::spawn(move || {
-        if let Ok((mut stream, _)) = listener.accept() {
-            let _ = stream.write_all(welcome);
-            let _ = stream.shutdown(Shutdown::Write);
-            let mut buf = [0u8; 100];
-            while matches!(stream.read(&mut buf), Ok(n) if n > 0) {}
+/// `tests/data/urllib_ftp.json`: scripted FTP sessions, each expected value what the frozen
+/// upstream's `hbopen` read or raised against the same script (`gen_ftp.py`, whose server
+/// [`ftp_serve`] mirrors), and the command lines each control connection received. A script
+/// is a list of steps: `["send", text]` (Latin-1 bytes; `{PORT}` is the control port),
+/// `["recv"]` (one command line), `["pasv"]` / `["pasv", template]` (a data listener, announced
+/// with its port's bytes as `{P1}`/`{P2}`), `["pasv_closed"]` (a port nothing listens on),
+/// `["data", text]` (accept one data connection, write, close), `["sleep", ms]` (which keeps
+/// replies the client must read apart in separate reads) and `["close"]`; then the
+/// server shuts its side down and records the lines left until the client closes.
+const FTP_CASES: &str = include_str!("../../../tests/data/urllib_ftp.json");
+
+type Transcripts = Arc<Mutex<Vec<Arc<Mutex<Vec<String>>>>>>;
+
+fn ftp_session(
+    mut conn: TcpStream,
+    script: &[serde_json::Value],
+    port: u16,
+    rec: &Mutex<Vec<String>>,
+) {
+    use std::io::BufRead;
+    conn.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+    let mut reader = std::io::BufReader::new(conn.try_clone().unwrap());
+    let mut data_srv: Option<TcpListener> = None;
+    let text =
+        |v: &serde_json::Value| latin1(&v.as_str().unwrap().replace("{PORT}", &port.to_string()));
+    // `record_eof`: a `recv` step records the empty read at the end of the stream; the drain
+    // after the script does not.
+    let mut readline = |rec: &Mutex<Vec<String>>, record_eof: bool| -> bool {
+        let mut line = Vec::new();
+        match reader.read_until(b'\n', &mut line) {
+            Ok(_) if !line.is_empty() => {
+                rec.lock()
+                    .unwrap()
+                    .push(line.iter().map(|&b| char::from(b)).collect());
+                true
+            }
+            Ok(_) => {
+                if record_eof {
+                    rec.lock().unwrap().push(String::new());
+                }
+                false
+            }
+            Err(_) => {
+                rec.lock().unwrap().push("<server: error>".into());
+                false
+            }
         }
-    });
-    port
+    };
+    let mut ok = true;
+    for step in script {
+        let step = step.as_array().unwrap();
+        match step[0].as_str().unwrap() {
+            "send" => ok = conn.write_all(&text(&step[1])).is_ok(),
+            "recv" => ok = readline(rec, true),
+            "pasv" | "pasv_closed" => {
+                let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+                let dp = listener.local_addr().unwrap().port();
+                let template = if step[0] == "pasv" {
+                    step.get(1)
+                        .and_then(|t| t.as_str())
+                        .unwrap_or("227 Entering Passive Mode (127,0,0,1,{P1},{P2}).\r\n")
+                } else {
+                    "227 Entering Passive Mode (127,0,0,1,{P1},{P2}).\r\n"
+                };
+                let reply = template
+                    .replace("{P1}", &(dp >> 8).to_string())
+                    .replace("{P2}", &(dp & 255).to_string())
+                    .replace("{DPORT}", &dp.to_string());
+                data_srv = (step[0] == "pasv").then_some(listener);
+                ok = conn.write_all(&latin1(&reply)).is_ok();
+            }
+            "data" => {
+                let listener = data_srv.as_ref().unwrap();
+                listener.set_nonblocking(false).unwrap();
+                let (tx, rx) = std::sync::mpsc::channel();
+                let l = listener.try_clone().unwrap();
+                std::thread::spawn(move || {
+                    let _ = tx.send(l.accept());
+                });
+                match rx.recv_timeout(Duration::from_secs(3)) {
+                    Ok(Ok((mut d, _))) => {
+                        let _ = d.write_all(&text(&step[1]));
+                    }
+                    _ => {
+                        rec.lock().unwrap().push("<server: timeout>".into());
+                        ok = false;
+                    }
+                }
+            }
+            "sleep" => std::thread::sleep(Duration::from_millis(step[1].as_u64().unwrap())),
+            "close" => break,
+            other => panic!("unknown step {other}"),
+        }
+        if !ok {
+            break;
+        }
+    }
+    let _ = conn.shutdown(Shutdown::Write);
+    while ok && readline(rec, false) {}
 }
 
-/// `FTPHandler` up to the server's welcome: `ftplib`'s errors, wrapped in `URLError`.
+/// The scripted FTP server of [`FTP_CASES`]: each control connection runs the next script.
+fn ftp_serve(conns: Vec<serde_json::Value>) -> (u16, Transcripts) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let seen: Transcripts = Arc::default();
+    let record = Arc::clone(&seen);
+    std::thread::spawn(move || {
+        for (i, conn) in listener.incoming().enumerate() {
+            let Ok(conn) = conn else { return };
+            let script = conns[i.min(conns.len() - 1)].as_array().unwrap().clone();
+            let rec = Arc::new(Mutex::new(Vec::new()));
+            record.lock().unwrap().push(Arc::clone(&rec));
+            std::thread::spawn(move || ftp_session(conn, &script, port, &rec));
+        }
+    });
+    (port, seen)
+}
+
+#[test]
+fn ftp_sessions_match_upstream() {
+    let cases: serde_json::Map<String, serde_json::Value> =
+        serde_json::from_str(FTP_CASES).unwrap();
+    let only = std::env::var("FTP_CASE").ok();
+    let mut failures = Vec::new();
+    for (name, case) in &cases {
+        if only.as_deref().is_some_and(|o| o != name) {
+            continue;
+        }
+        let (port, seen) = ftp_serve(case["conns"].as_array().unwrap().clone());
+        let url = expand(case["url"].as_str().unwrap(), port);
+        let got = outcome(hbopen_with_env(&url, &[]));
+        let expected: serde_json::Value =
+            serde_json::from_str(&expand(&case["expect"].to_string(), port)).unwrap();
+        if got != expected {
+            failures.push(format!("{name}: got {got}, upstream {expected}"));
+            continue;
+        }
+        // The server records what is left once the client has closed.
+        std::thread::sleep(Duration::from_millis(200));
+        // A race between the client closing and the server writing is not part of the case.
+        let clean = |lines: Vec<String>| -> Vec<String> {
+            lines
+                .into_iter()
+                .filter(|l| !l.starts_with("<server:"))
+                .collect()
+        };
+        let requests: Vec<Vec<String>> = seen
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|r| clean(r.lock().unwrap().clone()))
+            .collect();
+        let upstream: Vec<Vec<String>> = case["requests"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| {
+                clean(
+                    r.as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|l| expand(l.as_str().unwrap(), port))
+                        .collect(),
+                )
+            })
+            .collect();
+        if requests != upstream {
+            failures.push(format!(
+                "{name}: requests {requests:?}, upstream {upstream:?}"
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// `FTPHandler` without a host, and with nothing listening.
 #[test]
 fn ftp_urls_fail_as_ftplib_does() {
     assert_eq!(
@@ -285,22 +446,6 @@ fn ftp_urls_fail_as_ftplib_does() {
         fetch(&format!("ftp://127.0.0.1:{refused}/x.yaml")),
         url_error("[Errno 111] Connection refused")
     );
-    let long: &'static [u8] = Box::leak([vec![b'5'; 9000], b"\r\n".to_vec()].concat().into());
-    for (welcome, reason) in [
-        (&b"500 no\r\n"[..], "500 no"),
-        (b"421-a\r\n421-b\r\n421 c\r\n", "421-a\n421-b\n421 c"),
-        (b"", ""),
-        (b"500 x\r\r\n", "500 x"),
-        (b"4\r\n", "4"),
-        (long, "got more than 8192 bytes"),
-    ] {
-        let port = ftp_server(welcome);
-        assert_eq!(
-            fetch(&format!("ftp://127.0.0.1:{port}/x.yaml")),
-            url_error(reason),
-            "{welcome:?}"
-        );
-    }
 }
 
 #[test]

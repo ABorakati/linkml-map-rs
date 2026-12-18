@@ -4,18 +4,21 @@
 //! `HTTPDefaultErrorHandler`, `HTTPRedirectHandler`, `FTPHandler`, `FileHandler`,
 //! `DataHandler`, `UnknownHandler` and `HTTPErrorProcessor`, and opens the request.
 //! Line numbers are those of `/usr/lib/python3.12/urllib/request.py`; `http.client` lives in
-//! [`client`], `urllib.parse` in [`parse`] and the body's decoding in [`codecs`].
+//! [`client`], `ftplib` in [`ftp`], `urllib.parse` in [`parse`], the `idna` codec in [`idna`]
+//! and the body's decoding in [`codecs`].
 //!
 //! Every failure is the [`PyException`] upstream raises, with the class its traceback names
 //! and its `str()`.
 //!
-//! PARITY (divergences, each documented where it lives): certificates are verified, where
-//! `hbreader` turns verification off (`client::ssl_error_text`); an FTP server that welcomes the
-//! client gets an error instead of a session (`ftp_open`); a non-ASCII host is not converted
-//! to punycode (`client::idna_encode`); `urlsplit`'s `_checknetloc` is not reproduced.
+//! PARITY (divergence, documented where it lives): certificates are verified, where `hbreader`
+//! turns verification off (`client::ssl_error_text`).
 
 mod client;
 mod codecs;
+mod ftp;
+mod idna;
+#[rustfmt::skip]
+mod idna_tables;
 mod parse;
 
 use std::io::Read as _;
@@ -104,23 +107,26 @@ pub(crate) fn hbopen_with_env(url: &str, env: &[(String, String)]) -> Result<Ope
     };
     let mut req = Request::new(&super::imports::url_quote(url), Vec::new(), true)?;
     req.add_header("Accept", YAML_ACCEPT);
-    let mut response = opener.open(req)?;
-    // `_auto_decode` (hbreader L120-141): `read(4)`, then `read()`; fewer than 4 bytes are
-    // decoded as UTF-8 as they are.
-    let head = response.body.read(Some(4))?;
-    let text = if head.len() < 4 {
-        codecs::decode_utf8(&head)?
-    } else {
-        let rest = response.body.read(None)?;
-        codecs::decode(
-            &[head.as_slice(), rest.as_slice()].concat(),
-            codecs::detect_encoding(&head),
-        )?
-    };
-    Ok(Opened {
-        text,
-        url: response.url,
-    })
+    let Response { mut body, url } = opener.open(req)?;
+    let text = auto_decode(&mut body);
+    // `with hbopen(...) as f: f.read()`: the file is closed after the read, and an exception
+    // closing it replaces the read's.
+    body.close()?;
+    Ok(Opened { text: text?, url })
+}
+
+/// `_auto_decode` (hbreader L120-141): `read(4)`, then `read()`; fewer than 4 bytes are
+/// decoded as UTF-8 as they are.
+fn auto_decode(body: &mut Body) -> Result<String, PyException> {
+    let head = body.read(Some(4))?;
+    if head.len() < 4 {
+        return codecs::decode_utf8(&head);
+    }
+    let rest = body.read(None)?;
+    codecs::decode(
+        &[head.as_slice(), rest.as_slice()].concat(),
+        codecs::detect_encoding(&head),
+    )
 }
 
 /// A dict of `str` keeping insertion order, as Python's does.
@@ -331,6 +337,8 @@ enum Body {
     File(std::fs::File),
     /// `addinfourl(io.BytesIO(data), ...)`, which `hbopen` cannot wrap: `BytesIO` has no `mode`.
     Data,
+    /// The data connection of an FTP transfer, with the session it belongs to.
+    Ftp(Box<ftp::FtpBody>),
 }
 
 impl Body {
@@ -351,6 +359,16 @@ impl Body {
                 "AttributeError",
                 "'_io.BytesIO' object has no attribute 'mode'",
             )),
+            Body::Ftp(f) => f.read(amt),
+        }
+    }
+
+    /// `response.close()`, which the `with` around `hbopen` runs whether or not the read
+    /// failed: only an FTP transfer's close hook can raise.
+    fn close(self) -> Result<(), PyException> {
+        match self {
+            Body::Ftp(f) => (*f).close(),
+            _ => Ok(()),
         }
     }
 }
@@ -393,7 +411,12 @@ impl Opener {
         match protocol.as_str() {
             "http" => return self.do_open(req, false),
             "https" => return self.do_open(req, true),
-            "ftp" => return ftp_open(req),
+            "ftp" => {
+                return Ok(Response {
+                    body: Body::Ftp(Box::new(ftp::ftp_open(req)?)),
+                    url: req.full_url(),
+                });
+            }
             "data" => return data_open(req),
             "file" => {
                 if let Some(response) = file_open(req)? {
@@ -795,116 +818,6 @@ fn file_open(req: &Request) -> Result<Option<Response>, PyException> {
         body: Body::File(file),
         url: origurl,
     }))
-}
-
-/// `readline(size)` of a text-mode socket file: `\r`, `\n` and `\r\n` each end a line, read as
-/// `\n`.
-///
-/// PARITY (divergence): bytes that are not UTF-8 are replaced, where upstream's decoder raises
-/// `UnicodeDecodeError`.
-struct UniversalLines<'a> {
-    stream: &'a std::net::TcpStream,
-    pending: Option<u8>,
-}
-
-impl UniversalLines<'_> {
-    fn next_byte(&mut self) -> std::io::Result<Option<u8>> {
-        if let Some(b) = self.pending.take() {
-            return Ok(Some(b));
-        }
-        let mut buf = [0u8; 1];
-        loop {
-            match (&mut &*self.stream).read(&mut buf) {
-                Ok(0) => return Ok(None),
-                Ok(_) => return Ok(Some(buf[0])),
-                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
-                Err(e) => return Err(e),
-            }
-        }
-    }
-
-    fn readline(&mut self, size: usize) -> std::io::Result<String> {
-        let mut line = Vec::new();
-        // Characters so far: bytes that do not continue a UTF-8 sequence.
-        let mut chars = 0;
-        while chars < size {
-            match self.next_byte()? {
-                None => break,
-                Some(b'\n') => {
-                    line.push(b'\n');
-                    break;
-                }
-                Some(b'\r') => {
-                    match self.next_byte()? {
-                        Some(b'\n') | None => {}
-                        Some(other) => self.pending = Some(other),
-                    }
-                    line.push(b'\n');
-                    break;
-                }
-                Some(b) => {
-                    chars += usize::from(b & 0xC0 != 0x80);
-                    line.push(b);
-                }
-            }
-        }
-        Ok(String::from_utf8_lossy(&line).into_owned())
-    }
-}
-
-/// `FTPHandler.ftp_open` (L1533-1583) as far as the server's welcome.
-///
-/// PARITY (divergence): `ftplib`'s session after the welcome (`USER`, `PASS`, `TYPE`,
-/// `PASV`, `RETR`) is not ported; a server that welcomes the client gets a `URLError` saying
-/// so. Up to there (no host, a name that does not resolve, a refused connection, a closed
-/// or refusing server) the errors are upstream's.
-fn ftp_open(req: &Request) -> Result<Response, PyException> {
-    let Some(host) = req.nonempty_host() else {
-        return Err(url_error("ftp error: no host given"));
-    };
-    let (host, port) = splitport(host);
-    let port: num_bigint::BigInt = match port {
-        Some(p) => p.parse().unwrap_or_default(),
-        None => 21.into(),
-    };
-    let (_, host) = splituser(host);
-    let host = unquote(host);
-    let ip = client::gethostbyname(&host).map_err(|e| url_error(&e.message))?;
-    let stream = client::create_connection(&ip, &port).map_err(|e| url_error(&e.message))?;
-    // `FTP.connect`: `self.welcome = self.getresp()`, lines read by `getline` from
-    // `makefile('r', encoding='utf-8')`: universal newlines, at most 8193 characters.
-    let mut fp = UniversalLines {
-        stream: &stream,
-        pending: None,
-    };
-    let mut getline = || -> Result<String, PyException> {
-        let line = fp
-            .readline(8193)
-            .map_err(|e| url_error(&client::os_error(&e).message))?;
-        if line.chars().count() > 8192 {
-            return Err(url_error("got more than 8192 bytes"));
-        }
-        if line.is_empty() {
-            // `EOFError()`, whose `str()` is empty.
-            return Err(url_error(""));
-        }
-        Ok(line.strip_suffix('\n').unwrap_or(&line).to_owned())
-    };
-    let mut resp = getline()?;
-    if resp.get(3..4) == Some("-") {
-        let code = resp[..3].to_owned();
-        loop {
-            let next = getline()?;
-            resp = format!("{resp}\n{next}");
-            if next.get(..3) == Some(&code) && next.get(3..4) != Some("-") {
-                break;
-            }
-        }
-    }
-    if !resp.starts_with(['1', '2', '3']) {
-        return Err(url_error(&resp));
-    }
-    Err(url_error("ftp: this port does not read files over FTP"))
 }
 
 #[cfg(test)]

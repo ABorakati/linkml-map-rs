@@ -1,0 +1,4254 @@
+{
+ "ok": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 hi\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "331 pw\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "230 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "250 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "200 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "pasv"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "150 Opening (29 bytes)\r\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "data",
+     "id: https://ex.org/f\nname: f\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "send",
+     "226 done\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/f\nname: f\n",
+   "url": "ftp://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   [
+    "USER anonymous\r\n",
+    "PASS anonymous@\r\n",
+    "CWD .\r\n",
+    "TYPE I\r\n",
+    "PASV\r\n",
+    "RETR x.yaml\r\n"
+   ]
+  ]
+ },
+ "ok_user_230": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 hi\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "230 in\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "250 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "200 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "pasv"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "150 Opening (29 bytes)\r\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "data",
+     "id: https://ex.org/f\nname: f\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "send",
+     "226 done\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/f\nname: f\n",
+   "url": "ftp://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   [
+    "USER anonymous\r\n",
+    "CWD .\r\n",
+    "TYPE I\r\n",
+    "PASV\r\n",
+    "RETR x.yaml\r\n"
+   ]
+  ]
+ },
+ "ok_acct": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 hi\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "331 pw\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "332 acct\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "230 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "250 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "200 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "pasv"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "150 Opening (29 bytes)\r\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "data",
+     "id: https://ex.org/f\nname: f\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "send",
+     "226 done\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/f\nname: f\n",
+   "url": "ftp://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   [
+    "USER anonymous\r\n",
+    "PASS anonymous@\r\n",
+    "ACCT \r\n",
+    "CWD .\r\n",
+    "TYPE I\r\n",
+    "PASV\r\n",
+    "RETR x.yaml\r\n"
+   ]
+  ]
+ },
+ "login_530": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 hi\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "331 pw\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "530 Login incorrect.\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error 530 Login incorrect.>"
+  },
+  "requests": [
+   [
+    "USER anonymous\r\n",
+    "PASS anonymous@\r\n"
+   ]
+  ]
+ },
+ "login_acct_3xx": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 hi\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "331 pw\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "332 acct\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "331 again\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error 331 again>"
+  },
+  "requests": [
+   [
+    "USER anonymous\r\n",
+    "PASS anonymous@\r\n",
+    "ACCT \r\n"
+   ]
+  ]
+ },
+ "login_1xx": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 hi\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "150 what\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error 150 what>"
+  },
+  "requests": [
+   [
+    "USER anonymous\r\n"
+   ]
+  ]
+ },
+ "login_421": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 hi\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "421 bye\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error 421 bye>"
+  },
+  "requests": [
+   [
+    "USER anonymous\r\n"
+   ]
+  ]
+ },
+ "login_eof": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 hi\r\n"
+    ],
+    [
+     "close"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error >"
+  },
+  "requests": [
+   [
+    "USER anonymous\r\n"
+   ]
+  ]
+ },
+ "login_proto": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 hi\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "600 odd\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error 600 odd>"
+  },
+  "requests": [
+   [
+    "USER anonymous\r\n"
+   ]
+  ]
+ },
+ "cwd_550": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 hi\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "331 pw\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "230 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "550 No such dir\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error 550 No such dir>"
+  },
+  "requests": [
+   [
+    "USER anonymous\r\n",
+    "PASS anonymous@\r\n",
+    "CWD .\r\n"
+   ]
+  ]
+ },
+ "cwd_dirs": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 hi\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "331 pw\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "230 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "250 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "200 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "pasv"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "150 Opening (29 bytes)\r\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "data",
+     "id: https://ex.org/f\nname: f\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "send",
+     "226 done\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/a/b%20c/x.yaml",
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/f\nname: f\n",
+   "url": "ftp://127.0.0.1:{PORT}/a/b%2520c/x.yaml"
+  },
+  "requests": [
+   [
+    "USER anonymous\r\n",
+    "PASS anonymous@\r\n",
+    "CWD a/b%20c\r\n",
+    "TYPE I\r\n",
+    "PASV\r\n",
+    "RETR x.yaml\r\n"
+   ]
+  ]
+ },
+ "cwd_dotdot": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 hi\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "331 pw\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "230 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "250 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "200 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "pasv"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "150 Opening (29 bytes)\r\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "data",
+     "id: https://ex.org/f\nname: f\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "send",
+     "226 done\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/../x.yaml",
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/f\nname: f\n",
+   "url": "ftp://127.0.0.1:{PORT}/../x.yaml"
+  },
+  "requests": [
+   [
+    "USER anonymous\r\n",
+    "PASS anonymous@\r\n",
+    "CDUP\r\n",
+    "TYPE I\r\n",
+    "PASV\r\n",
+    "RETR x.yaml\r\n"
+   ]
+  ]
+ },
+ "cwd_dotdot_500": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 hi\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "331 pw\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "230 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "500 no CDUP\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "250 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "200 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "pasv"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "150 Opening (29 bytes)\r\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "data",
+     "id: https://ex.org/f\nname: f\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "send",
+     "226 done\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/../x.yaml",
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/f\nname: f\n",
+   "url": "ftp://127.0.0.1:{PORT}/../x.yaml"
+  },
+  "requests": [
+   [
+    "USER anonymous\r\n",
+    "PASS anonymous@\r\n",
+    "CDUP\r\n",
+    "CWD ..\r\n",
+    "TYPE I\r\n",
+    "PASV\r\n",
+    "RETR x.yaml\r\n"
+   ]
+  ]
+ },
+ "cwd_dotdot_502": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 hi\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "331 pw\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "230 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "502 no CDUP\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/../x.yaml",
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error 502 no CDUP>"
+  },
+  "requests": [
+   [
+    "USER anonymous\r\n",
+    "PASS anonymous@\r\n",
+    "CDUP\r\n"
+   ]
+  ]
+ },
+ "type_fails_reinit": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 hi\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "331 pw\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "230 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "250 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "500 no type\r\n"
+    ]
+   ],
+   [
+    [
+     "send",
+     "220 hi\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "331 pw\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "230 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "250 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "200 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "pasv"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "150 Opening (29 bytes)\r\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "data",
+     "id: https://ex.org/f\nname: f\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "send",
+     "226 done\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/f\nname: f\n",
+   "url": "ftp://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   [
+    "USER anonymous\r\n",
+    "PASS anonymous@\r\n",
+    "CWD .\r\n",
+    "TYPE I\r\n"
+   ],
+   [
+    "USER anonymous\r\n",
+    "PASS anonymous@\r\n",
+    "CWD .\r\n",
+    "TYPE I\r\n",
+    "PASV\r\n",
+    "RETR x.yaml\r\n"
+   ]
+  ]
+ },
+ "type_fails_twice": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 hi\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "331 pw\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "230 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "250 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "500 no type\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error 500 no type>"
+  },
+  "requests": [
+   [
+    "USER anonymous\r\n",
+    "PASS anonymous@\r\n",
+    "CWD .\r\n",
+    "TYPE I\r\n"
+   ],
+   [
+    "USER anonymous\r\n",
+    "PASS anonymous@\r\n",
+    "CWD .\r\n",
+    "TYPE I\r\n"
+   ]
+  ]
+ },
+ "retr_550_dir": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 hi\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "331 pw\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "230 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "250 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "200 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "pasv"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "550 not a file\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "200 type A\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "257 \"/\" is cwd\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "250 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "250 back\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "pasv"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "150 listing\r\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "data",
+     "-rw x\r\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "send",
+     "226 done\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": true,
+   "text": "-rw x\r\n",
+   "url": "ftp://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   [
+    "USER anonymous\r\n",
+    "PASS anonymous@\r\n",
+    "CWD .\r\n",
+    "TYPE I\r\n",
+    "PASV\r\n",
+    "RETR x.yaml\r\n",
+    "TYPE A\r\n",
+    "PWD\r\n",
+    "CWD x.yaml\r\n",
+    "CWD /\r\n",
+    "PASV\r\n",
+    "LIST x.yaml\r\n"
+   ]
+  ]
+ },
+ "retr_550_cwd_fails": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 hi\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "331 pw\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "230 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "250 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "200 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "pasv"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "550 not a file\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "200 type A\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "257 \"/a\"\"b\"\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "550 nope\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "250 back\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error <urlopen error ftp error: error_perm('550 nope')>>"
+  },
+  "requests": [
+   [
+    "USER anonymous\r\n",
+    "PASS anonymous@\r\n",
+    "CWD .\r\n",
+    "TYPE I\r\n",
+    "PASV\r\n",
+    "RETR x.yaml\r\n",
+    "TYPE A\r\n",
+    "PWD\r\n",
+    "CWD x.yaml\r\n",
+    "CWD /a\"b\r\n"
+   ]
+  ]
+ },
+ "retr_550_pwd_odd": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 hi\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "331 pw\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "230 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "250 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "200 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "pasv"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "550 not a file\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "200 type A\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "257 /x\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "550 nope\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "250 back\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error <urlopen error ftp error: error_perm('550 nope')>>"
+  },
+  "requests": [
+   [
+    "USER anonymous\r\n",
+    "PASS anonymous@\r\n",
+    "CWD .\r\n",
+    "TYPE I\r\n",
+    "PASV\r\n",
+    "RETR x.yaml\r\n",
+    "TYPE A\r\n",
+    "PWD\r\n",
+    "CWD x.yaml\r\n",
+    "CWD .\r\n"
+   ]
+  ]
+ },
+ "retr_550_pwd_not257": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 hi\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "331 pw\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "230 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "250 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "200 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "pasv"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "550 not a file\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "200 type A\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "250 here\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "550 nope\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "250 back\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error <urlopen error ftp error: error_perm('550 nope')>>"
+  },
+  "requests": [
+   [
+    "USER anonymous\r\n",
+    "PASS anonymous@\r\n",
+    "CWD .\r\n",
+    "TYPE I\r\n",
+    "PASV\r\n",
+    "RETR x.yaml\r\n",
+    "TYPE A\r\n",
+    "PWD\r\n",
+    "CWD x.yaml\r\n",
+    "CWD .\r\n"
+   ]
+  ]
+ },
+ "retr_550_back_fails": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 hi\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "331 pw\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "230 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "250 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "200 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "pasv"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "550 not a file\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "200 type A\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "257 \"/\"\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "550 nope\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "421 gone\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error 421 gone>"
+  },
+  "requests": [
+   [
+    "USER anonymous\r\n",
+    "PASS anonymous@\r\n",
+    "CWD .\r\n",
+    "TYPE I\r\n",
+    "PASV\r\n",
+    "RETR x.yaml\r\n",
+    "TYPE A\r\n",
+    "PWD\r\n",
+    "CWD x.yaml\r\n",
+    "CWD /\r\n"
+   ]
+  ]
+ },
+ "retr_553": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 hi\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "331 pw\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "230 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "250 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "200 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "pasv"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "553 bad name\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error <urlopen error ftp error: 553 bad name>>"
+  },
+  "requests": [
+   [
+    "USER anonymous\r\n",
+    "PASS anonymous@\r\n",
+    "CWD .\r\n",
+    "TYPE I\r\n",
+    "PASV\r\n",
+    "RETR x.yaml\r\n"
+   ]
+  ]
+ },
+ "retr_451": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 hi\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "331 pw\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "230 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "250 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "200 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "pasv"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "451 later\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error 451 later>"
+  },
+  "requests": [
+   [
+    "USER anonymous\r\n",
+    "PASS anonymous@\r\n",
+    "CWD .\r\n",
+    "TYPE I\r\n",
+    "PASV\r\n",
+    "RETR x.yaml\r\n"
+   ]
+  ]
+ },
+ "retr_200_then_150": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 hi\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "331 pw\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "230 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "250 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "200 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "pasv"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "200 hmm\r\n"
+    ],
+    [
+     "send",
+     "150 go\r\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "data",
+     "id: https://ex.org/f\nname: f\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "send",
+     "226 done\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/f\nname: f\n",
+   "url": "ftp://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   [
+    "USER anonymous\r\n",
+    "PASS anonymous@\r\n",
+    "CWD .\r\n",
+    "TYPE I\r\n",
+    "PASV\r\n",
+    "RETR x.yaml\r\n"
+   ]
+  ]
+ },
+ "retr_226": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 hi\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "331 pw\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "230 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "250 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "200 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "pasv"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "226 what\r\n"
+    ],
+    [
+     "send",
+     "226 again\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error 226 again>"
+  },
+  "requests": [
+   [
+    "USER anonymous\r\n",
+    "PASS anonymous@\r\n",
+    "CWD .\r\n",
+    "TYPE I\r\n",
+    "PASV\r\n",
+    "RETR x.yaml\r\n"
+   ]
+  ]
+ },
+ "retr_125": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 hi\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "331 pw\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "230 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "250 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "200 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "pasv"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "125 go\r\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "data",
+     "id: https://ex.org/f\nname: f\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "send",
+     "226 done\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/f\nname: f\n",
+   "url": "ftp://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   [
+    "USER anonymous\r\n",
+    "PASS anonymous@\r\n",
+    "CWD .\r\n",
+    "TYPE I\r\n",
+    "PASV\r\n",
+    "RETR x.yaml\r\n"
+   ]
+  ]
+ },
+ "retr_150_huge_size": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 hi\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "331 pw\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "230 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "250 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "200 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "pasv"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "150 Opening (99999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999 bytes)\r\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "data",
+     "id: https://ex.org/f\nname: f\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "send",
+     "226 done\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": false,
+   "type": "ValueError",
+   "str": "Exceeds the limit (4300 digits) for integer string conversion: value has 4301 digits; use sys.set_int_max_str_digits() to increase the limit"
+  },
+  "requests": [
+   [
+    "USER anonymous\r\n",
+    "PASS anonymous@\r\n",
+    "CWD .\r\n",
+    "TYPE I\r\n",
+    "PASV\r\n",
+    "RETR x.yaml\r\n"
+   ]
+  ]
+ },
+ "retr_150_4300": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 hi\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "331 pw\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "230 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "250 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "200 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "pasv"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "150 Opening (9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999 bytes)\r\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "data",
+     "id: https://ex.org/f\nname: f\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "send",
+     "226 done\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/f\nname: f\n",
+   "url": "ftp://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   [
+    "USER anonymous\r\n",
+    "PASS anonymous@\r\n",
+    "CWD .\r\n",
+    "TYPE I\r\n",
+    "PASV\r\n",
+    "RETR x.yaml\r\n"
+   ]
+  ]
+ },
+ "pasv_not_227": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 hi\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "331 pw\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "230 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "250 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "200 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "200 no pasv\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error 200 no pasv>"
+  },
+  "requests": [
+   [
+    "USER anonymous\r\n",
+    "PASS anonymous@\r\n",
+    "CWD .\r\n",
+    "TYPE I\r\n",
+    "PASV\r\n"
+   ]
+  ]
+ },
+ "pasv_500": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 hi\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "331 pw\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "230 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "250 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "200 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "500 no pasv\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error <urlopen error ftp error: 500 no pasv>>"
+  },
+  "requests": [
+   [
+    "USER anonymous\r\n",
+    "PASS anonymous@\r\n",
+    "CWD .\r\n",
+    "TYPE I\r\n",
+    "PASV\r\n"
+   ]
+  ]
+ },
+ "pasv_no_numbers": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 hi\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "331 pw\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "230 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "250 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "200 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "227 Entering Passive Mode\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error 227 Entering Passive Mode>"
+  },
+  "requests": [
+   [
+    "USER anonymous\r\n",
+    "PASS anonymous@\r\n",
+    "CWD .\r\n",
+    "TYPE I\r\n",
+    "PASV\r\n"
+   ]
+  ]
+ },
+ "pasv_closed_port": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 hi\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "331 pw\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "230 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "250 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "200 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "pasv_closed"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error [Errno 111] Connection refused>"
+  },
+  "requests": [
+   [
+    "USER anonymous\r\n",
+    "PASS anonymous@\r\n",
+    "CWD .\r\n",
+    "TYPE I\r\n",
+    "PASV\r\n"
+   ]
+  ]
+ },
+ "pasv_huge_port": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 hi\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "331 pw\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "230 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "250 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "200 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "pasv",
+     "227 =(1,2,3,4,1,99999999999999999999999)\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error [Errno -8] Servname not supported for ai_socktype>"
+  },
+  "requests": [
+   [
+    "USER anonymous\r\n",
+    "PASS anonymous@\r\n",
+    "CWD .\r\n",
+    "TYPE I\r\n",
+    "PASV\r\n"
+   ]
+  ]
+ },
+ "pasv_huge_digits": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 hi\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "331 pw\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "230 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "250 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "200 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "pasv",
+     "227 (1,2,3,4,11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111,5)\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": false,
+   "type": "ValueError",
+   "str": "Exceeds the limit (4300 digits) for integer string conversion: value has 4301 digits; use sys.set_int_max_str_digits() to increase the limit"
+  },
+  "requests": [
+   [
+    "USER anonymous\r\n",
+    "PASS anonymous@\r\n",
+    "CWD .\r\n",
+    "TYPE I\r\n",
+    "PASV\r\n"
+   ]
+  ]
+ },
+ "pasv_other_host": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 hi\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "331 pw\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "230 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "250 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "200 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "pasv",
+     "227 x (10,9,8,7,{P1},{P2})\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "150 go\r\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "data",
+     "id: https://ex.org/f\nname: f\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "send",
+     "226 done\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/f\nname: f\n",
+   "url": "ftp://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   [
+    "USER anonymous\r\n",
+    "PASS anonymous@\r\n",
+    "CWD .\r\n",
+    "TYPE I\r\n",
+    "PASV\r\n",
+    "RETR x.yaml\r\n"
+   ]
+  ]
+ },
+ "pasv_embedded": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 hi\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "331 pw\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "230 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "250 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "200 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "pasv",
+     "227 x9 (227,0,0,1,{P1},{P2}),5\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "150 go\r\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "data",
+     "id: https://ex.org/f\nname: f\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "send",
+     "226 done\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/f\nname: f\n",
+   "url": "ftp://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   [
+    "USER anonymous\r\n",
+    "PASS anonymous@\r\n",
+    "CWD .\r\n",
+    "TYPE I\r\n",
+    "PASV\r\n",
+    "RETR x.yaml\r\n"
+   ]
+  ]
+ },
+ "dir_url": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 hi\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "331 pw\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "230 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "250 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "200 A\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "200 A\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "pasv"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "150 list\r\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "data",
+     "a\r\nb\r\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "send",
+     "226 ok\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/d/",
+  "expect": {
+   "ok": true,
+   "text": "a\r\nb\r\n",
+   "url": "ftp://127.0.0.1:{PORT}/d/"
+  },
+  "requests": [
+   [
+    "USER anonymous\r\n",
+    "PASS anonymous@\r\n",
+    "CWD d\r\n",
+    "TYPE A\r\n",
+    "TYPE A\r\n",
+    "PASV\r\n",
+    "LIST\r\n"
+   ]
+  ]
+ },
+ "close_eof": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 hi\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "331 pw\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "230 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "250 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "200 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "pasv"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "150 go\r\n"
+    ],
+    [
+     "data",
+     "id: https://ex.org/f\nname: f\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/f\nname: f\n",
+   "url": "ftp://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   [
+    "USER anonymous\r\n",
+    "PASS anonymous@\r\n",
+    "CWD .\r\n",
+    "TYPE I\r\n",
+    "PASV\r\n",
+    "RETR x.yaml\r\n"
+   ]
+  ]
+ },
+ "close_4xx": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 hi\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "331 pw\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "230 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "250 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "200 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "pasv"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "150 Opening (29 bytes)\r\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "data",
+     "id: https://ex.org/f\nname: f\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "send",
+     "451 aborted\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/f\nname: f\n",
+   "url": "ftp://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   [
+    "USER anonymous\r\n",
+    "PASS anonymous@\r\n",
+    "CWD .\r\n",
+    "TYPE I\r\n",
+    "PASV\r\n",
+    "RETR x.yaml\r\n"
+   ]
+  ]
+ },
+ "close_bad_utf8": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 hi\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "331 pw\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "230 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "250 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "200 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "pasv"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "150 Opening (29 bytes)\r\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "data",
+     "id: https://ex.org/f\nname: f\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "send",
+     "226 dÿone\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": false,
+   "type": "UnicodeDecodeError",
+   "str": "'utf-8' codec can't decode byte 0xff in position 5: invalid start byte"
+  },
+  "requests": [
+   [
+    "USER anonymous\r\n",
+    "PASS anonymous@\r\n",
+    "CWD .\r\n",
+    "TYPE I\r\n",
+    "PASV\r\n",
+    "RETR x.yaml\r\n"
+   ]
+  ]
+ },
+ "data_bad_utf8": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 hi\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "331 pw\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "230 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "250 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "200 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "pasv"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "150 Opening (6 bytes)\r\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "data",
+     "id: ÿ\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "send",
+     "226 done\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": false,
+   "type": "UnicodeDecodeError",
+   "str": "'utf-8' codec can't decode byte 0xff in position 4: invalid start byte"
+  },
+  "requests": [
+   [
+    "USER anonymous\r\n",
+    "PASS anonymous@\r\n",
+    "CWD .\r\n",
+    "TYPE I\r\n",
+    "PASV\r\n",
+    "RETR x.yaml\r\n"
+   ]
+  ]
+ },
+ "data_short": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 hi\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "331 pw\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "230 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "250 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "200 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "pasv"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "150 Opening (2 bytes)\r\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "data",
+     "ab"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "send",
+     "226 done\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": true,
+   "text": "ab",
+   "url": "ftp://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   [
+    "USER anonymous\r\n",
+    "PASS anonymous@\r\n",
+    "CWD .\r\n",
+    "TYPE I\r\n",
+    "PASV\r\n",
+    "RETR x.yaml\r\n"
+   ]
+  ]
+ },
+ "data_empty": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 hi\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "331 pw\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "230 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "250 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "200 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "pasv"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "150 Opening (0 bytes)\r\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "data",
+     ""
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "send",
+     "226 done\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": true,
+   "text": "",
+   "url": "ftp://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   [
+    "USER anonymous\r\n",
+    "PASS anonymous@\r\n",
+    "CWD .\r\n",
+    "TYPE I\r\n",
+    "PASV\r\n",
+    "RETR x.yaml\r\n"
+   ]
+  ]
+ },
+ "welcome_bad_utf8": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 hÿi\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": false,
+   "type": "UnicodeDecodeError",
+   "str": "'utf-8' codec can't decode byte 0xff in position 5: invalid start byte"
+  },
+  "requests": [
+   []
+  ]
+ },
+ "welcome_bad_utf8_late": {
+  "conns": [
+   [
+    [
+     "send",
+     "220-hi\r\n220-xâ\r\n220 y\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": false,
+   "type": "UnicodeDecodeError",
+   "str": "'utf-8' codec can't decode bytes in position 13-14: invalid continuation byte"
+  },
+  "requests": [
+   []
+  ]
+ },
+ "welcome_truncated_utf8": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 hiâ"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": false,
+   "type": "UnicodeDecodeError",
+   "str": "'utf-8' codec can't decode bytes in position 0-1: unexpected end of data"
+  },
+  "requests": [
+   []
+  ]
+ },
+ "reply_bad_utf8": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 hi\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "331 pÃ(w\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": false,
+   "type": "UnicodeDecodeError",
+   "str": "'utf-8' codec can't decode byte 0xc3 in position 5: invalid continuation byte"
+  },
+  "requests": [
+   [
+    "USER anonymous\r\n"
+   ]
+  ]
+ },
+ "welcome_multiline": {
+  "conns": [
+   [
+    [
+     "send",
+     "220-a\r\n220-b\r\n220 c\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "230 in\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "250 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "200 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "pasv"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "150 Opening (29 bytes)\r\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "data",
+     "id: https://ex.org/f\nname: f\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "send",
+     "226 done\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/f\nname: f\n",
+   "url": "ftp://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   [
+    "USER anonymous\r\n",
+    "CWD .\r\n",
+    "TYPE I\r\n",
+    "PASV\r\n",
+    "RETR x.yaml\r\n"
+   ]
+  ]
+ },
+ "welcome_cr_split": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 a\rb\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "230 in\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error b>"
+  },
+  "requests": [
+   [
+    "USER anonymous\r\n",
+    "<server: ConnectionResetError>"
+   ]
+  ]
+ },
+ "welcome_crlf_split": {
+  "conns": [
+   [
+    [
+     "send",
+     "220-a\r\n220 b\r\n230 in\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "250 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "200 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "pasv"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "150 Opening (29 bytes)\r\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "data",
+     "id: https://ex.org/f\nname: f\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "send",
+     "226 done\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/f\nname: f\n",
+   "url": "ftp://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   [
+    "USER anonymous\r\n",
+    "CWD .\r\n",
+    "TYPE I\r\n",
+    "PASV\r\n",
+    "RETR x.yaml\r\n"
+   ]
+  ]
+ },
+ "welcome_lf_only": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 a\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "230 in\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "250 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "200 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "pasv"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "150 Opening (29 bytes)\r\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "data",
+     "id: https://ex.org/f\nname: f\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "send",
+     "226 done\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/f\nname: f\n",
+   "url": "ftp://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   [
+    "USER anonymous\r\n",
+    "CWD .\r\n",
+    "TYPE I\r\n",
+    "PASV\r\n",
+    "RETR x.yaml\r\n"
+   ]
+  ]
+ },
+ "welcome_long_reply": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 hi\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "331 pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error got more than 8192 bytes>"
+  },
+  "requests": [
+   [
+    "USER anonymous\r\n"
+   ]
+  ]
+ },
+ "welcome_8192": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "230 in\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "250 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "200 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "pasv"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "150 Opening (29 bytes)\r\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "data",
+     "id: https://ex.org/f\nname: f\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "send",
+     "226 done\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error got more than 8192 bytes>"
+  },
+  "requests": [
+   [
+    ""
+   ]
+  ]
+ },
+ "user_in_url": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 hi\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "331 pw\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "230 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "250 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "200 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "pasv"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "150 Opening (29 bytes)\r\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "data",
+     "id: https://ex.org/f\nname: f\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "send",
+     "226 done\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://bob@127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/f\nname: f\n",
+   "url": "ftp://bob%40127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   [
+    "USER bob\r\n",
+    "PASS \r\n",
+    "CWD .\r\n",
+    "TYPE I\r\n",
+    "PASV\r\n",
+    "RETR x.yaml\r\n"
+   ]
+  ]
+ },
+ "user_pw_in_url": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 hi\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "331 pw\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "230 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "250 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "200 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "pasv"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "150 Opening (29 bytes)\r\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "data",
+     "id: https://ex.org/f\nname: f\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "send",
+     "226 done\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://bob:s3cret@127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/f\nname: f\n",
+   "url": "ftp://bob:s3cret%40127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   [
+    "USER bob\r\n",
+    "PASS s3cret\r\n",
+    "CWD .\r\n",
+    "TYPE I\r\n",
+    "PASV\r\n",
+    "RETR x.yaml\r\n"
+   ]
+  ]
+ },
+ "anon_dash": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 hi\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "331 pw\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "230 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "250 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "200 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "pasv"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "150 Opening (29 bytes)\r\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "data",
+     "id: https://ex.org/f\nname: f\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "send",
+     "226 done\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://anonymous:-@127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/f\nname: f\n",
+   "url": "ftp://anonymous:-%40127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   [
+    "USER anonymous\r\n",
+    "PASS -anonymous@\r\n",
+    "CWD .\r\n",
+    "TYPE I\r\n",
+    "PASV\r\n",
+    "RETR x.yaml\r\n"
+   ]
+  ]
+ },
+ "non_ascii_path": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 hi\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "331 pw\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "230 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "250 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "200 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "pasv"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "150 Opening (29 bytes)\r\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "data",
+     "id: https://ex.org/f\nname: f\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "send",
+     "226 done\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/dé/ü.yaml",
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/f\nname: f\n",
+   "url": "ftp://127.0.0.1:{PORT}/d%C3%A9/%C3%BC.yaml"
+  },
+  "requests": [
+   [
+    "USER anonymous\r\n",
+    "PASS anonymous@\r\n",
+    "CWD dÃ©\r\n",
+    "TYPE I\r\n",
+    "PASV\r\n",
+    "RETR Ã¼.yaml\r\n"
+   ]
+  ]
+ },
+ "semicolon": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 hi\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "331 pw\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "230 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "250 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "200 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "pasv"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "150 Opening (29 bytes)\r\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "data",
+     "id: https://ex.org/f\nname: f\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "send",
+     "226 done\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/x.yaml;type=a",
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/f\nname: f\n",
+   "url": "ftp://127.0.0.1:{PORT}/x.yaml%3Btype%3Da"
+  },
+  "requests": [
+   [
+    "USER anonymous\r\n",
+    "PASS anonymous@\r\n",
+    "CWD .\r\n",
+    "TYPE I\r\n",
+    "PASV\r\n",
+    "RETR x.yaml;type=a\r\n"
+   ]
+  ]
+ },
+ "localhost": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 hi\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "331 pw\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "230 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "250 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "200 ok\r\n"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "pasv"
+    ],
+    [
+     "recv"
+    ],
+    [
+     "send",
+     "150 Opening (29 bytes)\r\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "data",
+     "id: https://ex.org/f\nname: f\n"
+    ],
+    [
+     "sleep",
+     200
+    ],
+    [
+     "send",
+     "226 done\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://localhost:{PORT}/x.yaml",
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/f\nname: f\n",
+   "url": "ftp://localhost:{PORT}/x.yaml"
+  },
+  "requests": [
+   [
+    "USER anonymous\r\n",
+    "PASS anonymous@\r\n",
+    "CWD .\r\n",
+    "TYPE I\r\n",
+    "PASV\r\n",
+    "RETR x.yaml\r\n"
+   ]
+  ]
+ },
+ "welcome_500": {
+  "conns": [
+   [
+    [
+     "send",
+     "500 no\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error 500 no>"
+  },
+  "requests": [
+   []
+  ]
+ },
+ "welcome_421_multi": {
+  "conns": [
+   [
+    [
+     "send",
+     "421-a\r\n421-b\r\n421 c\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error 421-a\n421-b\n421 c>"
+  },
+  "requests": [
+   []
+  ]
+ },
+ "welcome_empty": {
+  "conns": [
+   [
+    [
+     "send",
+     ""
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error >"
+  },
+  "requests": [
+   []
+  ]
+ },
+ "welcome_cr_cr_lf": {
+  "conns": [
+   [
+    [
+     "send",
+     "500 x\r\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error 500 x>"
+  },
+  "requests": [
+   []
+  ]
+ },
+ "welcome_short": {
+  "conns": [
+   [
+    [
+     "send",
+     "4\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error 4>"
+  },
+  "requests": [
+   []
+  ]
+ },
+ "welcome_9000": {
+  "conns": [
+   [
+    [
+     "send",
+     "555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error got more than 8192 bytes>"
+  },
+  "requests": [
+   []
+  ]
+ },
+ "welcome_multi_other_code": {
+  "conns": [
+   [
+    [
+     "send",
+     "220-a\r\n230 b\r\n220 c\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:{PORT}/x.yaml",
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error >"
+  },
+  "requests": [
+   [
+    "USER anonymous\r\n"
+   ]
+  ]
+ },
+ "port_zero": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 hi\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:0/x.yaml",
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error [Errno 111] Connection refused>"
+  },
+  "requests": []
+ },
+ "port_digits": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 hi\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://127.0.0.1:11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111/x.yaml",
+  "expect": {
+   "ok": false,
+   "type": "ValueError",
+   "str": "Exceeds the limit (4300 digits) for integer string conversion: value has 4301 digits; use sys.set_int_max_str_digits() to increase the limit"
+  },
+  "requests": []
+ },
+ "host_label_empty": {
+  "conns": [
+   [
+    [
+     "send",
+     "220 hi\r\n"
+    ]
+   ]
+  ],
+  "url": "ftp://a..b:{PORT}/x.yaml",
+  "expect": {
+   "ok": false,
+   "type": "UnicodeError",
+   "str": "label empty or too long"
+  },
+  "requests": []
+ }
+}

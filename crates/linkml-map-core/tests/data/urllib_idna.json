@@ -1,0 +1,12390 @@
+{
+"cases": [
+[
+"y֑𑄭-ᾀ当ི",
+"xn--y--19b00qmzvuwwbx6hctro"
+],
+[
+"-𑂺cׂÖﬀ．",
+"xn---cff-lua907foz17c."
+],
+[
+"ıתx⁵",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ẛ𤎫𤎫اାzıA当-",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"䗗y​𑂙ᾳ𤎫µ.�c㈀‏",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"ে",
+"xn--46b"
+],
+[
+"㈀𝅥．nᾀ-가-𑂺​0A",
+"xn--()-dmkx2346a.xn--n--0a-qbe4999buz1qzp1g"
+],
+[
+"a-😀Zÿ㈀--א😀̓ΩA",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"㛼⁵가",
+"xn--5-3x5e9136g"
+],
+[
+"𝅥Z㌀𝅦😀́Cུ⁪豈",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"①Càb.ᾀ٠",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"．ב᠋ͅ｡竮ςΩ‏",
+"!UnicodeError: label empty or too long"
+],
+[
+"̀͸‏",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"𤎫١㛼",
+"xn--9hb3942a7z0w"
+],
+[
+"ᾀب9-​ᾀ͸️-",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"①。￹",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"ུſ　갛",
+"xn--s -enj8974k"
+],
+[
+"̛｡　",
+"xn--cta. "
+],
+[
+"ͅ𑄭",
+"xn--uxa4709k"
+],
+[
+"͸-c𑄭͸־x",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"⼀ᆨ㈎n𑂺",
+"xn--()n-7lox049bl46fjm6f"
+],
+[
+"ẛּÅß𝅦😀",
+"xn--ss-xia960cj09ajq95c9svb"
+],
+[
+"ͅ①ᅡÖ。．-ı",
+"!UnicodeError: label empty or too long"
+],
+[
+"‏ſ｡é",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"ＡÅ힣ا\u0000-",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"①㌀㌀x ½İÄ〫｡ାı",
+"xn--1x 12i-gua984bwp7fji7afcba70cb6kc24ed.xn--cfa952c"
+],
+[
+"𤎫y.־c𝅥",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"䗗-b",
+"xn---b-dg2c"
+],
+[
+"̓⿰Σ​­א竮㌀ü｡�",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"ͅ⁪｡ﬀ⿰‏̓̈́0​-ᆧᾀ",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"〪ﬁ",
+"xn--fi-543a"
+],
+[
+"ا̈́ᾀ㌀",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ְ̀Å｡-a竮ÅÖAnᇂn",
+"xn--5ca19h76c.xn---aann-nra3jq77mzl1r"
+],
+[
+"CେüﬀΣΩᇂ⼀​",
+"xn--cff-hoa176abb303imtmx95k"
+],
+[
+"AĄ‏àᅡüａ.͏Ä𑂺",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"ẞେ́ା​。͸̀。B",
+"xn--ss-9tb055fib.xn--ksa3v.B"
+],
+[
+"⿰x〪⿰-ب́｡B9-ে",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"x͸",
+"xn--x-qib"
+],
+[
+"ᾀſ①竮Az̈́Aְﬀ𝅦ıy",
+"xn--s1azaffy-zkb057bgc50jb1k0r3hxn9oe7z4b"
+],
+[
+"𝅦ａ",
+"xn--a-2k8q"
+],
+[
+"y½µ䗗​￹େ‏½",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"̓",
+"xn--3sa"
+],
+[
+"Σé",
+"xn--9ca37l"
+],
+[
+"ᾀCà⁵⿰‎-n",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+".ྀA𑂺。İב䗗اᾳ️x﻿ּ",
+"!UnicodeError: label empty or too long"
+],
+[
+"𑂺BΣ",
+"xn--b-0mb7767r"
+],
+[
+"͏.େà​ͅ",
+"!UnicodeError: label empty or too long"
+],
+[
+"㛼½া",
+"xn--12-41f671uso48c"
+],
+[
+"㛼当͸．à͏。. ۱C",
+"!UnicodeError: label empty or too long"
+],
+[
+"ᾀ．ུ\u0000⁠😀n𑄭ᄀְ̀",
+"xn--uxa970l.xn--\u0000n-6tb56ycrr7hcg414eptwm"
+],
+[
+"̀Cᅵ̣n۱½﻿​。",
+"xn--cn12-pvc5sp6wirx7o4a."
+],
+[
+"￹ᇂµᆨ⼀ᾳཱİ̓½­-é-",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"١.éßa힣ẛſſx‎µ。",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"-ུ㈀﻿ା𑄭．当",
+"xn---()-n8i410c6rcj414e.xn--x1t"
+],
+[
+"ς٠ᅡſA〪֑ａུ",
+"xn--saa-pzc62uo9a660bttdvy5g"
+],
+[
+"Ä⿰9בྀ",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"A͸ᾀ①­ς",
+"xn--a1-g4b4xwb410z"
+],
+[
+"bΣµ‎େ̣�｡େCx a",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"𝅦竮İ",
+"xn--i-9bb5003g7q0n"
+],
+[
+"Ä",
+"xn--4ca"
+],
+[
+"‏힣cÅ。x͏﻿ＡÅ",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"⿰ü",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+" א〫-",
+"!UnicodeError: Violation of BIDI requirement 3"
+],
+[
+"​াת.ི½̧〫z〪〫ü힣︀",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"⿰가0ᾀ竮B．ZΩA𑂺😀-\u0000",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"ཱ͏B｡﻿BΩà٠תy",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"াa㈎．ᆨ̈́A． Öا⁵-ͅ",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"ְ",
+"xn--7cb"
+],
+[
+".𑂺竮￹",
+"!UnicodeError: label empty or too long"
+],
+[
+"😀．̀",
+"xn--e28h.xn--ksa"
+],
+[
+"̀͸yẛ㌀",
+"xn--y-ubb47a320guctsga8bvt"
+],
+[
+"᠋­ᇂ-ᆨା C.ͅ",
+"xn--- c-l8iz85eoe.xn--uxa"
+],
+[
+"ㄱাᇂZyBﬀা\u0000-ᾀ⿰-0",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"ㄱ́ı",
+"xn--cfa14gd5x"
+],
+[
+"가Ö",
+"xn--nda5868f"
+],
+[
+"①B⁵ᆨᾳ",
+"xn--1b5-qxc4b285n"
+],
+[
+"‎C̈́⼀㈎𝅦C",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"竮",
+"xn--xsz"
+],
+[
+"ི⁠BB⁠　א",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"A𤎫ſnׂ٠̓．",
+"xn--asn-ofc845ad1ad252a."
+],
+[
+"䗗𑄭ͅͅ‎ſ̧Ö",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"ା⼀.A",
+"xn--uic4925a.A"
+],
+[
+"ᅵC䗗￹Ａ．µ",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"Σß",
+"xn--ss-ubc"
+],
+[
+"C｡Ä当zི̀ᾳ㛼​",
+"C.xn--z-zfa53niuhby79kmw5k7jz6a"
+],
+[
+"𤎫.豈½اᆨㄱﬁnc",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"́‏",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"‏ͅx0اµ￹n⼀⿰C",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"ı⿰ı。٠x.ཱ\u0000ཱΣ",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"ب豈ᾳ｡אᄒ۱｡̣ͅ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"-ে当ା",
+"xn----04d93il66r"
+],
+[
+"𝅥Ä竮C㛼ת当当͏۱Az😀",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"à㌀️بᾀẞ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"．µaᾳn䗗éüxC.𤎫̈",
+"!UnicodeError: label empty or too long"
+],
+[
+"｡াུבا̀ı①ا",
+"!UnicodeError: label empty or too long"
+],
+[
+"ax̀̀㈀Ą〫̈µ",
+"xn--ax()-eta351aa1ew8gg61e0w5e"
+],
+[
+"Ωß́Å",
+"xn--s-2fa76a06f"
+],
+[
+"．ᄀ́ 。ａ۱ς9①",
+"!UnicodeError: label empty or too long"
+],
+[
+"ㄱ𤎫Ａㄱ｡⁵ᄀ｡͸Ａ̀େA",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"​ ྀ．ᾀིে̛。．­z�",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"B",
+"B"
+],
+[
+"­xÿς",
+"xn--x-kha83s"
+],
+[
+"ᅵ﻿Z︀",
+"xn--z-cdh"
+],
+[
+"︀.־-ׂ̨．ׂ",
+"!UnicodeError: label empty or too long"
+],
+[
+"אZz\u0000àA〪ᆨେּ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"﻿۱‎ A..",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"-ςାେ〪ᾀ̛-㛼",
+"xn-----hwb54drb487e2b888u4j6ao543g"
+],
+[
+"z竮ΣAB̛️́㛼xZſ",
+"xn--zabxzs-wge7u35d1759dn9q0b"
+],
+[
+"힣",
+"xn--u78b"
+],
+[
+"〪。n𑂺b。.-‏",
+"!UnicodeError: label empty or too long"
+],
+[
+"é͏-0B֑㈀́́",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"اׂ֑̓⼀",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"㈎́ß当ſתᆨׁ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ׁ豈C①𑄭n​ּ",
+"xn--c1n-inev8477rjoth"
+],
+[
+"-",
+"-"
+],
+[
+"àΩ͸.۱াﬁ̧0｡ß̓",
+"xn--0ca24k6g.xn--fi0-xhc169b60e.xn--ss-tvb"
+],
+[
+"𑄭y",
+"xn--y-477i"
+],
+[
+"yÅ𑂺",
+"xn--y-2fa1889r"
+],
+[
+"x𑄭̓ᅡ😀̨⁵。。½",
+"!UnicodeError: label empty or too long"
+],
+[
+"ི̛א",
+"!UnicodeError: Violation of BIDI requirement 3"
+],
+[
+"ི．︀ི9︀．ا豈",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"אßBב〪",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"️‎Aﬀ㈀",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"-۱ÅＡ㛼-️B-̓",
+"xn---a-b--mra420be2jmt29j"
+],
+[
+"\u0000Ö9㌀｡️nàׂ۱．-̛",
+"xn--\u00009-fka1399bpfa0b5s.xn--n-sfa468aw8a.xn----fdb"
+],
+[
+"üc⁠‏",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"ᄒ⿰́",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"x힣zZ",
+"xn--xzz-l33p"
+],
+[
+"͏﻿⁵̨̓üུ︀xུµᆧ",
+"xn--5x-xka35s8c73b731dba281c"
+],
+[
+"bxC当",
+"xn--bxc-zf3f"
+],
+[
+"ུ̀yZÅ-ᇂ",
+"xn--yz--vla60yr71afwd"
+],
+[
+"ׁyׁüıে͏｡",
+"xn--y-eha3np3pba692d."
+],
+[
+"֑́-�𝅦AB䗗Z̛-µ۱ᾳ",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"ּııﬁା",
+"xn--fi-gpaa729c37i"
+],
+[
+"B�١A",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"x-ıＡİxུ-ᇂͅZ½",
+"xn--x-aix-z12-yub757cgqcf23e5hh6r4d"
+],
+[
+"ᆨ᠋ب͸．ା",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"｡אǹাx。ᆨ",
+"!UnicodeError: label empty or too long"
+],
+[
+"ת ା0̈́٠︀ׁ😀cB㈀",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"µ︀ᆨａA­C-‎Σ‏n9",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"͏㈎üÿ𑂙̀｡𑄭B。Än",
+"xn--()-ykam97wuz30byfmf.xn--b-477i.xn--n-zfa"
+],
+[
+"ÄÖ.x䗗‏﻿ׂ⁪ב־",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"େ竮ིb",
+"xn--b-xre513am95l"
+],
+[
+"İ①͸ᆧZ️x",
+"xn--i1zx-qwc39dj80f"
+],
+[
+"Ä�Σּ9｡ା\u0000｡-",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"͸AςµÅ𑂙Aςا-֑ᄒ-",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"̈。ᆧ｡Ä𑄭েüΣ｡AেÄ",
+"xn--ssa.xn--qud.xn--4ca2cz8j75i3m48a.xn--a-0fa839d"
+],
+[
+"😀Öبᄀßn．ো",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"힣אAß-⼀Ωx​ᄒ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ZÖ〪̀ÿᅡ A㌀x．",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"Ä𑂙",
+"xn--4ca8220l"
+],
+[
+"ıÿ",
+"xn--wda3h"
+],
+[
+"ς̈́",
+"xn--lsan47c"
+],
+[
+"﻿ſＡyC‏Cß㌀Zn-y",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"．𤎫n㛼",
+"!UnicodeError: label empty or too long"
+],
+[
+"‏̧à-㌀.ା0nCبে",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"ת䗗ㄱ䗗-\u0000ᾳ𤎫ྀᄒÅ",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"⁪⁠Z｡.٠ ẛཱΣ́豈᠋﻿",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+" ￹̛⁵.",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"ᅵ𤎫.😀ּ当BxÖﬁ。ü𤎫-",
+"xn--btd228w.xn--bxfi-6qa344evr3ovdn3a.xn----dha7232c"
+],
+[
+"当x㛼zে́ㄱ ",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"𑄭ı𝅦̈ ׁ｡豈̓µ",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"େᆨ᠋｡-가当　｡B",
+"xn--3ic083a.xn--- -9m3dt22z.B"
+],
+[
+"㌀ΩেZBàׂ̓١Bßſת",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"Ö",
+"xn--nda"
+],
+[
+"C͏ÿ⼀",
+"xn--c-kha3520d"
+],
+[
+"﻿ᆧ．.µাେ0ାx9né",
+"!UnicodeError: label empty or too long"
+],
+[
+"⁵ে᠋y😀́﻿𝅥B〪a̓",
+"xn--5yba-wvc4ir95cj08evzt9borkc"
+],
+[
+"ᆧ.Ω。9ẛཱÿ̛́𑂙",
+"xn--qud.xn--bya.xn--9-kha65m7co13es9uzr10b"
+],
+[
+"Zİ𤎫ÿ𑂺︀̈ßBְְ️",
+"xn--zissb-3va357aja732da4465oli8u"
+],
+[
+"ཱµ𑂙େ𑂺̨가〫B⿰．9각",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"ς",
+"xn--4xa"
+],
+[
+"a当אB䗗①Ωׁ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"תᆨb͸ßᅡᾄ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ſ̣־‎̈Z",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"⿰",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+".A9nς͸⁠𑄭．竮",
+"!UnicodeError: label empty or too long"
+],
+[
+" 豈〪Ａ9ׂུᇂᇂ̀‏㈎0̣",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"Ａּ̧A．n",
+"xn--aa-ixb75x.n"
+],
+[
+"y​éͅụ̈",
+"xn--y-bga34nhua576h"
+],
+[
+" بz︀ς𝅦াzC𝅦x〪",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"Ａ́ͅ㌀a0",
+"xn--aa0-gxc9468csga8bvt"
+],
+[
+"­⼀ا⼀﻿𤎫𑄭بﬁµྀ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"B️-⁪ᾀ.",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"üΣ힣 ᾳ̈⁵né힣x᠋",
+"xn-- 5nx-dpa4i83tcerc14103aga"
+],
+[
+"AÖ‎😀㛼⁪x㛼ÿnཱে",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"̈́١̀àͅ᠋-ﬀ̈́当Åְᇂ",
+"xn---ff-8ka2a343agaf0dg75qwwkqpcr01em07t"
+],
+[
+"9̛İبÖΩſ-ﬁc\u0000",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ུbİAা️⁪ü𑂺Cᾳ⁵͏",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"xାx‎ﬀᆨ😀́B㈎",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"ZΣſ㛼͸㛼𑂺ׂ　",
+"xn--zs -6qc78ai6h1269d4qmoba"
+],
+[
+"⿰。̈ㄱ㌀ ．zyᾀ",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"Öµᾀا⁠اb̈־ς-",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"￹xxzب١Å㌀ＡĆ",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"بZ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ſת｡ ｡̈́Öß㛼̀힣̧́㛼",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"é̀xBᆨ̣Σ⼀𝅥",
+"xn--xb-9ia45scfy0bm52ebl4iwv97a"
+],
+[
+"େ️ŹxΩC",
+"xn--xc-pva97u6vo"
+],
+[
+"েẞAÅn̛ΣΣᄒاÖ ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+" ​Ａᆨ𑂙ᄒxſCA-",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"当ᅵàﬁé\u0000〫nＡᄒA豈᠋",
+"xn--fi\u0000naa-hta8e418rc2ac58v261f8q8e"
+],
+[
+"⁠µÄΩ",
+"xn--4ca96lfb"
+],
+[
+"ΩC̀.",
+"xn--c-vbb51d."
+],
+[
+"㈎-ẞ．ب",
+"xn--()-ss-pb9s.xn--ngb"
+],
+[
+"A竮ׂཱ𑄭.ͅ①́．ᄀ",
+"xn--a-7gc155ep35i6i5g.xn--1-xbb46c.xn--ypd"
+],
+[
+"àA⿰。Åᄒྀxıb",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"️．𑂺Ö​️豈｡ü",
+"!UnicodeError: label empty or too long"
+],
+[
+"Ćı｡ÿé。ß𑄭א⼀n㛼",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"٠9𤎫ི",
+"xn--9-7pc180e4p0d"
+],
+[
+"½ſn〪ᇂZ̈᠋​",
+"xn--12snz-igd205x2xzx53a"
+],
+[
+"̣ᾀ",
+"xn--kta41ai21e"
+],
+[
+"Ａµא豈",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ü．- ．nß️㈀A",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"-ب．가￹ａ�Z．Σnᄀ",
+"!UnicodeError: Violation of BIDI requirement 3"
+],
+[
+"𑄭-㈎ xſ𝅥̈́C￹Z⼀",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"​。⁠　䗗㛼ི䗗．𑄭竮ᾀB",
+"!UnicodeError: label empty or too long"
+],
+[
+"‏️x。ﬀ͏",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"‏ﬁبུC‏‏́　ς-à",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"à㈎",
+"xn--()-iia7436o"
+],
+[
+"bᄀ­ΣÖ‎\u0000Aᾀᇂ​ẛςａ",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"ི䗗x㌀｡",
+"xn--x-wig306wmeatb8qr82p."
+],
+[
+"〫ü­。𑂙A豈Cㄱİ",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"-㈎ａ١",
+"xn---()a-efg5055w"
+],
+[
+"à.ᅵ⁠̨̈",
+"xn--0ca.xn--ssa7dt19c"
+],
+[
+"𑂺̛𑄭",
+"xn--cta9519k5ja"
+],
+[
+"Cྀ9",
+"xn--c9-goj"
+],
+[
+"가",
+"xn--o39a"
+],
+[
+"ÿ",
+"xn--wda"
+],
+[
+"à֑㈀",
+"xn--()-iia819bg8q"
+],
+[
+"-Ä",
+"xn----0fa"
+],
+[
+" 𤎫.ẛ︀̨。-",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"-nA",
+"-nA"
+],
+[
+"٠B",
+"xn--b-7pc"
+],
+[
+"nµ。٠",
+"xn--n-mmb.xn--8hb"
+],
+[
+"⁠n\u0000ཱ️",
+"xn--n\u0000-6mj"
+],
+[
+"ỵb。﻿ིＡ-",
+"xn--b-tzm.xn--a--7mj"
+],
+[
+"c．㈎",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"̧Ć",
+"xn--4da10i"
+],
+[
+"〫 9ÖＡাᅵ가ÿב½͏̣",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ا当̀C〫-Z",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"بི-⿰ͅ",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"￹ּÁ",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"̀ାᾳ",
+"xn--ksa86aya218e"
+],
+[
+"⼀B𑂙〫ſ⿰̈́️-̧",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"n가Cᄀ㈀ে．̨ſü",
+"xn--nc()-oyj163gba05582a.xn--s-eha08n"
+],
+[
+"〪",
+"xn--w7j"
+],
+[
+"가⁵ͅ",
+"xn--5-gmb9430k"
+],
+[
+"。Ö\u0000̓᠋ẛ",
+"!UnicodeError: label empty or too long"
+],
+[
+"-当اß⁵ü﻿㛼ͅ⁪ZB",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"当١ְ﻿",
+"xn--7cb76an41t"
+],
+[
+"�﻿．İ豈-",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"-ÿ͏\u0000Z😀b",
+"xn---\u0000zb-gsa85608e"
+],
+[
+"。־｡。᠋｡Å｡Ａ",
+"!UnicodeError: label empty or too long"
+],
+[
+"．䗗当‏①。",
+"!UnicodeError: label empty or too long"
+],
+[
+"。µ当া½．",
+"!UnicodeError: label empty or too long"
+],
+[
+"⿰େ｡אb﻿",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"𝅥",
+"xn--nf1h"
+],
+[
+"n㛼힣n‏㈀㌀😀ུ\u0000",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+".￹াᆧ﻿é䗗̓ᾀ️​͏",
+"!UnicodeError: label empty or too long"
+],
+[
+"x．́ΩאςǺ〪9",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"〪。�⁠-😀A当াᾳ￹",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"ᆧི〪",
+"xn--led34it63c"
+],
+[
+"ྀ-①�ẛCA",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"�ͅ0",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"䗗ᄒZa",
+"xn--za-vnk4958b"
+],
+[
+"١",
+"xn--9hb"
+],
+[
+"ב｡﻿େA⁠ς",
+"xn--5db.xn--a-0mb488c"
+],
+[
+"­xA。-𑂺‎n。̀ᄀ",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"xᆨ֑Aᾀ﻿ａ",
+"xn--xaa-myc27ut02ajlv"
+],
+[
+"Cͅᾀାａ︀א｡xİᾀ豈ẞ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"א",
+"xn--4db"
+],
+[
+"ÄC.z̈́٠",
+"xn--c-zfa.xn--z-xbbu935a"
+],
+[
+"ת̨‏ᅵཱ٠‎09",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"ÿc①㛼㛼",
+"xn--c1-5ka46245ca"
+],
+[
+"ß️ּ̨ב́",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"9ſC豈y⿰힣é.ְ‎가͸｡",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"াେাে̈́",
+"xn--lsan762ca9b86n"
+],
+[
+"。͸େ̨𤎫C",
+"!UnicodeError: label empty or too long"
+],
+[
+"n⁠́ᾄׁ𑂙-ͅﬁ‏😀̀",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"ᾳΣ-ᆧ𝅦nàBé￹",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"𤎫ׂÁAAςzÿ㈀x",
+"xn--aaz()x-ota7vo1u5pfzq1b7b1k"
+],
+[
+"yͅ当豈א̀à\u0000︀ྀᇂ𝅦͸",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"İ֑é́Cyn½ͅ",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"竮֑",
+"xn---eec6501g"
+],
+[
+"￹ᆧÀᾳnبུ㈎",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"̣Aͅ𑂙ׁzZ",
+"xn--azz-fhc56es8gnw69d"
+],
+[
+"⁪̀İΣ𑂺ྀ😀。İ𑂺0ㄱ",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"〫0́竮aµ",
+"xn--0a-8tb36e583ncpxf"
+],
+[
+"。⁵½ςAΣcᄒା　",
+"!UnicodeError: label empty or too long"
+],
+[
+"A-à︀ת̀㛼֑া𤎫µ ",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"-㛼ſᆨେnßＡΣ֑䗗",
+"xn---snssa-g1e018a1srtqpg28mqy82c"
+],
+[
+"A‎̣ା̈䗗ſ٠",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"ﬀ.竮",
+"ff.xn--xsz"
+],
+[
+"ב�ᾳéͅ。𑄭B-。ͅᅵ",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"￹﻿\u0000ᾀBǹ-",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"̈́াᆨେְ㛼Ωᾳ͏ẛａ️̀Ä",
+"xn--0cai53n1a06fnb9fx0p5ylk2dh3w359agg45j"
+],
+[
+"µCেᄒß힣תn ẞׂͅ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"᠋Z٠ᇂ𑂙￹C­ׂͅ-ẞ",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"ׂ̧竮�x͸üzͅx。בᅵ",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"-‏½𑂙﻿ẞا́́",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"-㌀ａা",
+"xn---a-41f6390bpfa0b5s"
+],
+[
+"𤎫ͅᄀ｡",
+"xn--uxa219d0t3b."
+],
+[
+"B-．Zּ٠⁵ ",
+"B-.xn--z5 -rqf89g"
+],
+[
+"Öﬁﬁ",
+"xn--fifi-4qa"
+],
+[
+"µ｡9B〪İྀ䗗Z𑂺BΣ֑",
+"xn--xxa.xn--9bizb-9fd23kv7g1x4adv8erc7co841a"
+],
+[
+".ÖxΣ̧ͅ١ᅵ‎",
+"!UnicodeError: label empty or too long"
+],
+[
+"ZA.𑂺﻿𑂺̀𤎫",
+"ZA.xn--ksa4224ast6ia"
+],
+[
+"n9½̛￹ZAΩ𝅥xBཱ",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"েׁ㛼.가  ̛〫9",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"bς١x①﻿Ö𤎫当",
+"xn--bx1-una696a40edo6l89zb"
+],
+[
+"ZZ-‎z䗗͏𤎫̈́�ÅnᄒZ",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"𑂺ׁ́́א᠋竮̀بxB0",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"豈",
+"xn--oh3a"
+],
+[
+"c竮͏Zﬁ​😀ﬁ0ּྀẛ­",
+"xn--czfifi0-r0i416tk67a9fzrui78a"
+],
+[
+"①.c⼀",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"0Cc",
+"0Cc"
+],
+[
+"ཱྀ-া᠋־ا־⼀ẞ.",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"Ay١-ı",
+"xn--ay--lua257d"
+],
+[
+"־Z｡。｡ㄱ⁵yΣ­𑂺䗗̈㛼",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ᆧßZ½ᾀÖ٠ÿ١",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"｡9Σ。\u0000By豈Z．́",
+"!UnicodeError: label empty or too long"
+],
+[
+"ׂµ-.。͏𑂙",
+"!UnicodeError: label empty or too long"
+],
+[
+"　ྀΩ⿰ᾀା",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"Z͏ཱ́A١",
+"xn--a-koa088ad9k"
+],
+[
+"0.​א",
+"0.xn--4db"
+],
+[
+"-Öּبᾳ١",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"z͸b⁵b𤎫-Σ。x̀9",
+"xn--zb5b--lzd34c1533b.xn--x9-5tb"
+],
+[
+"CΩାı.̣",
+"xn--c-fka50rg5l.xn--kta"
+],
+[
+"େתΣ​µａ𑂙䗗｡̨c",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"½〫〫İ.Á①µㄱ​",
+"xn--12i-bec6358a66ta.xn--1-tfa80te2u"
+],
+[
+"-Ω䗗̈́ᆨ0ΣΩµ½",
+"xn---012-6ed2c35h1bvcf2273bly2bl49i"
+],
+[
+"cᆨxÖে",
+"xn--cx-gka241gc1j"
+],
+[
+"xx0Bﬀ‏­",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"〫䗗ａＡ̀",
+"xn--a-sfa3347arnya"
+],
+[
+"ÿ\u0000ᄀ½ּﬀ⿰",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"A．豈ÿ〫。ςZ‎-cyÄ힣",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"😀ᾀ｡̨｡㛼zÄ𑂺",
+"xn--uxa970lcm74a.xn--pta.xn--z-0fa4889rni8h"
+],
+[
+"ÿ ",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"xüz﻿İß�xａ­ΣאC",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"֑ͅᾳ〪ς𑄭.İµΩ̣ẞת",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"בıİΣZ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"aﬁ-竮-ㄱ--",
+"xn--afi-----wu1a5707i"
+],
+[
+"𝅦ü️​Aß䗗㛼竮ÅÖ-Ω",
+"xn--ass--soa6hqb409b5q7qk0wd9212bpt7e"
+],
+[
+"ßبz͸־．ẞ｡n",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"𝅦｡۱ıüΩ｡ུz͸",
+"xn--of1h.xn--tda9hz6fjye.xn--z-qib613g"
+],
+[
+"〪z｡䗗",
+"xn--z-j6t.xn--bcq"
+],
+[
+"C̀힣ẞZµzاେ⿰0ׁ𤎫େ",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"𝅦̀0︀𑂺ͅ𑂙Ａnc᠋",
+"xn--0anc-pvc52io136jsha2769m"
+],
+[
+"︀̀־̛가𝅥.xZ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"⼀̣̀ᆨ̈豈ְ豈̧",
+"xn--ksaq3fsa853ahvysr0hqeyeba"
+],
+[
+"㛼",
+"xn---t55t"
+],
+[
+"ᇂׂBſＡyཱ",
+"xn--bsay-krf299lpzd"
+],
+[
+"ᾀ",
+"xn--uxa970l"
+],
+[
+"ßA",
+"ssa"
+],
+[
+"٠ᆨ㛼\u0000̀😀ㄱ𤎫y",
+"xn--\u0000y-5tb865aworz2ay47wuey3bhlxb"
+],
+[
+"yྀב︀｡￹Z-ㄱC𝅥​ི",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"-েᾀ⁠",
+"xn----gmb367b6uy"
+],
+[
+"䗗y㌀⁠y𝅥c",
+"xn--yyc-ji4bph0b5sk61rj434c"
+],
+[
+"ß١​א。ﬁÅ​",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"㌀া⿰　︀ABZ-ς.̈́",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"．",
+"!UnicodeError: label empty or too long"
+],
+[
+"𝅦́。zß-া㈎",
+"xn--lsa9587u.xn--zss-()-6pp2530w"
+],
+[
+"�",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"̣①١9⁠",
+"xn--19-4wb534a"
+],
+[
+"nب֑⼀A",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"̈́．ིᄀ‏̈́⼀­．ÿx",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"ü",
+"xn--tda"
+],
+[
+"েᇂ\u0000ཱ-㈀.תͅে͸",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ᆨ㈀9᠋y㛼b️ᅡà𑄭xẞ",
+"xn--()9ybxss-3ya9832bv4afyr014vrstx"
+],
+[
+"ΩA͸́ب",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"가㛼ᇂ9ᅵB힣x𤎫",
+"xn--9bx-fgoxyq96wwv7hr7wcb695a"
+],
+[
+"xb0ÿ٠̈́x̣⁠𑄭é𑂺̓ÿ",
+"xn--xb0x-epa4kc322b1b2fuht11bno81g7kb"
+],
+[
+"é -",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"‎n0ü‎",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"Z",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"​ᾳ.b｡ᾀＡ̈١⼀-",
+"xn--mxaq.b.xn----zfa88s0xdmu8bz62d"
+],
+[
+"ׂᄒỳᆧ-ıx",
+"xn---x-hpa887bz3qtza149d"
+],
+[
+"ׁ-ẞ",
+"xn---ss-zne"
+],
+[
+"᠋ཱུÄבＡ。B",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ᄀａΣ䗗x-​ᅡᇂx̓.",
+"xn--ax-x-jyc66h023dkwap0a5174b."
+],
+[
+"⼀.豈CC当Åְ\u0000𝅦",
+"xn--4gq.xn--cc\u0000-vla942di24me7vcgt74a"
+],
+[
+"㈀ᅡxְᆧａᆨ־．--.־ب",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"Cུᾀ⿰𤎫Aା𝅦͸",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"᠋ſ",
+"s"
+],
+[
+".",
+"!UnicodeError: label empty or too long"
+],
+[
+"。豈̈n　𝅥́ͅͅÿ",
+"!UnicodeError: label empty or too long"
+],
+[
+"�ﬁx㌀ａ́େᄀ᠋",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"ſÄ0",
+"xn--s0-via"
+],
+[
+"⼀Bུz",
+"xn--bz-fnj0944c"
+],
+[
+"ÿΩ",
+"xn--wda24l"
+],
+[
+"｡েC̈ᄒ",
+"!UnicodeError: label empty or too long"
+],
+[
+"ﬁａ⁪cְা̛ᄒ֑。ͅC",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"𑂺́x豈c",
+"xn--xc-7tb7861lwnxf"
+],
+[
+"ା￹.ི𝅦ＡB‎µA。",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+" ת．b",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"ᾀ。ᅡ�",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"ßÄ",
+"xn--ss-wia"
+],
+[
+"ᾀ-",
+"xn----fmb260s"
+],
+[
+"Cͅ𑄭A𝅦",
+"xn--ca-09b4307y536g"
+],
+[
+"େ힣ིB-۱ßΣbା᠋㛼",
+"xn--b-ssb-jde908c10jdc650d2l96cr5qz"
+],
+[
+"بẛְㄱᅵ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"C",
+"C"
+],
+[
+"￹ͅ㈀-n",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"ÿ．ａ️̈́ﬀׁ𑄭y-⁠",
+"xn--wda.xn--ffy--koa063a49f9x56d"
+],
+[
+"ſÿ①豈ּ̀．😀𑂺️ͅ",
+"xn--s1-6ka76r85exy4z.xn--uxa3488k5zxf"
+],
+[
+"힣۱اÄְﬁ͏",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"㈀ི-当𝅥Σ　Z-ßyা⼀",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"Zͅ½A᠋竮üת。　ᄀ.｡",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"x̀x⼀",
+"xn--xx-5tb5197e"
+],
+[
+"｡̨⁪Aا⿰̀̈‎-①ା‎İ",
+"!UnicodeError: label empty or too long"
+],
+[
+"�ﬀ",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"ᾀς​𑂺�①​",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"­😀ﬁᆨ｡תb̓",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"͏‏bᆧBB ̈ᅡC̈́",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"ᾀÿ٠｡ᾀß-x",
+"xn--wda90li2cns3b.xn--ss-x-4md1103b"
+],
+[
+"Ån۱াا️︀0",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ΣZཱ힣ᆨ -ẛ",
+"xn--z --pzc560mh9cqv4aey25a"
+],
+[
+"‎-y",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"ᆧ-େ𑂺ı-",
+"xn-----hpa144hd4hgw31b"
+],
+[
+"ཱ̛é",
+"xn--9ca73ixxt"
+],
+[
+"̨z.．תΣſC",
+"!UnicodeError: label empty or too long"
+],
+[
+"．--ᾀাC😀\u0000ב.Ω١‎",
+"!UnicodeError: label empty or too long"
+],
+[
+"⼀b‎̀ب̣n9Σ﻿اㄱ𑄭｡",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"．̀​Ως0ְׂཱ",
+"!UnicodeError: label empty or too long"
+],
+[
+"​ᾳب-x𑂺ͅᆧ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ְİà。｡ে〪￹\u0000x㈎﻿B",
+"!UnicodeError: label empty or too long"
+],
+[
+"‏",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"͏̀‏𑂺ে١ａা",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"㌀．c．😀ẛ㈎-0µ",
+"xn--cckzd0a3n.c.xn--()-0-ond5302bbg1pwylu"
+],
+[
+"当Z9ſ𑄭­a⼀B‏েᄀ٠当",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"ａ̣éc̓가㛼½",
+"xn--c12-9la58yg56d6ncoz34bz81y"
+],
+[
+"䗗",
+"xn--bcq"
+],
+[
+"𑂺。.é",
+"!UnicodeError: label empty or too long"
+],
+[
+"µ𑂺־بᾀ-\u0000ßͅ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"。9ﬁּ𑄭",
+"!UnicodeError: label empty or too long"
+],
+[
+"-­ְ𝅦𝅦̣-A 힣-",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"cßZ．େ",
+"cssz.xn--3ic"
+],
+[
+"️େᄀ",
+"xn--3ic440a"
+],
+[
+"竮CÅſ. ͅ",
+"xn--cs-yia0285j.xn-- -gmb"
+],
+[
+"éx ß٠٠̓́ا",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"9．㛼ྀͅ｡",
+"9.xn--uxa441du823b."
+],
+[
+"ᄒÅ̈ＡאC｡ÿ٠ে️ׂC",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"̀Cà䗗̀ͅZü️̓ב͏",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"̓①n𤎫ᄀB-⼀͏ب",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ུy｡תͅı־｡ㄱĮ̇．",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ּx． ା",
+"xn--x-ugc.xn-- -gre"
+],
+[
+"nاㄱſéx־nେ𝅥٠0",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"Cü当𤎫-",
+"xn--c--xka8939d302a"
+],
+[
+"া㈀nİུͅᾀ︀nÅ",
+"xn--()nin-qra439aysba715mvzoxlenu1d"
+],
+[
+"ΩZ．େ־ﬁς㈀ ᄀ.x",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ﬁx̧­ᄀµ͸힣ͅy",
+"xn--fixy-d1c00cvowa7761a6d92b"
+],
+[
+"ᅡCᄒy�½",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"\u0000①a竮xΩ〪া-Cÿ0ে",
+"xn--\u00001ax-c0-h3a735dztq7cy827ckpwj"
+],
+[
+"éA",
+"xn--a-9fa"
+],
+[
+"",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"େZׁͅ가ب̈́x-néA0",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"。｡ི．א̈ ſ𑄭．",
+"!UnicodeError: label empty or too long"
+],
+[
+".ת⁪ xاａבx⿰．Ä",
+"!UnicodeError: label empty or too long"
+],
+[
+"ſᾳ̈́A͏㛼ᅡ⁪ẛ",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"｡̧x- ",
+"!UnicodeError: label empty or too long"
+],
+[
+"⁠ΣÖ",
+"xn--nda74l"
+],
+[
+" ①｡µאΩ-｡̓nſ",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"אn",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"︀B.Ẓּب️-xཱC",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"bÄ",
+"xn--b-0fa"
+],
+[
+"Öıẞ-　①Z",
+"xn--ss- 1z-vxa68b"
+],
+[
+"ׂ̣.⁵",
+"xn--kta55k.5"
+],
+[
+"ͅA⁵-̈́x̛ßC",
+"xn--a5-xssc-vge6dwkp0e"
+],
+[
+"𑂺ςبxা",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"Z",
+"Z"
+],
+[
+"Caa𑂙。9䗗ͅ﻿",
+"xn--caa-5p1u.xn--9-gmb1567c"
+],
+[
+"̣٠𑂺A𑄭-⿰͏éc㈎̀\u0000",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"େ㈀Z",
+"xn--()z-l9i777d"
+],
+[
+"ׁ。x㛼ᆧａ",
+"xn--pdb.xn--xa-o0k70851b"
+],
+[
+"bÅͅᾳ㈎䗗େ⁪͸9𝅥ᅡ",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"ﬀİZ̈́㈎①᠋⁵େaᾀ㛼",
+"xn--ffiz()15a-jif8dn12utz8b5t1e4px2a14f5b"
+],
+[
+"-．̨-́㛼",
+"-.xn----xbb9i0256t"
+],
+[
+"𤎫�㛼̀ﬀ　ᾳ֑ב。",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"اͅ-Z。Aẛ-ς￹｡",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"0",
+"0"
+],
+[
+"µب־½Bn½̓n",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"Σ-ẞ",
+"xn---ss-pzc"
+],
+[
+"𑄭ְ-｡．",
+"!UnicodeError: label empty or too long"
+],
+[
+"yàµ",
+"xn--y-sfa01t"
+],
+[
+"ςß½𤎫𑂙𑂙",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"֑Ａıେ",
+"xn--a-fka274af9g"
+],
+[
+"x",
+"x"
+],
+[
+"㈎া",
+"xn--()-41f4627n"
+],
+[
+"ְ0．א-̣ে竮𑄭ା㌀ب",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"️ㄱﬀ-ͅµC｡େ㈎-ıͅﬁ",
+"xn--ff-c-7mds188u.xn--()-fi-p4a056b61sgj55a"
+],
+[
+"ְ­힣",
+"xn--7cb8068h"
+],
+[
+"B᠋ᆨZཱྀ̨9٠Å。b̀",
+"xn--bz9-wla700akvge6spdp9t.xn--b-vbb"
+],
+[
+"‎-Öς",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"",
+""
+],
+[
+"𝅥ÿא̓⁵",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"üµ豈Zᅵ️",
+"xn--z-dha62ssxv218l"
+],
+[
+"̓．ﬀ\u0000-⁪。",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"𑂺̈",
+"xn--ssa7919k"
+],
+[
+"אB᠋\u0000ᄒ㛼-\u0000ün",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"。üBا︀ּΣ-ςς",
+"!UnicodeError: label empty or too long"
+],
+[
+"⼀㛼٠ſ｡ᄒ\u0000b￹⿰",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"ְׂ⁪Z",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"ͅ𤎫̀ü。ᾳ．⁵",
+"xn--tda54h3pi06r.xn--mxaq.5"
+],
+[
+"ᾀ㛼‏ x⁪ིা\u0000Ａ㛼",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"C𑂙éא．𝅦",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"-üc️ᄀ۱zA",
+"xn---cza-0ra562g8ks"
+],
+[
+"　ZZׁ𝅥．",
+"xn-- zz-jrf22171e."
+],
+[
+"̨ᄒ",
+"xn--pta832e"
+],
+[
+"ı֑ᄒ⿰竮ת",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"́ﬁＡ-cᄒㄱ̓䗗͸ུ⿰́B",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"ིÅx٠竮 ｡힣ׁא",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"𑂺̀😀ﬀµבΣᾀ᠋֑𑄭-̈́",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"Σ️．­େྀÄְǺn㛼ାé",
+"xn--4xa.xn--n-zfaq80it1j31jxby35c9z62j"
+],
+[
+"ا",
+"xn--mgb"
+],
+[
+"ᆧ当ା־­　ΣBÄ．",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"\u0000�𑂺x̛̣。.当ı",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"͸⁠-͏ׁ䗗aᅵᇂ-ାÖ𑂙İ",
+"xn---a-i-7qa982apwa25lmqps8ohyas343coq0v"
+],
+[
+".̈́ᆨ͏。。𤎫ﬀ竮",
+"!UnicodeError: label empty or too long"
+],
+[
+"éC⁠b⼀Ａ．nب᠋ᾀ⁠当Z",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"١㈀⁪｡ı",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"当Ä-ᅡ",
+"xn----zfa877jzn7e"
+],
+[
+"ẞ𤎫üς😀Z-",
+"xn--ssz--1ra083b725lye09a"
+],
+[
+"־",
+"!UnicodeError: Violation of BIDI requirement 3"
+],
+[
+"ﬁ〫-͸。B.½",
+"xn--fi--7qc7238c.B.xn--12-c6t"
+],
+[
+"ẞᅡＡ-C͏　̧㈀",
+"xn--ssa-c ()-18e5656ak4a"
+],
+[
+"​𑂙�େxུᄒা.Å֑。Cİ",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"｡ßା‏̨۱̀​١x̨。ıུ",
+"!UnicodeError: label empty or too long"
+],
+[
+"当̓A.⁵ᾀ-",
+"xn--a-xcb5681e.xn--5--09b540z"
+],
+[
+"\u0000ς́ẛبׂେA‏．Σÿ",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"ㄱ0᠋𑂙ে",
+"xn--0-04d956cdq10a"
+],
+[
+"̈́̈́A͏C᠋bཱ　-B⼀",
+"xn--acb -b-hxda5db5606a740n"
+],
+[
+"େ㌀µ͸.ÅZ䗗̀́㈎．̀.",
+"xn--zva9ku6t605bpfa0b5s.xn--z()-tla01yga2234kcj0g.xn--ksa."
+],
+[
+"̀𤎫Z\u0000｡‎-　",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"。̓",
+"!UnicodeError: label empty or too long"
+],
+[
+"Cx㛼",
+"xn--cx-3364a"
+],
+[
+"Ä．︀㈎。ে①�",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"Åſ́ı۱",
+"xn--5ca6mre71v"
+],
+[
+"ᇂ𤎫--א𝅦ᆨ͸ͅCྀ　",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"豈Ὼ。̈İ𝅥Ab̛。",
+"xn--wqgy793b.xn--iab-8dcd2j11317a."
+],
+[
+"Ａ͸A⁪א᠋ାﬀ­︀𝅦۱́",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"⼀à｡⼀a.ׂſ﻿​",
+"xn--0ca1060b.xn--a-zn6a.xn--s-6gc"
+],
+[
+"ͅ9̀𤎫Σ١⼀b𑂙n",
+"xn--9bn-gdc73g1b68yi82mhptaqz85b"
+],
+[
+"￹C᠋ａ١̀ａ⁠ᄒ­́",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"｡㈀",
+"!UnicodeError: label empty or too long"
+],
+[
+"üבµ｡．.",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"͏각üΣ㈀½B𝅥A͸",
+"xn--()12ba-2ya802cdta927hkd9a3o01asco1a"
+],
+[
+"𝅥́n9-豈￹ẞ�ſା。",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"תıͅᄒୋZΣ〫Σ̈c-ׂ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"〫b",
+"xn--b-l6t"
+],
+[
+"｡ב",
+"!UnicodeError: label empty or too long"
+],
+[
+"ا֑　Z­.̈́가",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"᠋ᾳΣ",
+"xn--mxaq4a"
+],
+[
+"⁠",
+"!UnicodeError: label empty or too long"
+],
+[
+"ÿ�aÅାı",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"힣⁠া́xﬁxתa䗗ᅵ̈",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ÅÅ١ΩC⁪0B〫A",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"⿰竮 -⿰䗗",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"͸à豈n-àׂུ",
+"xn--n--iiac034auqeo8wdt9u"
+],
+[
+"﻿가ུ｡",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"Σ",
+"xn--4xa"
+],
+[
+"ςａ𑂺",
+"xn--a-zmb0867r"
+],
+[
+"abς̨〫א-䗗‎́اAÖ〪",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"nxେ־.xͅ  ᾳÅب",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"️xıx",
+"xn--xx-hpa"
+],
+[
+"︀̈B㛼᠋ᅡ　𑂺-ׂ￹",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"ུy。ְㄱZﬀେς٠C",
+"xn--y-0ig.xn--zffc-nod860al9a28vv2m"
+],
+[
+"b־ᅵ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"가Ä𑄭­ᇂ-ςେc",
+"xn---c-uia550a48mlxjfj6yjf8f"
+],
+[
+"۱",
+"xn--emb"
+],
+[
+"ে̓ᾀ￹̧A­⼀.́ ㌀ା",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"̨",
+"xn--pta"
+],
+[
+"‏︀",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"éC-𑄭A۱。.．",
+"!UnicodeError: label empty or too long"
+],
+[
+"ུㄱ",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"ᅵ",
+"xn--btd"
+],
+[
+"xא.‎᠋‎ſা︀۱C｡𑂙",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ب̀͏üx⁵Z",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"𤎫ྀÖ",
+"xn--nda755eyn3b"
+],
+[
+"ା̈́Σ．zׂ　ͅ",
+"xn--lsan67cj3v.xn--z -19b69r"
+],
+[
+"𑂙｡.ａ",
+"!UnicodeError: label empty or too long"
+],
+[
+"א0가B。𤎫😀C9ͅ ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"Cب㈀𑄭｡ÿµ-̣A-",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"｡｡⁠。া⁠　̣�ı。̀͏",
+"!UnicodeError: label empty or too long"
+],
+[
+"é｡ẛı.",
+"xn--9ca.xn--cfa750m."
+],
+[
+"ּㄱ😀אａ᠋ΣC",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ᅡCᾀבা",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"͏㛼",
+"xn--j74i"
+],
+[
+"ְÖＡn̓ﬀ½豈́nא",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"̀Zﬁ。ּ　\u0000Ö　 𑂺ａ0ᅡ",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"ü𤎫-ßΩ㈎㛼۱x̨",
+"xn---ss()x-2ya865bksb69pyz4pswvkgpy8a"
+],
+[
+"ſͅ-A",
+"xn--s-a-lyc"
+],
+[
+"ſᇂ̀à｡ᾳàͅ﻿가ׁᄀ",
+"xn--s-sfa54n05z.xn--0ca55lyab41xtsz749w"
+],
+[
+"﻿�。㈎yת ̣⁪ņུ",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"Ａ⼀。Z힣Ａ𝅦 ​",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"à͏ب­9ᆧ𑂺àᆨ︀ẞ A",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"ାı",
+"xn--cfa952c"
+],
+[
+"😀ㄱ̀͏́ß𑂙١𝅦�豈ᇂུ　",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"〪𑂙﻿.",
+"xn--w7jy278d."
+],
+[
+"̈́n9﻿ÄxC͏",
+"xn--n9xc-moa753anb"
+],
+[
+"̣ᆧﬁ۱ׂͅ‎.ে⼀",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"İ𑂺竮-١àིÿZ͸ᆧ9",
+"xn--i-z9-1na0qx3l7zaq5qgnzxrfgs28ajwpo"
+],
+[
+"ÿÅÖà",
+"xn--0caj5c8a"
+],
+[
+"̈́C竮େְ​。ᇂ̧C︀-̓ü",
+"xn--c-wbbu63yoyj724p.xn--c--yka35s1c018h"
+],
+[
+"힣｡ͅ",
+"xn--u78b.xn--uxa"
+],
+[
+"ᆧ̀㛼.⁪〪Z",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"­͏ְ-当",
+"xn----3id5772g"
+],
+[
+"ßᇂ㈎",
+"xn--ss()-hbsw940l"
+],
+[
+"n　-",
+"n -"
+],
+[
+"̧Aẛxི",
+"xn--ax-hxb407jdgs"
+],
+[
+"x٠ུ𝅥",
+"xn--x-8pc680e9o10c"
+],
+[
+"-ᇂ𤎫b．︀xb־-ﬁaﬁ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"üàᆨ־。ا͸ׁ｡〫x",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+".۱İେ㛼ׂ.⿰٠ཱᅡZུᅡ",
+"!UnicodeError: label empty or too long"
+],
+[
+"͏",
+"!UnicodeError: label empty or too long"
+],
+[
+"־.ାÅµ֑n",
+"xn--mdb.xn--n-1fa59sv9br5l"
+],
+[
+"אC힣Σְ̓",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ᾀ⁵ ི-⼀",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"ᄀ当",
+"xn--ypd2511b"
+],
+[
+"𑄭😀́nְx-ßé-ͅ𑂙͸ᾳ",
+"xn--nx-ss--fva693b24akqwcc346d2546he2b8068n"
+],
+[
+"ıaB。­aς",
+"xn--ab-gpa.xn--a-0mb"
+],
+[
+"⁠￹Σا�ཱི。a-ᇂ｡ྀ",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"㌀͸ÿ᠋㌀ıxZཱ̧C",
+"xn--xzc-soa4ws1icqam08e1i2eca92bd6ie45dfa"
+],
+[
+"y־ㄱ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"😀nZ︀⼀̛ᆧC𑂙",
+"xn--nzc-kgc437pmy6frxsoes9m"
+],
+[
+"̀aᾀ竮ßZ",
+"xn--assz-pvc52iu68jvjxk"
+],
+[
+"ıΣC",
+"xn--c-eka88q"
+],
+[
+"x⁵٠ᇂü-䗗x⿰ﬁ",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"〫zA①．｡ſে⿰️",
+"!UnicodeError: label empty or too long"
+],
+[
+"ᆨﬀb",
+"xn--ffb-7lo"
+],
+[
+"àְς ​．ü̈à᠋ẛ𑂚̛",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"ְ̛a．㈎־️",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+".．cᆨà。̀١ת.ᾀ",
+"!UnicodeError: label empty or too long"
+],
+[
+" ︀",
+" "
+],
+[
+"﻿ıׂà͸̈́​〫C",
+"xn--c-rfa6v47d8a97ce2kxr6i"
+],
+[
+"㌀ͅſ-ı̧ﬀCׂᅵ.zÖে",
+"xn--s-ffc-o4a826aj7ag9jz10bbx5ebnaxd40a.xn--z-1ga588d"
+],
+[
+"Ωςſ̀𤎫𤎫ᆨᅡাÄི",
+"xn--s-0fa33niwa3a762gbmkc0disa3411ba"
+],
+[
+"½。CÄְاx",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"Zzא．-ে⁪ུ͏Aאａａ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"𝅦েn⼀．͸｡-İß۱.",
+"xn--n-z4d0153cd3xu.xn--zva.xn---iss-rwc821d."
+],
+[
+"䗗𤎫𑂺．͏͸ת⁠⿰.𤎫̨",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"．㛼ßΩ．ְ-．ͅ\u0000。",
+"!UnicodeError: label empty or too long"
+],
+[
+"̀ B⁪㈀ﬁﬀᾀᆨC〫ı",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"́⼀",
+"xn--lsa2159a"
+],
+[
+"．bａ-µ",
+"!UnicodeError: label empty or too long"
+],
+[
+"̈-ẛׁᄀ",
+"xn----bcb60sbxrijq"
+],
+[
+"｡̧𑄭ে̀zς㈀ב䗗ི̧Åü",
+"!UnicodeError: label empty or too long"
+],
+[
+"。C힣𝅥가．。Z．-ÿ᠋ａ½",
+"!UnicodeError: label empty or too long"
+],
+[
+"‎￹AB̀͏。",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"⼀᠋⿰̀n.Ωb𤎫Ä。ا",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"ᄒﬀ́︀Σ⁵ᆧx　㛼x",
+"xn--ff5x x-jxd66m849dzhb48192a"
+],
+[
+"ÿ〫ﬀ́nBx",
+"xn--ffnbx-1va417axr9j"
+],
+[
+"̧︀⁪ྀ．à",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"ſ​aß-Bx",
+"sass-bx"
+],
+[
+"‏ᅡ。",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"ᄒ١ -①ᄒB㈀C⼀ᾀͅ",
+"xn-- -1b()c-1nfa509dyw6a8fae3401ctl1k"
+],
+[
+"̀ାΩb̛",
+"xn--b-ubb6fw6ah30a"
+],
+[
+"া가ᾳ𑂺̈z︀",
+"xn--z-ylb9e871a951uskwe"
+],
+[
+"．nİ.Ａ𝅥ẛİΩ",
+"!UnicodeError: label empty or too long"
+],
+[
+"ͅب﻿n｡​ᄀ̀ͅb ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"‏𑂙当-힣ାྀ",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"ᄀẛßͅ豈．̣̣᠋𑂙Cé.ς",
+"xn--ss-19b707kkypis9m.xn--c-bga22oa42065a.xn--4xa"
+],
+[
+"-ſ𤎫᠋ת⼀İﬀÄµ­Ω",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ᾳı-۱͸́．֑a",
+"xn----eka70lun8itbz79a.xn--a-eec"
+],
+[
+"9ÿı𤎫͸．̨｡️CAı",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"c⼀𝅥େςüཱZ",
+"xn--cz-xka75z38m2ig546jex15a"
+],
+[
+"😀-Ａ-ׁſ̣竮ẞে㌀",
+"xn---a-ss-xug623e4r8bhl8a4kaidqzl520fi1r6b"
+],
+[
+"𝅥⿰⿰㈀Σ̀ᾳׁ",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"ẛ0ßׁａ⁵ིÿ䗗䗗cZ",
+"xn--0ssa5cz-g3a370i6mylr1bc13ia"
+],
+[
+"𤎫😀豈．9େſẛẞাᄀ́­",
+"xn--kbos27pe15p.xn--9sss-yvc364hruc84qvk4a"
+],
+[
+"̣ẛׁ㛼　ا𝅦⁠",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ſn-bᆨ",
+"xn--sn-b-csv"
+],
+[
+"䗗｡䗗-�½ÿ9ẛ‏ׁ͸େ",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"ㄱا",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"àſͅב١ུ﻿ẛ．ི",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"　가",
+"xn-- -3x5e"
+],
+[
+"Ä竮ㄱÄ﻿",
+"xn--4caa584j456h"
+],
+[
+"当𑄭nnC\u0000䗗①ς𑄭́豈",
+"xn--nnc\u00001-bfd17kl234asu7axh2gcrzoha"
+],
+[
+"〪ب᠋竮İ̀ﬀᆨ­ßİ﻿ı︀",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ΣÄ当",
+"xn--4ca38lpw8j"
+],
+[
+"豈ᅡ.ׁ̧̈́̀a9｡ㄱà",
+"xn--qsd9304d.xn--a9-4tbd8a3n72p.xn--0ca963f"
+],
+[
+"｡AͅÅC️。。ͅ①ı︀̀⁠",
+"!UnicodeError: label empty or too long"
+],
+[
+"xا",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"䗗ᇂ n",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"C​ּ͏᠋．",
+"xn--c-vgc."
+],
+[
+"Ä﻿．ẞ͏٠àÿ😀େ",
+"xn--4ca.xn--ss-kia8jt00ah0h8o44g"
+],
+[
+"‏֑Ａ",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"𝅦ᄀ.ᾀ½当𑄭",
+"xn--ypd3960u.xn--12-z9b540zmlb659qom6m"
+],
+[
+"Z­ﬁ😀｡가ׂ",
+"xn--zfi-th33b.xn--qdb9226f"
+],
+[
+"bİ︀͏",
+"xn--bi-sub"
+],
+[
+"ཱ。B",
+"xn--ked.B"
+],
+[
+"〪〪́́​-",
+"xn----7tbb6198ca"
+],
+[
+"̛-.̈٠xßᾳ①0‏Cａ",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"̨〫",
+"xn--pta061u"
+],
+[
+".ᾳ⁵Bେné．nᾀBᇂ",
+"!UnicodeError: label empty or too long"
+],
+[
+"بxᾀ𑂺𑄭ب​⼀ᾳ̣",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"֑Åÿְͅ",
+"xn--5ca6cy9i49bse"
+],
+[
+"｡ᇂ😀Ωn⁠ା⁪ཱ̧ͅ-힣",
+"!UnicodeError: label empty or too long"
+],
+[
+"当̈𑂙İ½㛼c",
+"xn--i12c-qwce5053cnh1g6wspz4ss"
+],
+[
+"nZ䗗İ­",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"͸。㛼n﻿-﻿ÄBz",
+"xn--zva.xn--n-bz-moa59952f"
+],
+[
+"豈𑂺-BCΣ9ıᾳ-Ä־",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"̀.．᠋́𑄭y",
+"!UnicodeError: label empty or too long"
+],
+[
+"n．াཱ̀㛼",
+"n.xn--ksa565ac7e6x24d"
+],
+[
+"ཱᾀü䗗ּ⿰",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"ㄱſ̛ςＡ--۱̛̣ı-",
+"xn--sa----q4a045ada6e31g65qxo5a"
+],
+[
+"𑂙éᆧ­",
+"xn--9ca686fg06q"
+],
+[
+"Ö㛼nB--ᅡ｡Ö­ב",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"〫ﬁﬁ．ａ㈀ི-Ö̈́",
+"xn--fifi-k23c.xn--a()--8qa252anbz82pkgd"
+],
+[
+"İᆨ〫．。。ི｡〫ᅡ",
+"!UnicodeError: label empty or too long"
+],
+[
+"াß｡.힣ᾀ｡ư̈ͅ",
+"!UnicodeError: label empty or too long"
+],
+[
+"ß",
+"ss"
+],
+[
+"😀½Ａb。",
+"xn--12ab-0g7ax3842a."
+],
+[
+" ​ᅵÅΩ〪­ſａZ",
+"xn-- saz-mra492c756aqi5d"
+],
+[
+"תς",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"ςᇂΣ​A",
+"xn--a-zmba544l"
+],
+[
+"͸̈́㈎-.µͅᇂ. 竮zᾳ",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"ا．ིͅµ͸",
+"xn--mgb.xn--zva3kj501j"
+],
+[
+"ü𑂙ְ豈ſͅ͏　｡",
+"xn--s -wka91z25c0932attsh."
+],
+[
+"😀ͅx-ାב",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"𑂺ςͅͅ⼀֑�ᆨ︀",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"𑂺ΣZͅxy𝅥ͅେ̈ẍ〪㈎",
+"xn--zxy()-ggd05jca9fr62hz53c7f5bcpyycy7jv7pv"
+],
+[
+"̛\u0000ᅵ䗗〪ͅ­",
+"xn--\u0000-edb98bp35b9g0bnuyb"
+],
+[
+"⁠ａ-ᾀ.͸‎",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"①。େ",
+"1.xn--3ic"
+],
+[
+"üͅ",
+"xn--tda61l"
+],
+[
+"bּ𝅦竮̓",
+"xn--b-ycb65rrt3qyd2p"
+],
+[
+"A.",
+"A."
+],
+[
+"Cü",
+"xn--c-eha"
+],
+[
+"b",
+"b"
+],
+[
+"｡aÖ㌀ା",
+"!UnicodeError: label empty or too long"
+],
+[
+"‎b가̓ᅡ﻿ᅡx　⿰֑",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"Ä̈́㈎েᾳ​‎0େΣ。٠ା",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"﻿‏⁵ÿ-େת٠．--",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"ᾳ𑂺‏",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"ẛ",
+"xn--tig"
+],
+[
+"xͅ｡͏⁪㈀Öׁx‎ི",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"Z-אＡ豈µx",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"䗗̈ে𤎫᠋ÄZÄ İņཱྀ",
+"xn--z i-plab40dg2hca756mrlnze0325duj0a"
+],
+[
+"｡",
+"!UnicodeError: label empty or too long"
+],
+[
+"😀0　𝅦〪가͸〪😀 c．-",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"-bß｡｡µ",
+"!UnicodeError: label empty or too long"
+],
+[
+"⼀ׂ𝅥 ٠가ẞᇂ֑￹µn｡",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"Σſ⼀-",
+"xn--s--ubc5317e"
+],
+[
+"ᆨ̧ାà",
+"xn--0ca97is8lvzg"
+],
+[
+"A⁠Ö。‎ͅA⼀ᅡxে𝅥",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"Ẓ｡­｡⁵.ᾳ｡١-ྀ̨𝅥",
+"!UnicodeError: label empty or too long"
+],
+[
+".️ㄱ",
+"!UnicodeError: label empty or too long"
+],
+[
+"㌀ａ0｡-힣ב⼀0",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ᄒ｡Zyxxµ-�n-",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"😀େ｡",
+"xn--3ic3632w."
+],
+[
+"当〫େﬀେ",
+"xn--ff-r0gc0338b876c"
+],
+[
+"㛼ྀ竮⁵𑂺⼀𤎫ི竮Å١",
+"xn--5-2fa623bhzk7b5465b8dpmk8fea03259afxou"
+],
+[
+"à.",
+"xn--0ca."
+],
+[
+"ᅵİ️ᾀ豈\u0000",
+"xn--i\u0000-rub62ev64cofti18o"
+],
+[
+"BµΩ͸⁵。͸-͏̀",
+"xn--b5-g4b5yhc.xn----vbb27a"
+],
+[
+"ᄒx｡〫ͅ",
+"xn--x-o6g.xn--uxa078t"
+],
+[
+".üxµ​תּׂéµᇂ𤎫ᾀ",
+"!UnicodeError: label empty or too long"
+],
+[
+"ྀ﻿",
+"xn--zed"
+],
+[
+"c‎",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"Ö﻿｡Öা㛼-㈀ི😀ᅵاü",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"া̀",
+"xn--ksa565a"
+],
+[
+"ᅡ㈀．̛〫éبς",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"Ω⼀CÄཱ〫",
+"xn--c-0fa53td9r403bdozb"
+],
+[
+"�㈀Zᾀ0aᇂ0İZn-",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"x豈",
+"xn--x-3o2d"
+],
+[
+"​ﬁ ⿰٠Öིx-｡",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"​𤎫‏ְ־ſ𑄭︀⼀",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"אᅡﬁ｡ׂ͸ᆧب0-᠋େְᆨ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"𝅦｡ת-ᆧﬁͅé𑄭",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"﻿.㛼µ​A",
+"!UnicodeError: label empty or too long"
+],
+[
+"⁵",
+"5"
+],
+[
+"͏⼀̈",
+"xn--ssa7949a"
+],
+[
+"ྀ︀\u0000‏nᾳCبאßé",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"⁪",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"ུ",
+"xn--ned"
+],
+[
+"〪İ𝅥①㛼Cᅡ",
+"xn--i1c-8dc684p5g6bimz9bfnod"
+],
+[
+"C。",
+"C."
+],
+[
+".힣.𝅥 -n",
+"!UnicodeError: label empty or too long"
+],
+[
+"é⼀েxᄀaÄ。",
+"xn--xa-wiar464i9qkeu1i."
+],
+[
+"̀ת",
+"!UnicodeError: Violation of BIDI requirement 3"
+],
+[
+"⁠.Bßµ⼀䗗︀µ㈎Ａa",
+"!UnicodeError: label empty or too long"
+],
+[
+"zᆨାı٠ᾳ　াᇂ̈́",
+"xn--z -hpa17p8a26fvbw25a0vit2db6weja"
+],
+[
+".‎àſ㛼𑂙｡া--",
+"!UnicodeError: label empty or too long"
+],
+[
+"︀ְ𑂙̈-nſﬁ𑂺ͅ𤎫Ａ．",
+"xn---nsfia-fie21nr5i9s1sz57urma."
+],
+[
+"．😀­𑂙。ི〫́︀😀-ÿ",
+"!UnicodeError: label empty or too long"
+],
+[
+"n𝅥Ａzᾀཱx豈",
+"xn--nazx-7md411ptvzvz7qtqnx"
+],
+[
+"‏ZA︀ে̀",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"Å㈀ᾳ㈀⁠ẛſ",
+"xn--()()s-lra821c3bw21pea0978a"
+],
+[
+"x٠Cａ9ᄒ⁵⼀-",
+"xn--xca95--22j756rwi3l"
+],
+[
+"ּ֑Σcི",
+"xn--c-zmb99k5e519b"
+],
+[
+"ᄀZßᅵ",
+"xn--zss-01n71b"
+],
+[
+"xZתÿ-ת",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ẛ١C​",
+"xn--c-9pc545p"
+],
+[
+"́an",
+"xn--an-7tb"
+],
+[
+"豈当ׂ­",
+"xn--qdb7096bhj2a"
+],
+[
+"́",
+"xn--lsa"
+],
+[
+"̈́ᅵ㈎ͅ｡‏½",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"ſେ​ͅ-ା̨｡㌀ּa",
+"xn--s--mxb29c041aqb.xn--a-ugc9504ameatb8q"
+],
+[
+"𑂺ς㈀ͅ۱ſ̓",
+"xn--()s-jyc70h6bv69acmzrq89c"
+],
+[
+"া〫̈😀⁪-̧Ä𝅦AB",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"٠­",
+"xn--8hb"
+],
+[
+"c",
+"c"
+],
+[
+"B豈.ᾳ۱．ᇂ‎⿰Z",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"㛼ǜxſ．A-େᾀ",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"​ﬀBnx⿰ׂ",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"-😀",
+"xn----jv3s"
+],
+[
+"竮ﬀxa.B",
+"xn--ffxa-kx1k.B"
+],
+[
+"￹",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"ᾳ㛼‏Zְ",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"𤎫-àাnᾀÄ",
+"xn---n-jiar837aewlpy2bqk2d"
+],
+[
+"〫ᅡ",
+"xn--qsd778m"
+],
+[
+"-｡-াİㄱཱẞ　⼀̈́",
+"-.xn---iss -bfd2bl075m6nnn9dgs6u"
+],
+[
+"b-当⁪｡C😀。�yା 竮",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"֑𑄭豈-ᾀᆧΩµſy",
+"xn---sy-lycp1f90oj18avo1adn2ukr9k"
+],
+[
+"েẛüᄀେxaׁ𤎫à̀．",
+"xn--xa-kia3i50j2zf5vi27cyqsss6amz9f."
+],
+[
+"�x‏Å当",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"Å㛼͸ ",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"ᄒ𑄭",
+"xn--hqd0422k"
+],
+[
+"̣︀ı́‏-​-ͅA᠋",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"̛-⿰㈀̧nZ⁠豈\u0000　",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"᠋Äְ̛̈́\u0000Ä̛．x",
+"xn--\u0000-zfab67s8a3he693c.x"
+],
+[
+"︀。0ͅ⼀١­",
+"!UnicodeError: label empty or too long"
+],
+[
+"힣｡豈̀ẛſ㛼̓︀ᆧÖ",
+"xn--u78b.xn--s-1ga87mhcv59gpor709o752z"
+],
+[
+"٠ᾳü0İCßA𑄭۱当ßß",
+"xn--0icssassss-8db293dbnchdt67bukci085d3q5w"
+],
+[
+"ׂ",
+"xn--qdb"
+],
+[
+"️ Z.‏",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"￹Ａᾳ­xü￹︀ا́̓",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"️。⿰া①́",
+"!UnicodeError: label empty or too long"
+],
+[
+"﻿া䗗\u0000￹𑂙େᾳ̨",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"Á㈎힣ㄱ",
+"xn--()-lia426ns06pcz3b"
+],
+[
+"‎．AẞA｡䗗ͅ︀Aᅵا⼀",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"⁠ς½​ে　𝅥",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"。-cZ᠋豈",
+"!UnicodeError: label empty or too long"
+],
+[
+"Zy䗗",
+"xn--zy-fg2c"
+],
+[
+"😀",
+"xn--e28h"
+],
+[
+"ͅüཱnÖéa",
+"xn--na-bja5c2a913bbzz"
+],
+[
+"c.​̧Äﬀ̛𑂙ㄱ",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"̛-̈́א㈀",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"bcﬁ䗗⁵xZ٠é-Cà",
+"xn--bcfi5xz-c-y1a0h125fwu1t"
+],
+[
+"ུ́𑄭͸︀A",
+"xn--a-wbb17az90bl972a"
+],
+[
+"ſÄy͏-ͅ​",
+"xn--sy--qla147a"
+],
+[
+"ᅵ-͏-େ当当힣",
+"xn-----t0g934di92ia8396s"
+],
+[
+"⼀̧ß-cི--̧̀⁠𤎫ྀﬀ",
+"xn--ss-c--ff-0ye79aga5788alfa3403ejn6a"
+],
+[
+"ᾀᾳ𤎫0xאאÿ䗗٠",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ς.",
+"xn--4xa."
+],
+[
+"｡--ب⿰9",
+"!UnicodeError: label empty or too long"
+],
+[
+"à️̀⁵֑́㛼ب⿰。",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"Ω-xàᄒبC--ᆨà",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"￹①ςׁCͅſେׁ‏n",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"ıͅ͸.。ß0üا𑂙İ",
+"!UnicodeError: label empty or too long"
+],
+[
+".ା",
+"!UnicodeError: label empty or too long"
+],
+[
+"‎当ུz-۱ାİᆨ֑⿰ㄱ́",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"y⼀Z",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"가￹ı١c-é𑂺　ᄒ0-ᆨ֑",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"ཱི-ᾀ𝅥Aµ⿰-া",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"ㄱ豈‎",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+".豈⿰ÿCÄ",
+"!UnicodeError: label empty or too long"
+],
+[
+"µᅡ",
+"xn--xxa001e"
+],
+[
+"̛",
+"xn--cta"
+],
+[
+"ͅ-ÿ。⁵-ẛzx〫ﬁb",
+"xn----kha60s.xn--5-zxfib-o73cn35n"
+],
+[
+"٠͸。àßྀ가Σ\u0000",
+"xn--zva10m.xn--ss\u0000-8ka118ae5w2o2x"
+],
+[
+"ׁaب­𝅦c",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"C̓à①̧ᾀ",
+"xn--c1-9ka82zsd77bd01n"
+],
+[
+"𑂙̈́B١b〫Σㄱ。㈎ׂZ",
+"xn--bb-7tb1a25g28i4pyz50dzd60a.xn--()z-5ne2093s"
+],
+[
+"𤎫当ׂ﻿nᾳ​nב",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"0Å0힣",
+"xn--00-vla5895y"
+],
+[
+"ּ",
+"xn--kdb"
+],
+[
+"ב😀ׁxᆧת-",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"㌀￹-9ᅡ",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"㛼⁪힣ß۱-．Zxẛᾳ䗗",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"竮当⁵yb😀̛­-",
+"xn--5yb--nzc6652l8gsb1fx1c"
+],
+[
+"。䗗ᅵ̀Ω①",
+"!UnicodeError: label empty or too long"
+],
+[
+"A͸à가ི־۱",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"𑂙ׁ́אcü竮̛Z\u0000Zÿ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"当힣a豈ཱ̈𤎫ྀ̛．٠Aᄒ当",
+"xn--a-ccb1d755egcz033brjwb8mxerz7g.xn--a-7pc923f3r5f"
+],
+[
+"𑂙．ི-⿰𤎫̀　",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"x𤎫Σ̓́Ö�𝅥x̧ſü",
+"!UnicodeError: Invalid character '�'"
+],
+[
+" -ת䗗ᾳ-",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"-𑄭é٠",
+"xn----bga113b1383a"
+],
+[
+"Z竮ᅵ̀𑄭µ۱b｡̣。",
+"xn--zb-5tb66ek1joytny7oiv0j.xn--kta."
+],
+[
+"C⼀ا当Σx 𑂺ᄒ😀ུ𑄭x�",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"ାا。㛼𤎫",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"𑂺⼀ּা㈎̓",
+"xn--()-tvb53yu0gru3j5rrg2nyg"
+],
+[
+"᠋当．ׁ̀Åı𤎫ıା",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"ẛ​当​𤎫١​ི̧⁠︀",
+"xn--ota56n72k45pz47bhs8a"
+],
+[
+"̀﻿ſΩ",
+"xn--s-ubb81d"
+],
+[
+"Aׁ⁠ׂ①当ྀn㛼Σ",
+"xn--a1n-szc16wga375osn4mqpp9a"
+],
+[
+"竮。-̣ÿµͅ־𑂙ᾳ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"𤎫א٠｡̈́-．‎.C",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"0 x",
+"0 x"
+],
+[
+".-ཱㄱ",
+"!UnicodeError: label empty or too long"
+],
+[
+"́⼀x﻿￹é㛼-",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"Σ豈当​ে竮بßུ䗗",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ẛ⁪̈́9",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"x｡ׁ",
+"x.xn--pdb"
+],
+[
+"-̀‏à　⁵̣ſΣ",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"ে𤎫｡ᾀاÖbé-‏",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"بſ٠İµ．-ᄀ-",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"　A�𑄭",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"𤎫yྀZᄒ①a",
+"xn--yz1a-vxp33mr86l"
+],
+[
+"Aςבུ̧Zı䗗𤎫ᇂཱ-­ᾳ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+" ⁵ﬀςß当½ּ­",
+"xn-- 5ffss12-3eg861cuw2gz23i"
+],
+[
+"0n　Ωᾳ。̛ᾳ-‏̓",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"𑂙Ä𑂺́ς￹",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"־ְ︀",
+"!UnicodeError: Violation of BIDI requirement 3"
+],
+[
+"\u0000｡ᅡ当ſ۱ת̛া",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"̀",
+"xn--ksa"
+],
+[
+"𝅥̀İC­ུ￹",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"ᆧ̧",
+"xn--ota735e"
+],
+[
+"⁠ıᅵ᠋ü｡ে�ׂ",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"ÿ竮n﻿ּᄒ",
+"xn--n-jha457ax6nhw2k"
+],
+[
+"µཱ-ᄀẞ\u0000Z‏",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"־Aᾀ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"͸᠋ᆨ́Z",
+"xn--z-wbb07au28b"
+],
+[
+"̨ͅZÖ־𤎫Ω​",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"Σａ𑂺xİཱà⁵ͅ⿰",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"㈎େａା⁠yÀΩ",
+"xn--()ay-3na485bznq9bz586r"
+],
+[
+"̣ß㛼Σﬁּ️à",
+"xn--ssfi-3na385ac6ar1iwu68m"
+],
+[
+"n­üZᾀé䗗ſ",
+"xn--nzs-cma7g23ruq4dvqze"
+],
+[
+"　Ω｡ת䗗͸0",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"z̀Å㈎�ᾳ�̨B𝅥Å.n͏",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"-ְ﻿ſ᠋ſ",
+"xn---ss-2le"
+],
+[
+"n ̈İ",
+"xn--n i-becd"
+],
+[
+"𑂙",
+"xn--h40d"
+],
+[
+"­﻿ẞְ́",
+"xn--s-tma144a"
+],
+[
+" CC㌀㛼〪.𤎫",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"ା١aＡxx。ᄀ竮ׁ",
+"xn--aaxx-9eg385e.xn--pdb178c6x9f"
+],
+[
+"xx",
+"xx"
+],
+[
+"︀𑂙Bྀ",
+"xn--b-qjg3658q"
+],
+[
+"Σְ𝅦⁵①̓⁠",
+"xn--51-tvb51ex8e0633i"
+],
+[
+"-àᄒ︀𑂙ᾀ",
+"xn----sfa10tr4upnqxk54a"
+],
+[
+"x٠ı",
+"xn--x-fka490b"
+],
+[
+"-䗗",
+"xn----de6a"
+],
+[
+"n豈üΣỳ｡ְ𝅦",
+"xn--n-eha74spv7bmi8i.xn--7cb6846u"
+],
+[
+"֑ᆧྀ㛼．תﬁת〫",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"b̀ß-．ᄒ‎",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"١⼀㈎־̈.́ Åা",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"．〫ᾀẛẛ​ାüµᅡaׂ",
+"!UnicodeError: label empty or too long"
+],
+[
+"ß𑄭̀ſx𑄭ㄱà𑂙zİུ‏",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"Z̓。ে.ְ̨-",
+"xn--z-ycb.xn--46b.xn----4db75q"
+],
+[
+"µ̀۱ZB㈀ୋBı￹µA．",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"。תା᠋ς힣½.｡ུㄱ",
+"!UnicodeError: label empty or too long"
+],
+[
+".｡𝅥.㌀µ̛ſ豈①ི",
+"!UnicodeError: label empty or too long"
+],
+[
+"͸àﬁ",
+"xn--fi-iia96x"
+],
+[
+"١‏אx﻿ﬁ𤎫̨ς 䗗⁪",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"️ུ。ᾳµａ۱ᄀb",
+"xn--ned.xn--ab-oxc4bs268cunx"
+],
+[
+"Å᠋-B｡",
+"xn---b-xia."
+],
+[
+"‏͸.١️ᅵ︀䗗㛼",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"ZZ䗗́ͅ",
+"xn--zz-68b7356e"
+],
+[
+"Aୋ٠İẞ",
+"xn--aiss-rwc452c19j"
+],
+[
+"b᠋b9",
+"bb9"
+],
+[
+"가⁪\u0000ẛ．اᇂ",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"｡ÿÿ",
+"!UnicodeError: label empty or too long"
+],
+[
+"cﬀCେ竮。-ּ〪ᅡBςxn",
+"xn--cffc-jjl8472k.xn---bxn-mod241ahq3amj0d"
+],
+[
+"ẞ-가ᾀ𑂺​Z١xاׁ̣",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"竮.𑂺CéAׁͅßx​",
+"xn--xsz.xn--cassx-bsa551c3wels21f"
+],
+[
+"ı̛.︀0𝅦",
+"xn--cfa49g.xn--0-3k8q"
+],
+[
+"㛼ü",
+"xn--tda3962y"
+],
+[
+"竮Σ۱xµ㈎ﬀᆧᄒᾳᄀ。z",
+"xn--x()ff-h9d0ds5d212cs03adgat5et392ekvjf.z"
+],
+[
+"͸ᾳᆧا⁵​.ᄀ。z",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"µİ9Z",
+"xn--i9z-8dc71g"
+],
+[
+"᠋àü̈́ÅÖxᆨ　‎ᄀ｡ᾀz",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"۱㈎。｡-㛼İ⿰ü",
+"!UnicodeError: label empty or too long"
+],
+[
+"ς-͸ͅᆨ.",
+"xn----qib9qkb408k."
+],
+[
+"ା",
+"xn--uic"
+],
+[
+"Cc͸n",
+"xn--ccn-6qc"
+],
+[
+" 竮àÄſΣ⿰ſ｡",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"㈀ᾀᾳ𝅦Aྀ⁪ᄒ⁵",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"ׁ̧ẛ．ིାאcz-⁠Za",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"​Zא۱䗗㛼︀A𤎫😀",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"㛼9",
+"xn--9-s55t"
+],
+[
+"\u0000ב־cB豈ାᅡᇂ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"￹𝅥",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"。Ö⁪豈．ſ️ྀ֑ে",
+"!UnicodeError: label empty or too long"
+],
+[
+"가⁠ᄀ",
+"xn--ypd3740f"
+],
+[
+"àུΩب〫a",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"-𑄭。0",
+"xn----l74o.0"
+],
+[
+"͸",
+"xn--zva"
+],
+[
+"ାÄ𝅦㛼．ᅵ⁠ςBÄＡ😀",
+"xn--4ca314cs769apg0b.xn--ba-via250a3uyw399d"
+],
+[
+"n.Åུﬀ\u0000⁵٠া．️yü",
+"n.xn--ff\u00005-poa635fo6f97m.xn--y-eha"
+],
+[
+"᠋ུେ竮",
+"xn--3ic15s586j"
+],
+[
+"ᄀͅᾀ〪⁪̈́תῼ｡xy",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"½⁠Ω",
+"xn--12-fcc6720a"
+],
+[
+"בı𑂙竮ᾳB．İ⁠.͏",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"当〫x竮힣ͅا",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"⼀Z。｡〫᠋⁵ͅn‎̈ͅ",
+"!UnicodeError: label empty or too long"
+],
+[
+"⼀。．nB𑄭ּẞבxcﬁ竮",
+"!UnicodeError: label empty or too long"
+],
+[
+"٠ς½⁠𝅦ÿµ­",
+"xn--12-7ka81z5a567ax13dre22d"
+],
+[
+"x-Aᄒ",
+"xn--x-a-53n"
+],
+[
+"ACıا",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"9zς̨⁠­͏ྀ-ẞׁׁΩ",
+"xn--9z-ss-wld89hrb941aa355y"
+],
+[
+"েΩς",
+"xn--4xal517b"
+],
+[
+"́½à｡𤎫-ͅ．-cxΩ",
+"xn--12-kia19sg02d.xn----gmb2220c.xn---cx-h0c"
+],
+[
+"͸à‏.͏̀9͸א",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"اBΩ竮­֑́̀µB",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ׁ𝅦㌀େ­￹ା𤎫😀⁠",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"A",
+"A"
+],
+[
+"ͅ㛼𝅦Z̀Bİςا㈀Ωᅡ㛼Ω",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"بſ-｡ᄒÖ　𑄭䗗",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ᅡ𑄭া😀٠𑂙ᾳבིİ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"̣",
+"xn--kta"
+],
+[
+"竮־ıᆧ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"AxΣ⁪Ö",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"A豈ᇂ-ㄱ",
+"xn--a--emk71d3495b"
+],
+[
+"½Σςb。𤎫-Z。．­̈",
+"!UnicodeError: label empty or too long"
+],
+[
+"ིẛ־A",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"̈́Öת　zׂ。Σ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ς㛼-ᾳͅ",
+"xn----zlbya0c23009c"
+],
+[
+"𑂺ZZＡׁÅا",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ΩZাµẛÿ︀ᾀ竮ا䗗",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"̀Z",
+"xn--z-ubb"
+],
+[
+"．z̓。ᅵᾀ⼀᠋-￹",
+"!UnicodeError: label empty or too long"
+],
+[
+"ְnÿC〪Ａ⁵ς",
+"xn--nca5-gsa563bp3du21j"
+],
+[
+"µ😀xÅa־Ω︀",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"־",
+"xn--mdb"
+],
+[
+"ͅ-️-",
+"xn-----z9b"
+],
+[
+"x​.",
+"x."
+],
+[
+"㈀̣0",
+"xn--()0-hhc758o"
+],
+[
+"াxאà䗗àz-͏𝅦⁠̀n𑂺",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"𑄭豈㛼BAÿ",
+"xn--ba-7ka9373le4xf919m"
+],
+[
+"͏־⁪-B𑂙 -㛼가｡ ﬀ",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"b ‏y½｡ͅ",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"ſ𑂺େا͏ା̣Ωᅵ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"x-Åᇂb。ᾳ͏A͸ི",
+"xn--x-b-vla996s.xn--a-qib3o6a526j"
+],
+[
+"̀́⼀͸à֑ıᆨᾳ​",
+"xn---sfa7vw7dfa82esm8b32wl03b6y2l"
+],
+[
+"\u0000-n-竮͸A〫⁪.",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"Bᾀᅡা",
+"xn--b-gmb737boxidwr"
+],
+[
+"ςΣ．ﬀ〫̓­a֑",
+"xn--4xaa.xn--ffa-nfc503asv2g"
+],
+[
+"9-ᄀxſx￹̈",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+" ſ⁪0à￹- -ᾀ豈．",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"ᾀᆨ​é́ÿ힣xΣı�­ا",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"ׂ̈́é｡­",
+"!UnicodeError: label empty or too long"
+],
+[
+"　ᆧ9͏Bㄱ̧́اΣㄱ.",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"̀ａ",
+"xn--a-ubb"
+],
+[
+"䗗­ᅵ.",
+"xn--btd3771a."
+],
+[
+"。াେz。ᾳ-𝅥 当。 x",
+"!UnicodeError: label empty or too long"
+],
+[
+"½İ𤎫〪̀̓͸​̀⼀0",
+"xn--12i0-svca1c1f16be02situb45ycuc2a"
+],
+[
+".CＡ٠ᾀ𝅥͸-B͏ᅡ",
+"!UnicodeError: label empty or too long"
+],
+[
+"ß　ᅵ⿰ẛ̣",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"ᇂy｡CΣ­µ",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"가-𑄭া͏b豈‏ẛé-͏�ା",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"ẞᆨ",
+"xn--ss-s0k"
+],
+[
+"㈎ᄒBÅςּς",
+"xn--()b-wla487aa846ah74a0w23a"
+],
+[
+"א𝅥",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"⼀Źİא̈ᅡ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ᾀתx‎ᾀÄାেㄱ​­",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"̧ﬁͅᾳBᆨུᾳְzÖ㛼z⁠",
+"xn--fibzz-mua630bv5aba1fbc356d6l2by5gsw04t"
+],
+[
+"̛Z-​｡｡.éְིÅ⁪ẛÅ",
+"!UnicodeError: label empty or too long"
+],
+[
+"ᄀ가ß㌀C𑂺C",
+"xn--sscc-pirv17zvhapc1u9016hnt9h"
+],
+[
+"ͅA9̨ᾳ9️ａ́̈ᅵ｡",
+"xn--a99-gla96yofx0bzbe7726a."
+],
+[
+"nİ",
+"xn--ni-sub"
+],
+[
+"᠋𑂺éİ｡nְתZB0",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"𑄭",
+"xn--p80d"
+],
+[
+"-​．ְéÖ〫",
+"-.xn--9ca0a241a6x7c"
+],
+[
+"̣𑄭",
+"xn--kta4739k"
+],
+[
+"aᾀ当",
+"xn--a-gmb260slw2d"
+],
+[
+"Σ͸Cᾀב︀",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+".ÄBׂ-ི9\u0000",
+"!UnicodeError: label empty or too long"
+],
+[
+"ᅵ①.xß",
+"xn--1-cdh.xss"
+],
+[
+"Åּ⼀㈎️Bn．̨Z",
+"xn--()bn-poa845e910lnfzg.xn--z-4db"
+],
+[
+"A️ａ㈀ 가힣⼀Ö⼀µ",
+"xn--aa() -nua480ce65avw5jba5185xcp2d"
+],
+[
+"⁵Ａིéß.̓𤎫Å̀µ9",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"ּéΩ",
+"xn--9ca68lz0b"
+],
+[
+"ㄱᇂ㛼�ྀ𤎫︀ÿ",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"̀Z­́",
+"xn--fha39e"
+],
+[
+"Cᆧི̀．া",
+"xn--c-vbb176gt9b.xn--v6b"
+],
+[
+"C﻿ ",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"x𝅥Z𤎫9B",
+"xn--xz9b-rg4e4139s"
+],
+[
+"㈎｡-ྀ힣́x-。.",
+"!UnicodeError: label empty or too long"
+],
+[
+"C⼀ᾳͅCC⼀。᠋x⿰𑂙豈̈",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"①⼀Å-𑂙ା",
+"xn--1--yia117hm87fe91m"
+],
+[
+"aＡ",
+"aa"
+],
+[
+"𤎫䗗〫㈀ཱx�豈️。Äᅡ־y",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"ב᠋ẛ-­́́éa豈㛼",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ب᠋竮bେ㈎̧当ㄱ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"䗗̛bḄÖ־㈀ᾳ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"⁠BC͏ß⁠Σ𝅦̓",
+"xn--bcss-jyc96h2306s"
+],
+[
+"0.ß-ְ­",
+"0.xn--ss--4le"
+],
+[
+"．-C",
+"!UnicodeError: label empty or too long"
+],
+[
+"ᆧ㌀𑂙١�C̓",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"ا﻿⁵𤎫nাାㄱᄒ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"١nA⁵־١ü",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"𝅦xàüᅵΣ︀۱̈竮ׁBİ",
+"xn--xbi-9ka4lu4kea90mg1i2rd927bw47xpc96a"
+],
+[
+"ا̀",
+"!UnicodeError: Violation of BIDI requirement 3"
+],
+[
+"ིאׁẛxା־ᾳ｡",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"µ͏٠n",
+"xn--n-lmb24r"
+],
+[
+"ß⁠­竮￹�ב-𑂺竮",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"ςেſ豈当֑Σx",
+"xn--sx-ubcb32u0wjw51o6m3c"
+],
+[
+"ÿａ豈̀١﻿",
+"xn--a-jha45m4xf785t"
+],
+[
+"𑂙۱µᅵ𝅦Ö֑",
+"xn--nda33lizbf0bv8z7g78arbvj"
+],
+[
+"Σׂ̛-𑂺𝅥竮豈ᾀ̈𑂙Äſ́",
+"xn----0fa17aw1d8xajbz4wd23eep3lp1lb4f2xglaj784s"
+],
+[
+"｡۱①١😀̈́ａ〫େּͅ‎b",
+"!UnicodeError: label empty or too long"
+],
+[
+"�㈀",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"ׂ￹Σା。𑄭​AאᄀΩx｡𑂙",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+" 。0。",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"بུ",
+"!UnicodeError: Violation of BIDI requirement 3"
+],
+[
+"가ᅡ⁠‏ᄀ️-㛼ςſẛ9",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"c．㌀𑄭-\u0000̈́",
+"c.xn---\u0000-9tb1a1849csga8bvt2133o"
+],
+[
+"n̈CxᾳﬁÖ־",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"C𝅦̓ ÿ9",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"-zµ̨́9AA",
+"xn---z9aa-7ed6y95b"
+],
+[
+"😀ａ",
+"xn--a-iv3s"
+],
+[
+"．竮．nᾳ〫ZÖ｡㌀Σ",
+"!UnicodeError: label empty or too long"
+],
+[
+"️⿰Bב",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"︀ ٠​当",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"Z𑂙Åµc̈ᄀΩ-ÅA㛼",
+"xn--zc-a-qoac149adtbodp15mst10d7bju"
+],
+[
+"�̧C⼀9",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"n当̛0Ö́B",
+"xn--n0b-tna92xne5417d"
+],
+[
+"Σ͏ẛା­㈎-n⼀z-｡̨",
+"xn--()-nz--90e434mzt4bks1g4c1j.xn--pta"
+],
+[
+"ͅﬀCא︀𝅥﻿ᄒς.̈",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"️C½𑄭",
+"xn--c12-1g7aq202n"
+],
+[
+"־͸‎̣0ྀ",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"ﬀׁ",
+"xn--ff-mkd"
+],
+[
+"̈́Z㈀‎̨〪ᄒ",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"𝅥ͅבａBÅCA😀א㌀c",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"z⁠½㈀ſ-｡",
+"xn--z12()s--vu1ap88n."
+],
+[
+"︀y",
+"y"
+],
+[
+"｡­ᅡ ẞྀେ­ା",
+"!UnicodeError: label empty or too long"
+],
+[
+"à̓́xéﬀ①İ ׂ֑־᠋ྀ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"بᄒᆧb｡̣",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"😀١-া-͏ب​ཱ֑nﬀ️",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"〪-Cا",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ְᆧ当Äς̛",
+"xn--4ca84inos5du3yhy3i"
+],
+[
+"ᾳ-zx",
+"xn---zx-nxc4b"
+],
+[
+"9A．ᄒ.­٠𝅥̀ẛ",
+"9A.xn--hqd.xn--ksa14o073ajx11b"
+],
+[
+"בְ𑄭̀｡בZ-CͅxÅ",
+"!UnicodeError: Violation of BIDI requirement 3"
+],
+[
+"üµ︀𑄭ب١େب̣ẞ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"--x︀--ıᾀᆨΣ",
+"xn----x---r4a056bkc979n741a"
+],
+[
+"9Ä㈀当𑄭",
+"xn--9()-qla537r4h1iom3l"
+],
+[
+"​𑂺.𝅦〫İ",
+"xn--f50d.xn--i-9bb0875a7033a"
+],
+[
+"nB😀ᾳ­‏0ְᄀnéａ⿰",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"ׁ‎",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"-.｡",
+"!UnicodeError: label empty or too long"
+],
+[
+"​ᾲÅCᆨ֑b竮",
+"xn--cb-xia77zw2ct02az8v0z0o"
+],
+[
+"Σ�Z�㈀ᾀ。Ａ",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"　𑄭⼀éxÄx⿰。ᾀת",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"ְᾳ䗗ת",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"㈀ᄒCྀ〪ͅZ͸a",
+"xn--()cza-ozd76b719ew8cgfv184a"
+],
+[
+"㈀ ẛ",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"｡ς",
+"!UnicodeError: label empty or too long"
+],
+[
+"ᄒ�Aİ٠xAµ⼀𑄭⼀µᆧ",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"͸ＡZａ",
+"xn--aza-4qc"
+],
+[
+"⁪ı۱x힣．ب𑂙‎.䗗𤎫ﬀ",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"ཱAB",
+"xn--ab-4mj"
+],
+[
+"ᄒız．à𝅥ᾳ。　‎",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"가�ְ",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"当̧竮xେ䗗䗗­가",
+"xn--x-2db553d2p5ea145ybh4bcq4e"
+],
+[
+"B𝅦ſ︀̀Ä͸B豈̨😀。ß",
+"xn--bsb-rla31y6g0t7968f3qrwmrmc.ss"
+],
+[
+"ᾀㄱÖZ᠋",
+"xn--z-0ga43sq2u7pq"
+],
+[
+"︀-ᾳ⁠́",
+"xn----vlbf"
+],
+[
+"｡ZΣß--ା-́豈",
+"!UnicodeError: label empty or too long"
+],
+[
+"ÿ.A‏ᅵ𝅦𤎫ß㛼اི",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"𑄭㛼ſ　ᄀ",
+"xn--s -31n5279s817k"
+],
+[
+"ᾳ豈Ω̈́א0ς̈",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"⁪ᆨ",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"㛼㌀​éﬁ̈́当.",
+"xn--f-9fa795tylqpfa0b5sz773agpw6b."
+],
+[
+"0",
+"0"
+],
+[
+"B۱⼀ᅵİy⿰0͏Z",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"㈀̨ᾀB𝅦",
+"xn--()b-1hc93e413d4mwuk80f"
+],
+[
+"﻿。．�㌀-ıA︀",
+"!UnicodeError: label empty or too long"
+],
+[
+"-㈎竮｡",
+"xn---()-ze6hi81s."
+],
+[
+"בz-ς-️͏ſ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"İé",
+"xn--i-bga93n"
+],
+[
+"İΣnn ı",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"‏̀竮㈀-x",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"𤎫힣｡C̣",
+"xn--kbou109a.xn--c-vdb"
+],
+[
+"ﬀ",
+"ff"
+],
+[
+"A豈𑂙ା‏䗗েÖͅ\u0000￹",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"⼀𤎫n",
+"xn--n-uc2aw85a"
+],
+[
+"ςେ͸。​̓z",
+"xn--zva3m05t.xn--z-xcb"
+],
+[
+"aΣ̀µΣᾳ𤎫",
+"xn--a-vbb54c6an4bc6991k"
+],
+[
+"א͏〫µཱ‏",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"ᅡxা〪BᆧC𑄭éZ\u0000᠋𑂙ᄒ",
+"xn--xbcz\u0000-dsa839m7zndua5v589xb3w4a4tb"
+],
+[
+"𑂙.힣⁠ᾀZ⁠ᄒ",
+"xn--h40d.xn--z-fmb663hqrnoz1t"
+],
+[
+"﻿ב㛼Σᾳ𤎫ת〫À竮",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"CÖ́",
+"xn--c-1ga38m"
+],
+[
+".µାx〫Zẞ。Σׂ​­",
+"!UnicodeError: label empty or too long"
+],
+[
+"̨ᾳᾳÄſᄒbAAx㌀",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"C͸​​ﬀ̛",
+"xn--cff-lgc67b"
+],
+[
+"힣힣️-Á⁠️￹א𤎫ུ",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"㛼。େת",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"אب‎",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"y￹。n가﻿ͅ\u0000ᾳ豈豈̨.́",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"ᾳ힣͏-Cא当",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"͏가ß﻿",
+"xn--ss-hs1i"
+],
+[
+"ßྀ。א．ུ",
+"xn--ss-hoj.xn--4db.xn--ned"
+],
+[
+"。A。ᾀ.㌀᠋ẛ-بC⿰〫",
+"!UnicodeError: label empty or too long"
+],
+[
+"😀ａ9�ᅵ̛Ä-ׂ̈ᾳְ．",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"bᄀ豈B.a①㛼İZ⿰בſ",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"n.㌀ㄱ⁠̣ㄱẛ⁠‏-",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"aּ。½᠋ͅেب",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"-B̈́ẛ½⁠Å",
+"xn---b12-toa153anbx311bitd"
+],
+[
+"ﬀ①．ᄒ",
+"ff1.xn--hqd"
+],
+[
+"ZＡ\u0000｡Z­­ͅ-",
+"za\u0000.xn--z--09b"
+],
+[
+"zB㛼．",
+"xn--zb-d275b."
+],
+[
+"ﬁ-n-ে̓ſ١-­",
+"xn--fi-n-s--1ke927er6i"
+],
+[
+"㛼-",
+"xn----s55t"
+],
+[
+"ུΣ۱ᇂ͏n־-üẛ｡",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"〪䗗0�豈େ〪\u0000n😀",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"。ּ̈́C𝅥µz۱",
+"!UnicodeError: label empty or too long"
+],
+[
+"aི",
+"xn--a-xig"
+],
+[
+"豈〪",
+"xn--w7jw78y"
+],
+[
+"𑂺̣n",
+"xn--n-udb8518r"
+],
+[
+"．֑ᇂİ〫竮ᇂ١ü①͸B",
+"!UnicodeError: label empty or too long"
+],
+[
+"́nA．。-ᅡͅ当é",
+"!UnicodeError: label empty or too long"
+],
+[
+"A｡䗗ּ١Abᄒ￹",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"ıẛàC .x\u0000￹",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"c0㈀z̀",
+"xn--c0()z-4ed991w"
+],
+[
+"̀𑄭〫｡.",
+"!UnicodeError: label empty or too long"
+],
+[
+".xÄ᠋-١𑄭",
+"!UnicodeError: label empty or too long"
+],
+[
+"ে̓",
+"xn--3sa545a"
+],
+[
+"️BςZÄְ́Å�。ׁେ㈎㈀",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"ᅵᾲß",
+"xn--ss-b9b902lgqq"
+],
+[
+"ͅ䗗à𝅦Źཱﬁ־b",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"½Z豈𝅥ı㛼竮竮ZAx",
+"xn--12zzax-r9a1574d6b9ja7760cxk94dtmof"
+],
+[
+"豈́zི",
+"xn--z-wbb076gj19j"
+],
+[
+"竮᠋̛-½­",
+"xn---12-igc1448a1mzi"
+],
+[
+"ẞᇂ̀⁪Σς۱ᄒ😀〪〪ᄒ",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"́y-",
+"xn--y--7tb"
+],
+[
+"ᇂ️ͅ־。بBﬀ㌀",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ς�ׁ𝅦",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"｡㌀ཱ̣Ωᆨᅡ־〫ᆧ｡",
+"!UnicodeError: label empty or too long"
+],
+[
+"ת竮ׁ𤎫⼀‏C",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"。ᾀᄒ﻿ᆨ当〪𑄭⁵x．CıC",
+"!UnicodeError: label empty or too long"
+],
+[
+"B-é当⁠Z٠",
+"xn--b-z-cma011eck8l"
+],
+[
+"豈⁠xׂ",
+"xn--x-7gc6244h"
+],
+[
+"ㄱ｡𝅥ﬀßCbཱΣ-",
+"xn--ypd.xn--ffsscb--bqf320yxj11h"
+],
+[
+"͏Ω",
+"xn--bya"
+],
+[
+"ſß­ུͅ.C️𤎫ାü",
+"xn--sss-nyc921m.xn--c-eha199e302d"
+],
+[
+"ςÖ͸9〫-٠.́",
+"xn--9--rna423a2mg5mpv5h.xn--lsa"
+],
+[
+"̛Äᾳ〫.-𤎫．⼀ſ́​ı",
+"xn--4ca74i5m6a8258b.xn----vc2a.xn--cfa7f888x"
+],
+[
+"٠Σ当😀̓︀াB𑂺ａ",
+"xn--ba-rvb71el5h3vgm55p81umwhzo"
+],
+[
+"b竮​̈́",
+"xn--b-xbbu3363j"
+],
+[
+"-①ſׁ⁪",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"豈ı‏ུ",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"𑂙א①תZẞ ᅵ١",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+" Z",
+" z"
+],
+[
+"9。nn⿰.ς⁪̀ᾳ",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"Σ١",
+"xn--4xa45k"
+],
+[
+"B᠋𤎫",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"́9",
+"xn--9-wbb"
+],
+[
+"­éାּ",
+"xn--9ca48v3uf"
+],
+[
+"İ｡᠋Σא𑄭ְ͸Cུاn",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"가Ćେẛ。ིུ",
+"xn--4da263cf3pmu7k.xn--lede"
+],
+[
+"Ως̀nبC\u0000̀︀Z︀٠Ａς",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"İ⁠䗗Å٠̈́́㛼．⁪̣",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"️﻿ת",
+"xn--veb"
+],
+[
+"͏B⁵C𑂺。xͅ",
+"xn--b5c-xt1u.xn--x-gmb"
+],
+[
+"ּאͅ豈Ä.",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+".豈0۱　Cß̛ς　ׂ̓בת",
+"!UnicodeError: label empty or too long"
+],
+[
+"́가",
+"xn--lsa0467f"
+],
+[
+"ᄒᾳΣ́Σ\u0000",
+"xn--\u0000-wbb14c6a0cb859u"
+],
+[
+"Σ͸가᠋ςྀüµ㈀",
+"xn--()-wka75w0jjbb451v38c8r35c"
+],
+[
+"〫́­nſé--㈀ßାּ竮ཱ",
+"xn--ns--()ss-c1a174c71ioyrl1mpjfm95lnf3l"
+],
+[
+"ü︀àZ9͏-￹ß￹ᾀ﻿̀ᄀ",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"ÖyתB9",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ا.㈎。A",
+"xn--mgb.xn--()-is1i.A"
+],
+[
+"Zccａ⿰",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"Å当ẛübé",
+"xn--b-1fan8ex39qxj0f"
+],
+[
+"豈ᆨᅵ̈ÿ-当㛼．ﬁ﻿𝅥àا",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"。͸ְn.｡ᅵ",
+"!UnicodeError: label empty or too long"
+],
+[
+"n̓힣ب㈎Ａß",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"اﬀ䗗",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ᾳCÅſᆧnB᠋｡ུ́",
+"xn--csnb-qoa804bvb959o.xn--lsa784d"
+],
+[
+"〫ת",
+"!UnicodeError: Violation of BIDI requirement 3"
+],
+[
+"ᾳ١‎A⁵⁠",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"😀．ཱ̀",
+"xn--e28h.xn--ksa384d"
+],
+[
+"aÿ.ᆧ⁵Äب",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+" ཱ-ା",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"-⁠ཱ𤎫㛼｡ỵ̈াׁ",
+"xn----vig4221b5w14a.xn--ssa80lr1ew62a"
+],
+[
+"ÿ𑂙ᇂnµ竮‏͏︀0",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"ͅİÄ̛­٠️",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"ü𝅦ب̓⁠⼀Zཱ᠋｡",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"̣a⁵‏̛־𑂙竮",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"。ÿà㌀ᇂ㌀ା-bıÿ",
+"!UnicodeError: label empty or too long"
+],
+[
+"-ſ竮ÿ.当̀ſ﻿",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"⁠䗗ᇂ-",
+"xn----qhh5172b"
+],
+[
+"⁠-힣µ­︀⼀CΣב．ς-",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"BＡ-｡Ä",
+"ba-.xn--4ca"
+],
+[
+"．ü￹ାAａµ𑂙",
+"!UnicodeError: label empty or too long"
+],
+[
+"0B豈ᾳ̣b𑂙ᆨ．ᆧZ",
+"xn--0bb-hhc32epb077ngh8tl46i.xn--z-6fh"
+],
+[
+"େ．ᾳxা̀bx0㈎-㌀ẞ",
+"xn--3ic.xn--xbx0()-ss-5hf95q0c841hvo8jkqapes5a9728o"
+],
+[
+"-٠ͅ-",
+"xn-----09b92y"
+],
+[
+"Z。︀​⁵-︀",
+"Z.5-"
+],
+[
+"ᆧᆨİᾳA当̀ẍ́ µ",
+"xn--ia -hdcf7a99h3b5a5376ala2370bdw6n"
+],
+[
+"ᅵﬁ9㌀z־cÅ〫㈎ΩBେ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"⁪﻿̀﻿ְａ-c⁪াa‎。",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"ΣÄͅ｡ıاְ𝅥",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"𝅥েᆨͅ䗗ᾳ",
+"xn--mxapb113df2kkj4gkx92a"
+],
+[
+"\u0000ÿ䗗😀0⁵େ① ାAà",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"-ᅡ.䗗ᆧ。￹⼀بཱ",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"־ׂ竮İᾀ0͏ּﬀC〪ı",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"Äａ︀nx​ᅡÄ‎͸ﬀ�Σ",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"ְ㈀〪ּ｡͏️ᄒཱཱ",
+"xn--()-1le7d303hwo5c.xn--keda36j"
+],
+[
+"︀ཱx",
+"xn--x-uig"
+],
+[
+"〫。𝅥0⁪̨️۱Aͅςﬀ",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"Ä①nᾳZx-ᅡུZ가｡",
+"xn--1nzx-z-9ta258ccc118n6oen987c."
+],
+[
+"b｡n",
+"b.n"
+],
+[
+"Öا١ᇂᄀ́",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"́١Σ- ে㛼ᾳ𑄭େᆧx",
+"xn--- x-jdc69fnbvdv82a25i12d62wvo73eyt3v"
+],
+[
+"。́͏ְͅZㄱ-־",
+"!UnicodeError: label empty or too long"
+],
+[
+"-�😀ıᅡ 。𑂙当Zſ️àÖ",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"Ａᄀᄀ​µx\u0000 ",
+"xn--ax\u0000 -lnd984ra"
+],
+[
+"ུς豈େxּ",
+"xn--x-zmb03me1jxwfh22t"
+],
+[
+"ZÄµᾀ\u0000ᆨ",
+"xn--z\u0000-via410aoa005selv"
+],
+[
+".ᾀÿ̨̈́ÅZ㛼ུ",
+"!UnicodeError: label empty or too long"
+],
+[
+"nn｡。힣　",
+"!UnicodeError: label empty or too long"
+],
+[
+"ßzཱZ⁵当Cÿְ֑া\u0000ב",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"۱⁠㈀-️ａ-9ུ̛﻿ᅵ",
+"xn--()-a-9-u2d369eruu8qd8ob"
+],
+[
+"䗗µְㄱ㛼̨0①",
+"xn--01-kxb50de2fq20alu3h6et1b"
+],
+[
+"א㌀ÿིͅ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"豈⼀ς­בΣ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"Å‏Z⁠𝅦‎😀",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"️",
+"!UnicodeError: label empty or too long"
+],
+[
+"㛼ে。䗗",
+"xn--46b1918x.xn--bcq"
+],
+[
+"𑂙ᆧC〪𑄭בﬁཱͅ-豈𑂺ß",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"̀豈",
+"xn--ksa2041e"
+],
+[
+"ㄱּ֑.-𤎫😀ᄀＡ̈́͸",
+"xn--ccb9f160b.xn----0fa73nvnt27cuw5e2mx0b"
+],
+[
+"B־àςב̛-　",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"- ­",
+"- "
+],
+[
+"가üß̈Σ̈́​𝅦",
+"xn--ss-wka48r8aa22kh223ff33s"
+],
+[
+"A ßאéẞ.‎．〫",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"Ωnི᠋ᅵ当",
+"xn--n-cnb070g43bfv0o"
+],
+[
+"😀µĄ",
+"xn--2da30lm214e"
+],
+[
+"Z. 𝅦֑‎½ςB",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"ᆨᾂְzB",
+"xn--zb-3id963j9hqiua"
+],
+[
+"𑂺Z\u0000힣é豈0Zznä́xẛ",
+"xn--z\u00000zznx-bxa4b942bts5gcvupgzih69kg"
+],
+[
+"⼀",
+"xn--4gq"
+],
+[
+"当Σà½",
+"xn--12-iia960arw5c158e"
+],
+[
+"ςB͸ς",
+"xn--b-qib7tc"
+],
+[
+"᠋İ",
+"xn--i-9bb"
+],
+[
+"x.𝅥½Cبxאſב",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"ְ́𤎫　yི۱-٠١ςA",
+"xn-- y-a-uvc18iq0gmtbja15lg84cuh7l"
+],
+[
+"ׁ",
+"xn--pdb"
+],
+[
+"̈́①C͏ᆧ",
+"xn--1c-7tb1a238p"
+],
+[
+"-ͅc￹｡﻿ྀİ⿰üÖ｡-．",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"-üZᾳüÿ．-axÿׁ",
+"xn---z-xkabp252bvb.xn---ax-voa402d"
+],
+[
+"ᾀa﻿Z֑ͅᆧ〪̈Zᾳ",
+"xn--azz-eec06fibcd753bb03b0x4ayb7b"
+],
+[
+"︀Å． ̈́µ٠㌀9א.。。",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"当C-\u0000ཱ😀İ",
+"xn--c-\u0000i-twc081qrt1k1du4a"
+],
+[
+"竮　ུ.٠豈当ͅب",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"0\u0000",
+"0\u0000"
+],
+[
+"ᾳΩ𑄭​üµ.",
+"xn--tda99kyan7dv354v."
+],
+[
+"ে😀．ẛᇂ̈‎.．ü١ྀ",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"가Cx̀ ",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"n｡بx㈎̛̈﻿Öبzz",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"̣。㛼",
+"xn--kta.xn--j74i"
+],
+[
+"．｡n0xZ-ͅ豈𑄭",
+"!UnicodeError: label empty or too long"
+],
+[
+"竮בཱ。𝅥﻿ׁ ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"A⁠nᾀ-̀",
+"xn--an--idc73gc11j"
+],
+[
+"٠ ᅵ᠋ᄀྀµﬁΣ힣𑂙︀.",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"ׂÄ豈b­ᇂ",
+"xn--b-zfa158af3o2k3m"
+],
+[
+"µ ା�̧x0ུᾳ",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+".​ི̛⁪ü­a　𑂺ב-",
+"!UnicodeError: label empty or too long"
+],
+[
+"️Ａ̈ς̓｡ב ．aς",
+"!UnicodeError: Violation of BIDI requirement 3"
+],
+[
+"㈀ׁ",
+"xn--()-mkd826i"
+],
+[
+"াıCZ",
+"xn--cz-gpa968f"
+],
+[
+"٠．A͏̣C̈́",
+"xn--8hb.xn--c-xbbu273z"
+],
+[
+"̧x。️-½x가힣竮nxে",
+"xn--x-2db.xn---12xnx-gun7104a5b0moc2d5kqe"
+],
+[
+"Cᇂ⁠𑄭ׁᄀn-‎㛼",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"。𤎫ְ﻿א⁠䗗xא",
+"!UnicodeError: label empty or too long"
+],
+[
+"‎ᾀ͸\u0000ᄒ가-ׁ̨ﬀ",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"当̨֑µ︀9\u0000︀．",
+"xn--9\u0000-kxb60di7et11t."
+],
+[
+"᠋C",
+"c"
+],
+[
+"ׁ͏0ᅡ﻿ÿ־豈⁵͸︀𑂺‏䗗",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"￹٠-",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"ͅͅᾳ。。.-️㈎𤎫",
+"!UnicodeError: label empty or too long"
+],
+[
+"㛼ا-㛼",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ÿſ̨١͸ᄀààת〪。־µא",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ㄱ𝅦Öbבnᾳ．ü𑂙",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"xᄀ〪ς-。x",
+"xn--x--vbc966kzx0b.x"
+],
+[
+"Ö️ıx",
+"xn--x-0ga1p"
+],
+[
+"　ͅבུ̣\u0000BÅ️ Äᅵ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"Ä­Cେ",
+"xn--c-zfa290f"
+],
+[
+"᠋竮ﬀ𑂺ᆧׂ豈͸ıſẞ豈ཱ",
+"xn--ffsss-q9a777bx9fqm3axrfls28a12tbga49691c"
+],
+[
+"AׂBüאn⼀",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"cx",
+"cx"
+],
+[
+".́ᄒͅ­𑂙䗗̨�ÿب⁠　ᄒ",
+"!UnicodeError: label empty or too long"
+],
+[
+"豈̛᠋㈀",
+"xn--()-gwb343lrn9l"
+],
+[
+"Zẛ",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"᠋-⿰y⁵",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"豈😀ü",
+"xn--tda3342ef1rl"
+],
+[
+"x̛Ａ",
+"xn--xa-hwb"
+],
+[
+"㛼­C\u0000̛̀̀ÿµ9́.ﬀ",
+"xn--c\u00009-uoa87waj7rw9c2y180a.ff"
+],
+[
+"Å가①ᾳ．�⁵اİAB⼀zা",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"ͅａা。µ̧㌀0-ְn־",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"᠋ς̈́ſ̀㈀-",
+"xn--s()--qvce2cz9hv09d"
+],
+[
+" 。͏µ⿰-cxẛ̨𑄭",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"Ö۱ᆧ٠C⼀𑄭㛼️。⁵𑄭",
+"xn--c-0ga272btqao24bqi2g9rtowzzo.xn--5-577i"
+],
+[
+"-⼀",
+"xn----0n6a"
+],
+[
+"ÿÄا",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"̈。̓①�C𝅥Z.֑-𑂺͸⁠",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"𤎫nµ١ß⼀zµς0Äְİ͸",
+"xn--nssz0i-fua194bc3ahtd8f105auuch080bkt8a"
+],
+[
+"ı⁠ẞבᆧ0",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ﬀB",
+"ffb"
+],
+[
+"İ‎ּ̀aְת",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"ͅে9",
+"xn--9-fmb467b"
+],
+[
+"େͅ㈀当￹�．ı\u0000C",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"-̈́",
+"xn----xbbu"
+],
+[
+"בେ㈎。̈́ᅵ-Ö̀",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"Zᇂ½ᾀ̓᠋ི",
+"xn--z12-mrm53shv2avjap7e"
+],
+[
+"ﬀ-̧اাnב",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ı",
+"xn--cfa"
+],
+[
+"͸̀ب-Z⁪ᅡnü。-Cß",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"ཱ。া",
+"xn--ked.xn--v6b"
+],
+[
+"ྀ〫-᠋y",
+"xn---y-foj699y"
+],
+[
+"ͅµ𝅥䗗ା",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"ᆧב",
+"!UnicodeError: Violation of BIDI requirement 3"
+],
+[
+"nx١-ᆧ㈀Σb䗗̛ͅ",
+"xn--nx-()b-u2d77jscq84avw6ahwbu909a"
+],
+[
+"C�ᾳ۱٠େΣ",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"᠋-ZC",
+"-zc"
+],
+[
+"Öxུ̀ାaa‎",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"䗗｡A𑂺½",
+"xn--bcq.xn--a12-pt0a7967l"
+],
+[
+"ب�ı.y-A",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"9xz︀́㈎。� ",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"⿰。‎‎̈éּᾳְ‎ͅZ　",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"-ׂ̈̀́ſ‏当A。ᇂ䗗b",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"aCׁyẞ𝅦ͅbུ",
+"xn--acyssb-fze072bww2aio24h"
+],
+[
+"x竮­xZxאב",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ͅA0⁠েZc￹",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"⁠竮̧-ςc",
+"xn---c-hxb93du078b"
+],
+[
+"-z٠ n",
+"xn---z n-6eg"
+],
+[
+"Z豈Bİ　〫̈́‎",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"㈎zａ𤎫͸b-x⁠",
+"xn--()zab-x-37e8209lbbuj"
+],
+[
+"ིͅn﻿େ𑂺--ᆨ",
+"xn--n---kyc587g3igm9dg519d"
+],
+[
+"̀①️",
+"xn--1-ubb"
+],
+[
+"︀ে．İᾀ",
+"xn--46b.xn--i-9bb84c168f"
+],
+[
+"-ᾳZ竮͏C",
+"xn---zc-oxc4b4761l"
+],
+[
+"ͅ䗗̧㈎﻿︀ᇂ〪۱︀́",
+"xn--()-9tb3m32a43m1zwht9cq4yc126l"
+],
+[
+"ᆧᅡ",
+"xn--qsd3l"
+],
+[
+"ে𝅥̀İ．",
+"xn--i-ubbw320eu403d."
+],
+[
+"️가� ",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"　nz｡ᇂB-",
+" nz.xn--b--y2k"
+],
+[
+"𑂙n｡ᾳΩxبZ־",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"️́ı-é.",
+"xn----bga8s99d."
+],
+[
+"ְａㄱ-.Bᇂ־µͅב",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"Äাy　ི",
+"xn--y -uia871gw8g"
+],
+[
+"-�͸̛àx",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"⿰C̈́͸c￹ᅡاxç -",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+" ",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"0①豈￹µ̛ﬁ",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"-Öে︀C䗗CéB٠",
+"xn---ccb-dpa9e932c7ygu14o"
+],
+[
+"c‏zུ｡‎́z。〪",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"y｡C",
+"y.C"
+],
+[
+"⁵͸⁠︀",
+"xn--5-qib"
+],
+[
+"⁪。⼀­͸­ׂאüﬁ̧㈀�",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"￹㌀​x֑",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"̀ᅡ豈️েü䗗x﻿c⁪ུ",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"Cאאbc-a⼀Σ䗗- -",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"①ᾀx\u0000䗗Å‏①ㄱ",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"Σn.̀ﬀ",
+"xn--n-zmb.xn--ff-4tb"
+],
+[
+"üz竮Å̧֑ςÖبC　A-̧",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ᅡ⁪àÖ𑂺𝅦à١",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"〪。𑂺ᄀ〪ẛུ̓B",
+"xn--w7j.xn--b-xcb026giqbky5arfztn26a"
+],
+[
+"A😀xnZᅡ",
+"xn--axnz-owr39984b"
+],
+[
+"à￹ͅ‏᠋",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"힣̈́𤎫䗗Äµ㛼",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"̈́͏̈́Ä",
+"xn--4ca59ha0ab"
+],
+[
+"ᆨᅵ豈豈̣ା．֑́ａ竮．-",
+"xn--kta462bllf2fk729ca.xn--a-wbb18qq04r.-"
+],
+[
+"Σ竮䗗",
+"xn--4xa6878a4o2a"
+],
+[
+"̈́aİᾀ⁪ſ当0C",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"ςཱ̈́．ZCᆨΩ䗗｡",
+"xn--lsan47cy78a.xn--zc-fcc713l0m4e."
+],
+[
+"😀ſ￹Zᄒ⼀ÖΣب᠋ּＡᇂ",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"ে️𝅥�Z｡ᇂ̧̣େ⿰",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"ུᄒ½‏̨̓ͅü．-ẞZ᠋",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"-힣㌀İÄ-⁵",
+"xn---i-5-moa593a7y4iyiawc5vm252m"
+],
+[
+"üßᄀ①ে。",
+"xn--ss1-goa273i6qk."
+],
+[
+" ে￹̣",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"Aاà́ſ0豈ب۱àᆨẞেÄ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"İ־．​ᇂ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"﻿̈́ſ⁠̨Ａ〪。ßB0",
+"xn--sa-7tb1a6n787y.ssb0"
+],
+[
+"ͅ．ᄒÿ½﻿zİ⁵⁠n½",
+"xn--uxa.xn--12zi5n12-x6a813cyz0c1d1bha"
+],
+[
+"㌀﻿　ᅡ㈀é힣",
+"xn-- ()-dma707ruqaf46oyiawc5vw252m"
+],
+[
+"-⿰b𤎫۱ẛ0ᾳ",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"️　。ßᆨ᠋ςa｡-｡xে",
+" .xn--ssa-rzc898o.-.xn--x-04d"
+],
+[
+"ب­️",
+"xn--ngb"
+],
+[
+"9éxେাücּΣé",
+"xn--9xc-bmac6i29tote0vlj2d"
+],
+[
+"⼀େ⁪۱½cᆧبᇂ豈",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"𝅦̓ẞᾳᾀ-",
+"xn--ss--lfc60fnba7796cx960d"
+],
+[
+"Å᠋当͸­ב䗗ᄒ⿰",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"ᄒxＡ𑂙Ａ\u0000ּaA",
+"xn--xaa\u0000aa-exh523ucv93c"
+],
+[
+"。ᾀ̈́͸​᠋ǹ豈Z䗗ᄒͅ",
+"!UnicodeError: label empty or too long"
+],
+[
+"ב㛼ྀا．̨ᄒ‎া｡豈Z㈀",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ᆧ",
+"xn--qud"
+],
+[
+"｡-ྀ当Σﬀ̀",
+"!UnicodeError: label empty or too long"
+],
+[
+"­Ä𝅦〪ﬀ֑zÿ½㛼 𝅦ᾳz",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"̨가-",
+"xn----lxb0104o"
+],
+[
+"٠̧A.㈎가竮n当",
+"xn--a-2db88v.xn--()n-zf3fz62jo32dba"
+],
+[
+"가͸",
+"xn--zva1047f"
+],
+[
+"ａ⁵­y当CẛבÄᅡ-",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"اBx̓⁵ Zাְ⿰ᄀ",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"﻿İ9ßxᾳßB̈́ᆧ־½",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"⁠ͅﬁ́",
+"xn--f-jga06s"
+],
+[
+"--�ᄒCاᄒ가-٠ａß",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"᠋xᾳ",
+"xn--x-zlby"
+],
+[
+"١̨️ａ㈎ı0⁠େ�가",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"ᄒ̨া㌀豈ାͅ䗗当C͏〪ᾳ",
+"xn--c-4db62b4ac653g2uc7rr9g2eg8a7lrd8zl293ap8rc1z4i"
+],
+[
+"𤎫．-竮Ź",
+"xn--kbo.xn----loa7914g"
+],
+[
+"𑄭ᾀ-̀٠ে豈︀z�AnC",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"㛼½Σେc😀Σ",
+"xn--12c-rzcb656isy9akl03edlwb"
+],
+[
+"️x．ＡAཱ-aا͏힣ßﬁ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ᆧc〪ΣÅµ竮⼀c̀　",
+"xn--cc -ula01yg6amb044run1dnm4c1y8e"
+],
+[
+"-ıׂ𝅥ẛ͏B。c",
+"xn---b-jua959cto5b1m59c.c"
+],
+[
+"Cᄀְ̈́ÅnüA️Ａᇂ",
+"xn--cnaa-qoa3lq4mub302bo16ah2b"
+],
+[
+"́竮。᠋ﬀ。",
+"xn--lsa8832d.ff."
+],
+[
+"Ä́힣Σ̣ 𑄭︀힣",
+"xn-- -zfa73n5d56aj214gda3598i"
+],
+[
+"اΩ．㛼͏̀nུ֑̈́‎ẞ䗗",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"〪a㌀ཱ̓͸Aſ豈",
+"xn--aas-mfc91cf70dml6cq1a1j3c7wn161g"
+],
+[
+"𑂺־-া̛ÿ⼀̛ᾳେ-́",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"𑄭µ\u0000⼀竮͸ׁA㌀̛.B",
+"xn--\u0000a-kgc77b8mz0jc52j1ja3c7wf98zon5fykwt.B"
+],
+[
+"ſ᠋ᆨyC𤎫­ְᾳı．̀ςſ",
+"xn--syc-lua313anby7uj26aj26h.xn--s-ubb99c"
+],
+[
+"\u0000ᆧᄀ--ı𑂙ུেà㛼㈀µ",
+"xn--\u0000--()-tqa08c16nynqeznm8dha67ss044n7klz"
+],
+[
+"-.ᾳ̛ẛ9",
+"-.xn--9-edb36b6a355z"
+],
+[
+"ı۱ᾀا⁵۱Ay𑄭",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ü-C豈̈ᾳא𝅥⿰ᾳ㌀ß.",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"١-‎־½b̀בΣ-­힣",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"ſ",
+"s"
+],
+[
+"ZB̀ᆨ㈀",
+"xn--zb()-rvc916st7a"
+],
+[
+".㌀😀٠-ᆧ.᠋֑.",
+"!UnicodeError: label empty or too long"
+],
+[
+"ྀ䗗ب",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"竮0😀️٠ÖΣ",
+"xn--0-1ga56sowdn96t1vpu"
+],
+[
+"-㛼",
+"xn----t55t"
+],
+[
+"µſÄב-⁪ᆨ̀ ᾳᇂ㈀",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"ا-ב㛼ে̈Σ.̛‎",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ା9A\u0000ᾀ힣ẛﬀn",
+"xn--9a\u0000ffn-dze015m4t4bnkbn945i"
+],
+[
+"٠̈́ା́",
+"xn--lsaat735acyh"
+],
+[
+"ᾀẞ",
+"xn--ss-z9b540z"
+],
+[
+"א̈́ᅡ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ᆧＡ‏",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"xେ㛼­ᄀ︀-",
+"xn--x--m9i677do494f"
+],
+[
+"①-c-．ᄀC",
+"1-c-.xn--c-n5g"
+],
+[
+"　〪᠋µ",
+"xn-- -mmb5325a"
+],
+[
+"。‏当竮Cxa",
+"!UnicodeError: label empty or too long"
+],
+[
+"אCᾳ⁠．竮⁵᠋Äᾀ㈀",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"-㌀｡当",
+"xn----feu8e9a9p.xn--x1t"
+],
+[
+"İ",
+"xn--i-9bb"
+],
+[
+"েß9ᾳ͸",
+"xn--ss9-7qc8ztb453e"
+],
+[
+"‎.ẛµ͸",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"𑂙-b︀n𝅦",
+"xn---bn-2p1ud561e"
+],
+[
+"͸-ß.",
+"xn---ss-4qc."
+],
+[
+"ᄒᾳcּ𝅦ା．｡Ａᇂÿ",
+"!UnicodeError: label empty or too long"
+],
+[
+"ﬀ⿰z",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"᠋。־µାا⿰",
+"!UnicodeError: label empty or too long"
+],
+[
+"bB〪⁪ı﻿ᾀ‎",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"͏​.ᅡᆧ〫",
+"!UnicodeError: label empty or too long"
+],
+[
+"𑂺㛼ẞyyBׁᄀ⁵Å09 ſ",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"ᾳ̈ㄱ①েেא־​𝅥",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"-ﬁ𑂺",
+"xn---fi-xt1u"
+],
+[
+"া--z۱-ᾀ㌀𤎫",
+"xn----z--8md650ckxfbu5c1f7a4kaidqzz91r"
+],
+[
+"zB当",
+"xn--zb-bn3d"
+],
+[
+"̀ẞ½nẛn½𝅦",
+"xn--ss12nn12-uye9021ezlefa18525l"
+],
+[
+"ſ͏。힣۱。x᠋-竮ſ",
+"s.xn--emb5697h.xn--x-s-ye6h"
+],
+[
+"Z．ß",
+"Z.ss"
+],
+[
+"㌀ׂ‏",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"ᄀ。9½︀\u0000.𑂺ａſ｡9�①",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"İ㈎ſা̀ZﬁİA۱",
+"xn--i()szfiia-8hf7ei141kuqj6v94d"
+],
+[
+"Bᅡׂ😀ͅn",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"nn①̧ß⁪￹-ı힣ᅵü﻿",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"⁪େaÿnµ𑂙",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"-א。B-ÿ︀�",
+"!UnicodeError: Violation of BIDI requirement 3"
+],
+[
+"ְ​．̧̧‎ㄱ",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"ㄱ",
+"xn--ypd"
+],
+[
+"ᾀa가\u0000B̨ᅵ𑂙.̨",
+"xn--a\u0000b-2hc53en35divvu01xlh1g.xn--pta"
+],
+[
+"Ä竮豈ÿÅA A٠̛𑄭ְ͏া",
+"xn--a a-plaf9m84mdtghvbmwqno83a6eqbubx0a"
+],
+[
+"à́",
+"xn--0ca40i"
+],
+[
+"େ﻿-Ａ",
+"xn---a-r0g"
+],
+[
+"בz0x𑄭͸̧Ị̇̓ςཱı",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ᇂᾀ̓C",
+"xn--c-qhh263grf"
+],
+[
+"​",
+"!UnicodeError: label empty or too long"
+],
+[
+"Σתb𤎫",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+".⿰ᾳ",
+"!UnicodeError: label empty or too long"
+],
+[
+"ßେে⁠",
+"xn--ss-w2f94m"
+],
+[
+"̧Zà竮.Z当ᇂ େyÿ",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"𑄭־ÖÄ　",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"اÄ̀ẞ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ׂ-豈",
+"xn----nkd8688k"
+],
+[
+"ſ.־béﬀa。ུ竮z",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ͅÅ-",
+"xn----1fa58s"
+],
+[
+"nᆧ",
+"xn--n-7fh"
+],
+[
+"٠．ে-😀̧",
+"xn--8hb.xn----3db002cc098c"
+],
+[
+"​A⼀-①اẛ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ཱµy😀ᾳ",
+"xn--y-zlbyj890mbz20e"
+],
+[
+"١y．̀n𑂙𤎫😀ͅ️．x",
+"xn--y-9pc.xn--n-4tb55et25uq7wnpu1l.x"
+],
+[
+"̧᠋ְ〫ে.㛼ａn٠〪ͅͅ0",
+"xn--ota11k17eg56c.xn--an0-myca681bv10h65z0c"
+],
+[
+"ᆧתüxς-",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ུ-ׂ",
+"xn----7gc855e"
+],
+[
+"．ΣB.c. aß",
+"!UnicodeError: label empty or too long"
+],
+[
+"㌀9Z㈎﻿ᅡa‎z｡ᆧ ା-",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"া۱̛Aା-‎ᾀ⁠zẛb̀️",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"­-",
+"-"
+],
+[
+"﻿㛼üﬀΣ竮ᅵ",
+"xn--ff-hoa176ab30anl2owl70a"
+],
+[
+"ׁß⁪️Ö۱-",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"١ا̈́Åß𝅥0Ａ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"BB",
+"BB"
+],
+[
+"豈͏Öxת-‏﻿힣​㈀",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"া½­̛̣",
+"xn--12-iwb6a161eri9a"
+],
+[
+"̀.ſ㌀ུA",
+"xn--ksa.xn--sa-fnj134zpfa0b5s"
+],
+[
+"A︀️㈀𑂺̀",
+"xn--a()-idc230p1w46a"
+],
+[
+"Ａ",
+"a"
+],
+[
+"תΣᅡ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"Åͅ㛼Z ᾳ",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"ａᄒ̈́ᆧ𤎫﻿｡ͅÄ",
+"xn--a-xbbu984lmva714u.xn--4ca36l"
+],
+[
+"｡াאͅ。ᆨ豈à힣9",
+"!UnicodeError: label empty or too long"
+],
+[
+"-ᾀ𤎫xে9A．",
+"xn---x9a-5md514gsw2bwk2d."
+],
+[
+"가ᅡ̧｡̣",
+"xn--ota793e264j.xn--kta"
+],
+[
+"͏ب①̀｡ཱ𝅥𝅦éׂﬀ",
+"!UnicodeError: Violation of BIDI requirement 3"
+],
+[
+"̀𑂙٠",
+"xn--ksa24ox165a"
+],
+[
+".‎ׂß．aßببİㄱ",
+"!UnicodeError: label empty or too long"
+],
+[
+"A。︀｡｡Ö𑂺́́Ω①",
+"!UnicodeError: label empty or too long"
+],
+[
+" ",
+" "
+],
+[
+" -ᇂ",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"​0Zا竮",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"。𑂺̨̨̈à　z当ͅ-️",
+"!UnicodeError: label empty or too long"
+],
+[
+"ା̀ſ٠nÅ-ְz",
+"xn--sn-z-roa543azrgeqbl8w"
+],
+[
+"ÅA-ᅡİ😀9😀̣ᄒ̀-︀𝅥",
+"xn--a-i9--lra198atb2p078jyyag7340brp3cba"
+],
+[
+"　ାBּİ竮ZÄ﻿ ÿ̛",
+"xn-- biz -jra4qw3njfp2xd1qfq92a"
+],
+[
+"ְ￹.C​ㄱC．a",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"。",
+"!UnicodeError: label empty or too long"
+],
+[
+"️­",
+"!UnicodeError: label empty or too long"
+],
+[
+"Å．",
+"xn--5ca."
+],
+[
+"C ᇂé　xİ𝅦A-ת．",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"zx᠋Cn-䗗א힣힣䗗̧½⁠",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"Ａ­",
+"a"
+],
+[
+"当é𑄭־𑂙ାͅΩاେ竮 0",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"当䗗｡",
+"xn--bcq384b."
+],
+[
+"ıְ-µz。",
+"xn---z-gpa91xn7c."
+],
+[
+"a𤎫-בＡ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"㛼ᇂ�ų̈ 䗗ᅵ-Z𝅦",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"ΩcCZ",
+"xn--ccz-e0c"
+],
+[
+"①ᾀ־ẞᆧ｡́ㄱ㛼ÿ𑂺︀😀가",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"￹BB͏é-ב-C가ᅵ",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"𑂙ﬀ̀ÖzתÖ̓豈",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"اAে。A-\u0000া",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"a١ྀ-͸־Ä",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"｡͸ᾳC",
+"!UnicodeError: label empty or too long"
+],
+[
+"א٠-ǹBÖ̀.BC​",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"𝅦.ᅡ̀İᄒ⼀｡。",
+"!UnicodeError: label empty or too long"
+],
+[
+"İAﬀC",
+"xn--iaffc-7fd"
+],
+[
+"ςେୋ",
+"xn--4xa269ama"
+],
+[
+"�-𤎫ﬁ\u0000竮ᆨেı‎",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"︀͏ུ֑ב．ㄱ⼀",
+"!UnicodeError: Violation of BIDI requirement 3"
+],
+[
+"㈀0",
+"xn--()0-11n"
+],
+[
+"͸ᾳΣ᠋ᅵ䗗𑄭½",
+"xn--12-f4b2umb8c265lt80ae18f9i3u"
+],
+[
+"͸̈́ßſ͏当-xx㌀̀",
+"xn--sss-xx-gxdb6d58d9z24abnaxd40at956c"
+],
+[
+"n䗗֑x⿰𝅦ẞ豈😀-nାାب",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"9x〪〪́েାς",
+"xn--9x-9tb09e83tkkclu4ia"
+],
+[
+"y　𑂺-́͸",
+"xn--y --mdc90dj830k"
+],
+[
+"ẞB㛼C͏。ànاུ‎া͸",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"‎가〫．​ᆨﬀ㈎ׁ⁵-",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"-ཱ͸z⁠㈀zé",
+"xn---z()z-fsa496bt73aygd"
+],
+[
+"。µﬁ",
+"!UnicodeError: label empty or too long"
+],
+[
+"̈́⁠",
+"xn--lsan"
+],
+[
+"xnା⼀ᅡC̀",
+"xn--xnc-idc266hlij1x4i"
+],
+[
+"בིᄀ​֑c۱",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"Öb۱᠋�｡𤎫.😀C9AC",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"A-竮̀١",
+"xn--a--6tb475ai36q"
+],
+[
+"אେnΣᾳا",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"̈́",
+"xn--lsan"
+],
+[
+"ᾲxBCΣB-",
+"xn--xbcb--c9d3k397v"
+],
+[
+"Ä9µİ\u0000⿰cÿ᠋㈀ßẓ½",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"­",
+"!UnicodeError: label empty or too long"
+],
+[
+"𑂺ཱ䗗。𝅥",
+"xn--ked6082akr0i.xn--nf1h"
+],
+[
+"ÅبͅZ۱￹．̈́ ÿ𝅦｡x",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"ྀ",
+"xn--zed"
+],
+[
+"ßny。",
+"ssny."
+],
+[
+"。竮｡ẛCㄱ︀-㌀ᅵ",
+"!UnicodeError: label empty or too long"
+],
+[
+"-ে⼀ſz̈ÅB⁪Å0ب",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"①ͅ䗗­z⼀İıſᆨ½y😀",
+"xn--1zis12y-vkb318b46bfx4fgy2bm49iqcco496y"
+],
+[
+"｡.µ\u0000B̀٠ᅵ䗗ſxͅc",
+"!UnicodeError: label empty or too long"
+],
+[
+"֑BZẞａÿ̛㈀Aେ᠋B",
+"xn--bzssa()ab-cfb495d2ziesv0tt"
+],
+[
+"̧𑄭ᆧé𤎫ᄒẛ当⁵𝅦ᅵ",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"ུÿA️",
+"xn--a-jha612i"
+],
+[
+"ে͏",
+"xn--46b"
+],
+[
+"źx〫Σ",
+"xn--x-koa07og93f"
+],
+[
+"à9ͅ",
+"xn--9-rfa20t"
+],
+[
+"ÿ⿰ÿﬁ㈀B｡竮．",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"١ᾳ١େ㛼ıC-ּyׁ．Ａ",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"Zς͸0ͅÿC．-Zᆨ",
+"xn--z0c-uoa772aglhc.xn---z-s0k"
+],
+[
+"0ا⁠A-⼀㛼ׂ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"١。",
+"xn--9hb."
+],
+[
+"ς-︀ﬁz",
+"xn---fiz-kod"
+],
+[
+"ΣÄ⁠ﬀÅ",
+"xn--ff-uiag087a"
+],
+[
+"­۱‎᠋ ",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"ａİ⁠㈎y-בﬀ𑂙",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+" ̣̀-بıé-𑄭",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"ᇂͅAaẛ-େ①ᾀ-㈎́ᾀ",
+"xn--aa-1-()-zge26neae513ucitrm4bi7bfa34742d"
+],
+[
+"̀ß̓㛼𑄭­بׂＡ⼀⁪",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"بאı",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"⼀xz̀힣া‏½xÿᆨü",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"〫͸𑄭̓😀-0̈́ͅ͏Cᇂ̓",
+"xn---0c-lfcd51dlfx67ixg1d0hw2au93q"
+],
+[
+"豈ﬀᆧ0",
+"xn--ff0-5lo8229g"
+],
+[
+"0ب͏b𑄭͸᠋ᾳ‏",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"가ا־ྀcᆧı豈",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"Z̀Z-ﬁ́־﻿٠b̀͸",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"￹😀x-x𑂺ᾀ｡-͸",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"ཱ̧．。ཱ̀̈µا-᠋",
+"!UnicodeError: label empty or too long"
+],
+[
+"-ାׁÅ​00ا",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ﬀେᄀ𑄭竮ᾀy B ̀",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"😀当ü豈㛼",
+"xn--tda1539bjj2a1m1z2z4a"
+],
+[
+"İ̀⁪ÿ㈎͏ΩÖÿ",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"ׂZ𤎫竮𝅦א　̨𝅥İ.",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ſ｡𑄭竮ା­éﬀ",
+"s.xn--ff-9ia396hop4lvy1h"
+],
+[
+"⁵̀️�̣ﬁ١z︀ͅ",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"͏�㛼①éིµাµ𑂺⁵̀",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"ßཱ𑂙Å 힣͸᠋à͏",
+"xn--ss -clax960b6s1am897aueud"
+],
+[
+"㈀䗗ে-İ⼀̧\u0000㌀A",
+"xn--()-i\u0000a-syd0x285ci6qk85fbnaxd40am615anhc"
+],
+[
+"︀ß𑂺",
+"xn--ss-rx4o"
+],
+[
+"ା⁠C𑂙Ö𝅥ᾳy",
+"xn--cy-fka01zfb200gp595bolwk"
+],
+[
+"־̛‏ᄀn٠",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"‏︀​xΣ",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"𑂺-ᅵ",
+"xn----ddhz439o"
+],
+[
+"ུ-ᾀ-．Ö𑄭a",
+"xn-----09b421jv2s.xn--a-0ga5710s"
+],
+[
+"𑄭ÖµΣ.z𑂺͏",
+"xn--nda43lva1996y.xn--z-l17i"
+],
+[
+"ᾀେ⁪́-ে-াﬁ̓A﻿א",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"Z̈́𑂙﻿̀。̣𤎫েAı́⁠",
+"xn--z-vbbc1a06165a.xn--a-fka60l2d276atu4g"
+],
+[
+"c.㌀̀竮ͅ䗗ᆧ-ְ。",
+"c.xn----ubb96c36ds3ys07bvhapc1ux33v4hyf."
+],
+[
+"תµ𝅦́é֑াᄀ̓。",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"̓͸-ß①C0ׂςüᄒ.",
+"xn---ss1c0-8ya783b8zavvu9o8r3b."
+],
+[
+"y。😀ᆨCC­⁪ে﻿",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"א｡াẛ.ا̈া．",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"．üେ😀᠋Ａ．ﬀ٠①",
+"!UnicodeError: label empty or too long"
+],
+[
+"︀⁠é־ᾀA",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ᆧ￹Σ̨𝅦",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"𑂙-ſ　",
+"xn---s -2p1u"
+],
+[
+"ྀ0cּ̓．ᆧ",
+"xn--0c-ofc815ar3t.xn--qud"
+],
+[
+"େ힣́",
+"xn--lsa943bi82p"
+],
+[
+"b①",
+"b1"
+],
+[
+"µ̛İ",
+"xn--i-9bb2d58a"
+],
+[
+"nᾳ。",
+"xn--n-zlby."
+],
+[
+"Öᆧİ",
+"xn--i-0ga20n3w1a"
+],
+[
+"́",
+"xn--lsa"
+],
+[
+"︀ͅ⼀𤎫�-ا9ା­𝅦",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"-A①",
+"-a1"
+],
+[
+"ᾀে0١⁠̀｡ְ",
+"xn--0-vbb76c78fiyfl83b.xn--7cb"
+],
+[
+"䗗𑂺BেAÿתbᄒְ͏﻿𤎫y",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"־｡〪.Cn𑂺ﬁ𤎫",
+"xn--mdb.xn--w7j.xn--cnfi-tg4ex263i"
+],
+[
+"ZAcÿ가￹ᾀ‎竮x当ZΣ",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"̓-́．힣̨١ת𑄭﻿Ö",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ÿàÄbᅵıＡ⼀ྀ",
+"xn--ba-iiaq7kpm979fppdsz4p"
+],
+[
+"ᾀᄒת　Åཱ㌀İ-ÄZ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"־Ａּ｡",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"C𑄭̈́𑂙ାy\u0000é-Cׂུ",
+"xn--cy\u0000-c-dsa368aub713b8kp8ilzh29e5tb"
+],
+[
+"〫اBéC𑄭ᾀᆧᄒ⿰",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"⿰CZ𑂺ཱné㈀Σ⁠",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"．١zA〪ͅ𤎫z̀.ׁ.١",
+"!UnicodeError: label empty or too long"
+],
+[
+"㌀竮当ı⁵ 𤎫͏x",
+"xn--5 x-iua8381dsga8bvt584lvs7c8f5c"
+],
+[
+"B̛︀́½Z😀9",
+"xn--b12z9-6ed5p001u9q35d"
+],
+[
+"�𤎫竮ᆧ ",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"֑-9٠",
+"xn---9-ggd44f"
+],
+[
+"-éxͅ㛼。ᅵAא.͏",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ת𑄭́Bུㄱᆨ‏ུz⿰Ä",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"েaᾀx99️当𤎫䗗",
+"xn--ax99-5md214gww2bzk2dygsi04b"
+],
+[
+"Ωı竮xᄀ0.Aςc�。xẛ",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"েᾀ½㈀ß㌀㌀n",
+"xn--12()ssn-unf360losrjk0bfgdqq4ea38cb4mc82fda"
+],
+[
+"͸--😀ᄀ｡ׂ⼀̈́µ㈀　ͅ",
+"xn-----f4b279kef68c.xn--() -jdc8a80gra552bgo7aun3l"
+],
+[
+"⿰ת",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"｡۱-",
+"!UnicodeError: label empty or too long"
+],
+[
+"éẞ̛İ-�｡Bبａ--ת",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"𝅦㈀ẛàب\u0000 竮",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"̣㈎ᅡ①",
+"xn--()1-fhc643pv75s"
+],
+[
+"ÿx𑂺ΩZ〪xςେׂ가éאς",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"Z⁠̈a۱😀⁵ß9.①̧",
+"xn--za5ss9-wyd321f9002j.xn--1-3db"
+],
+[
+"㈀￹à㈎١üxÅà",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"אß½aſᄀxc",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"Ä.ÿ｡Ωᆧ½­",
+"xn--4ca.xn--wda.xn--12-dcc413lqhr"
+],
+[
+"٠àn‏־",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"ͅ İ㈎.",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"〫。-",
+"xn--x7j.-"
+],
+[
+"ſིṇ ｡",
+"xn--s -8mj677j."
+],
+[
+"̣nC𑂙Cz",
+"xn--nccz-p0c80052b"
+],
+[
+"̀ß-ྀ️𑂙͸Aa〫⿰‏Ａͅ",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"𝅥éᾳC㛼n．0ＡÖ豈 ｡",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"9 ",
+"9 "
+],
+[
+"̧̧｡",
+"xn--otaa."
+],
+[
+"͏㌀̓",
+"xn--3sa934ujda9a9p"
+],
+[
+"Ä️⁵𝅥Ａ۱ུ́া䗗",
+"xn--5a-uia08s89g70emqmlz8j63p8a"
+],
+[
+"٠ςC가豈ᾀ㌀־cBׁÖ⁠",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"̧̀⼀z᠋㌀̀",
+"xn--z-ubbb7mr24usga8bvti24t"
+],
+[
+"̛ᅡΣ١\u0000．｡.",
+"!UnicodeError: label empty or too long"
+],
+[
+"é�͏-Cÿᾀ١xx0ıΣ｡",
+"!UnicodeError: Invalid character '�'"
+],
+[
+" 　֑ς䗗ᅡaΣÖ︀ς㈀z𤎫",
+"xn--  a()z-yxa848cbab191czt5b49a3z14b4k4a"
+],
+[
+"nſ",
+"ns"
+],
+[
+"ུßᆧ⁪ςİZ．\u0000ׂ当A",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"Bᇂ。à䗗",
+"xn--b-rhh.xn--0ca4620b"
+],
+[
+"‎ſା️竮ﬁ",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"à᠋ᾳת",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ß̈́ᾳ̣0֑0ſ̨­‏0n־",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"‎.́9​̀ᅡཱ㛼x​A",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"᠋",
+"!UnicodeError: label empty or too long"
+],
+[
+"̨েא.⁵ÅÄ̀̀．ାA",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ı｡̓︀ς",
+"xn--cfa.xn--3sa66a"
+],
+[
+"Ａا.ᅵ竮⁪",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"Ä䗗⁪١ে",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"n　ᇂ-힣￹½｡ᆧ",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"Cେ𑂙​𑂺。ᄒ​",
+"xn--c-yre1181r.xn--hqd"
+],
+[
+"̛Åּ当⼀ßx​",
+"xn--ssx-qoa905aw3fu29ogm6a"
+],
+[
+"ᾳاİ͏️",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"بب𑂺-Σেྀàͅ٠١",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"٠ᾀ͸ͅ­。.9-b̀ͅᾀc",
+"!UnicodeError: label empty or too long"
+],
+[
+"　",
+" "
+],
+[
+"ẛ️ 0ͅ",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"ᆨ",
+"xn--rud"
+],
+[
+"😀ΣſͅΩ️é̀Ａ",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"ཱ",
+"xn--ked"
+],
+[
+"𑄭̛ㄱµΣ",
+"xn--cta63ava866kxg61a"
+],
+[
+"�0µc۱㛼Z．ͅᾀ9ÿZ",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"㛼A𑂙େת𝅦",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"Ab־n",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"᠋ıᅵ当ａẛ😀⁵᠋．̓ßେ",
+"xn--a5-gpa077nvhpwx5gjdz4a.xn--ss-lfc716h"
+],
+[
+"ା䗗​㈎-ְּᄒé⁵힣 ​",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"À。z​Bÿ9-",
+"xn--0ca.xn--zb9--hsa"
+],
+[
+"েxେς",
+"xn--x-0mb237b6sb"
+],
+[
+"‏yᄀ́ẛ᠋",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"䗗A﻿̣Ω　㌀",
+"xn-- -cnb927r2oqpfa0b5si61r"
+],
+[
+"ׂ̣AＡ𤎫䗗⁵竮𝅥",
+"xn--aa5-fhc864ac32khfocs9fpu68a"
+],
+[
+"ב豈｡ᆧ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"当٠�ে①𝅦ᄀ١",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"竮‎",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"ི́éxạ㌀̀　͸​x",
+"xn--x x-9la09xda15fw41evh5a4v1b7lard8z"
+],
+[
+"ে\u0000بÖ־ྀ­া｡x｡㈎ẞ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"．䗗ᾀা｡ᾀ𑂺ıÖ",
+"!UnicodeError: label empty or too long"
+],
+[
+"ſͅn٠A⿰。",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"xاׁྀ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ا̓b",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ａÅ­n䗗١ͅ⁠",
+"xn--an-yia110aeref11m"
+],
+[
+"-⿰ẍC．ᄒ㛼",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"Σ‏̀",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"ᆨC-힣㈎ㄱxּ",
+"xn--c-()x-4tg003rjgbl685fxg7c"
+],
+[
+"Σ-̨-㛼z",
+"xn----z-0hc78er072u"
+],
+[
+"-𝅥aßàa𝅥",
+"xn---assa-uqa92534ffa"
+],
+[
+"ི̓。­ıׂב-𑂺-İ-‎",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"̣͏٠͏Zß𑄭䗗ᄒ",
+"xn--zss-fhc952bq6t1q3hgo1p"
+],
+[
+"︀CبxZ.ׁ㈀",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"CZে．̀",
+"xn--cz-w2f.xn--ksa"
+],
+[
+"ß𤎫힣-㛼-ᆧ�ུ֑­A𑂙𑄭",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"Äྀ̛Ａ-ÿ𤎫ß𤎫CＡ〪\u0000ς",
+"xn--a-ssca\u0000-4wa9vv6qb3b9y1ee02gcctcca"
+],
+[
+"־⁪䗗zུ͏۱",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"�-ẞ䗗ת-竮〫B。︀。بx",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"ে㌀😀͸ᆨা⁠ᾀａ가ᄒy𑂺",
+"xn--ay-f4b4xt9xrbx48fg8ap05ev30b7lard8zn633lh0pkjvm0a"
+],
+[
+"0ᄒ⁠ᾳB。٠｡̀x︀ıſ",
+"xn--0b-c9b6a553l.xn--8hb.xn--xs-hpa46p"
+],
+[
+"̈́ 㛼µ𝅦yA😀．Ön。ᄒ-",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"0。.𝅦",
+"!UnicodeError: label empty or too long"
+],
+[
+"‎ା x 竮😀େſc．",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"͏𑂺当⁠．̈üB-ͅ힣￹z",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"ྀাAａ͏0ㄱ䗗。־｡ᾳÖ‎",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"µ⁠à",
+"xn--0ca77l"
+],
+[
+"-ཱᾀ.⁵-ᅡ͏当𑂙｡㈀",
+"xn----gmb311ghup.xn--5--puky242dzmxj.xn--()-dmk"
+],
+[
+"üx̛ͅ。￹.",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"Ånÿ⼀ß a",
+"xn--nss a-lra7po971d"
+],
+[
+"𑂺́竮֑ﬀA〪­֑B￹Cתẛ",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"̛̓ା㛼B",
+"xn--b-xcbx744fpl39d"
+],
+[
+"-ZÄ ᆨּبུÿ-١",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"̀𤎫ſׂ⁠㈀͏。．㛼",
+"!UnicodeError: label empty or too long"
+],
+[
+"〫̈́-C",
+"xn---c-7tb1a8888c"
+],
+[
+"Ａ-㈀̈́B ᠋ת́｡Z͸",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"-㛼ａ̓ ﻿竮⁠A‎ᆧ",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"。µx㈀。",
+"!UnicodeError: label empty or too long"
+],
+[
+"⁵ẞྀ̨-­当B",
+"xn--5ss-b-xld332tvx9l"
+],
+[
+"㌀̀x﻿c⁠Ωà",
+"xn--xc-kia78s12ac60pvhapc1u"
+],
+[
+"䗗̀㈀｡䗗䗗Ωᄒ-",
+"xn--()-fdc530p8x6f.xn----cnb713hjx2da"
+],
+[
+"힣当㈀̀B︀ᾳ｡ᄀᾀ̓Ö힣",
+"xn--()b-hdc00gnb289mz56lhstj.xn--nda523fhrkrf9758f"
+],
+[
+"Cᆨ̈⼀ᅵ᠋​ׂ̣ÿͅ",
+"xn--c-kha67mddz7av8g8s3avlan847b"
+],
+[
+"nZAͅ｡",
+"xn--nza-nyc."
+],
+[
+"〫Ω。\u0000",
+"xn--bya738t.\u0000"
+],
+[
+"nby｡ı️￹　µ",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"اᅵａzB䗗",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"｡ᄒx",
+"!UnicodeError: label empty or too long"
+],
+[
+"9．ㄱᆨ𤎫ᅡ",
+"9.xn--ypd8qqh224p"
+],
+[
+".᠋．￹ཱµx-ཱÅü",
+"!UnicodeError: label empty or too long"
+],
+[
+"．েּ-cé。ׁ𝅦",
+"!UnicodeError: label empty or too long"
+],
+[
+"େ٠ׁে0½.-ᄀେ́᠋",
+"xn--012-zne80fm3mz0cj57d.xn----xbb764do6f"
+],
+[
+"-תü竮\u0000۱𑂙א​x．",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"ü\u0000C‏㛼בᾀ⁪̓",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"䗗ᇂB-",
+"xn--b--y2k2508b"
+],
+[
+"⿰­〫。",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"େ⁠ا⿰½",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"াZ︀①١̨️x\u0000ͅ﻿א𑂺竮",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ᇂ͏。😀️x𤎫⁪ཱᄒͅ当ི。",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"ㄱ٠ᾳµ̨",
+"xn--pta7yyam194ajzv"
+],
+[
+"-x",
+"-x"
+],
+[
+"େZ-x۱֑⁵‎̨￹𝅥־",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"． ི-x",
+"!UnicodeError: label empty or too long"
+],
+[
+"z⁵﻿̈‏⼀ͅＡ． 가Ö̈́ে",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"｡当当-B⿰ᾀΣ。C­ᅡẛ᠋",
+"!UnicodeError: label empty or too long"
+],
+[
+"⁵z",
+"5z"
+],
+[
+"ᆨ가ͅZ㈀েᾀ️ب̧ß",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ᆧ-᠋𝅦١͸B",
+"xn---b-g4b390ai6ty074d"
+],
+[
+"̣½ᾳ｡①⁪ཱ̣֑́.Ö",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"｡ﬁ⁪",
+"!UnicodeError: label empty or too long"
+],
+[
+"😀．̧ᅡ豈ızÖ．̈n〫-​",
+"xn--e28h.xn--z-1ga9oj8ek13axr2o.xn--n--tub5337b"
+],
+[
+"ÄׁÅC​Ä‎ÿ",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"z-ᅵ𝅥",
+"xn--z--fwk95936a"
+],
+[
+"­ᾀ­.B𝅥。．ི̛x〪",
+"!UnicodeError: label empty or too long"
+],
+[
+"᠋x-︀̓n豈٠⼀힣",
+"xn--x-n-nfc043blp0l0d5dp8zf"
+],
+[
+"­。．Ａ①A0",
+"!UnicodeError: label empty or too long"
+],
+[
+" ̀",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"﻿٠‏",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"̈",
+"xn--ssa"
+],
+[
+"ְ𝅥ͅ ς\u0000",
+"xn-- \u0000-z9b5b08ou633i"
+],
+[
+"。.가",
+"!UnicodeError: label empty or too long"
+],
+[
+"｡ͅΣ᠋̧ı.㛼Ä9",
+"!UnicodeError: label empty or too long"
+],
+[
+"￹ׂ〫 Z𤎫가䗗ྀ〪㛼9İ",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"ᾳ〪ᇂ㌀",
+"xn--mxaq398hut3agraeh8bvt"
+],
+[
+"cı־yུ﻿͏̀",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"䗗ａ　ᾀﬁ",
+"xn--a fi-6md1103bs15d"
+],
+[
+"İᅡµÿᄀ㌀😀ͅ｡cς᠋",
+"xn--i-kha37mnuna194rltal41r1ja3c7wn6006b.xn--c-0mb"
+],
+[
+"ା〫",
+"xn--uic020q"
+],
+[
+"াn ｡．ͅ。Ö。①⁪",
+"!UnicodeError: label empty or too long"
+],
+[
+"‏︀֑ſ。־豈᠋",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"̈́c️ſÖü١͸x",
+"xn--csx-tna4a33znb76dt5q"
+],
+[
+"Σxà-C۱ſ｡㌀A️-",
+"xn--x-cs-0na645b6yg.xn--a--gg4aogtb8q"
+],
+[
+"̈Z٠︀Ω־",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ᾀ‎-​½ାBZ𑄭｡-😀",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"𝅦C‎̀n9n〫େİ-́­㈎",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"竮xᄀx。C̀͏0",
+"xn--xx-dmk2634f.xn--c0-5tb"
+],
+[
+"בbﬁେת﻿ς᠋​ẞſA­",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ÖΣZ֑֑。bÿ",
+"xn--z-0ga56s38ba.xn--b-kha"
+],
+[
+"ςZେÖྀ｡",
+"xn--z-1ga36s6vlqof."
+],
+[
+"￹ͅµେ⿰ᇂ😀ﬀ가⁵9〫",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"𑄭ͅµେZÄﬁC",
+"xn--zfic-loa264bva265ml996c"
+],
+[
+"ᄒ",
+"xn--hqd"
+],
+[
+"اÄ가é۱תᆨ͏Äxx0",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"C̣ᾳ.--⿰",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"𤎫İB­",
+"xn--ib-rub4037d"
+],
+[
+"ᆨ͏ͅ豈가­．Cب­𤎫",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ſ⼀.ᅵﬁㄱ",
+"xn--s-0n6a.xn--fi-emkx8a"
+],
+[
+"9￹µ𑂺ᾳ．Z〫⼀",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"͏ཱ-̧̀ͅ　Ä",
+"xn--- -wia27stfn6a531d"
+],
+[
+"𑂺̓ͅ﻿䗗xB￹️½nſ",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"ᆧςΣAᾳxẞ̀ᾀü",
+"xn--axss-3ra902ak9a3be6ga4873bpjzb"
+],
+[
+"c𝅦𤎫ςcb〫א",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+".BB̀ẛ．ẞaſ㛼𑄭",
+"!UnicodeError: label empty or too long"
+],
+[
+"᠋A️ּ豈ᄀ᠋",
+"xn--a-vgc667f3k8j"
+],
+[
+"ᅵ‎۱AA⁠C⼀اㄱ",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"־-豈Bé",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ׁב😀େ-àCְ䗗̈Z‎Ä",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"𝅦େxẞ۱㌀େ😀0𑄭ᆧ",
+"xn--xss0-xzg077dea171kl31e4kaidqz9181vjnsr9zvd"
+],
+[
+"𑂙াAᾀ֑בᾀᾳ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"া​ᾀ-",
+"xn----fmb637b7vy"
+],
+[
+"ᇂ̨竮",
+"xn--pta985ell3f"
+],
+[
+"。İ𑂙éب֑ᾳ当ּςzେ",
+"!UnicodeError: label empty or too long"
+],
+[
+"ézÖାÿ",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"ׁ-ﬁ〫",
+"xn---fi-zne7045c"
+],
+[
+"ß‏İା⁵0",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"⁵。א。xB豈",
+"5.xn--4db.xn--xb-jw1g"
+],
+[
+"𤎫bİְ̀",
+"xn--bi-6tb1a815a852k"
+],
+[
+"µ",
+"xn--xxa"
+],
+[
+"-ུ̣zn- Zིİׂ",
+"xn---zn- zi-u0e7yz7xgn5ata"
+],
+[
+"𝅦　y֑.BA",
+"xn-- y-igd97918b.BA"
+],
+[
+"ａn٠ﬀ　㈎͸",
+"xn--anff ()-67e408doy97b"
+],
+[
+"̀­ÿ",
+"xn--wda93h"
+],
+[
+"z٠েᆨּ䗗ᆨ가😀",
+"xn--z-vgc50c22ifymba6608h9ishpxuy"
+],
+[
+"B-〫😀xſ⿰̓Z",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"Ａà⁵𑂙",
+"xn--a5-jia9539y"
+],
+[
+"B⁠ׂﬁ豈①ب",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"当ׂ̓Σᇂ̈́-Ö豈",
+"xn----1ga18m1a8c68dfzhi46a0j3nxhwd"
+],
+[
+"䗗̛תÿΣb⁠。̈̓　ㄱ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"١�‎େZ​া﻿-",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"。。㛼̀",
+"!UnicodeError: label empty or too long"
+],
+[
+"︀竮﻿yᅵ",
+"xn--y-ddhz854e"
+],
+[
+"0̧〪​̈́x️ａZྀ",
+"xn--0xaz-vvc5b8ov05gcg1e"
+],
+[
+"㛼yxAᾀ",
+"xn--yxa-nyc8206a6p78c"
+],
+[
+"֑اÄ。ا当�Ä。é ￹",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"�́x〫ΣZི〪ς￹ا",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"̓à。Cاx﻿ׂ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ßBᄒא︀µ⁠ا￹xÅ",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"̈́ı",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"ΩA٠ ½bCᄒ。ּ",
+"xn--a 12bc-h2e914ch62alx8a.xn--kdb"
+],
+[
+"​　　",
+"  "
+],
+[
+"Z䗗y𑂺ͅᅵ︀�ᆨ",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"﻿Å힣­",
+"xn--5ca2601i"
+],
+[
+"​当­䗗⁪。①ᇂ가yx",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"C-BZẛµا̈C𑂺.ßzａ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+" c0ıyͅyA．ßéſ⁵",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"\u0000½⁠̀",
+"xn--\u000012-idc2758a"
+],
+[
+"েＡاςn　nB㈀B‎️ب",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"豈𤎫n-xׂི-",
+"xn--n-x--4ug474owr2h9tqg"
+],
+[
+"-当̈́",
+"xn----xbbu3945g"
+],
+[
+"⿰zA᠋Ac‎a",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"zা｡ת。Ö⁠㈀",
+"xn--z-i4d.xn--veb.xn--()-eka935n"
+],
+[
+"ାÄ",
+"xn--4ca314c"
+],
+[
+"当ᄀẞÖΩ︀ᆧ｡｡b㛼𑂺ת〪",
+"!UnicodeError: label empty or too long"
+],
+[
+"̨Ａßେ𤎫ﬀᅡᅡüB́",
+"xn--assffb-7ya152b2j760e8kpa2748n"
+],
+[
+"-̀٠۱𑂙B",
+"xn---b-5tb075azuad974j"
+],
+[
+"ׂa-ς𑂙",
+"xn--a--wbc55r2868c"
+],
+[
+"ב㌀ᄀẍZb-",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ାÅ𤎫豈．µx",
+"xn--5ca114cgq1cqy8c.xn--x-lmb"
+],
+[
+"­ᇂְ\u0000⁵Ａ𑂙 ",
+"xn--\u00005a -zof356p6x12b"
+],
+[
+"̈9ྀﬁ⁵﻿ᄀn᠋ְİ",
+"xn--9fi5ni-uydb932dur2a1yd"
+],
+[
+"。̈　｡̀-힣⼀-̣﻿",
+"!UnicodeError: label empty or too long"
+],
+[
+"。ß",
+"!UnicodeError: label empty or too long"
+],
+[
+"-⁪µaBÿςςCxׂ䗗ͅ",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"c豈￹ς㈀x￹͏-z ",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"ſÖ",
+"xn--s-1ga"
+],
+[
+"ſ⁪x̀￹A当",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"．ᾳ𤎫־B.㈀B",
+"!UnicodeError: label empty or too long"
+],
+[
+"ིㄱ\u0000nᇂİ ",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+" àC̣.̓xּ ｡",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"️yc",
+"yc"
+],
+[
+"ς﻿ཱſ٠েA-",
+"xn--sa--pzc064alxg6ol"
+],
+[
+"。ا当̣aÅת①⁪",
+"!UnicodeError: label empty or too long"
+],
+[
+"​a᠋ςﬁ",
+"xn--afi-qzc"
+],
+[
+"١ﬁ竮￹\u0000́ÿ.େ",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"᠋Z😀Aི．٠",
+"xn--za-9mj01362b.xn--8hb"
+],
+[
+"ི̀ﬀཱେ⁪͸⁵⁪𑂙ׁb",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"͸ÿا⁵xẛ竮",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+" x⼀",
+"xn-- x-wu2c"
+],
+[
+"nµ😀-Σ　½n͏Ä𑄭c",
+"xn--n- 12nc-bxa066dbcz275bef08axwnt"
+],
+[
+"େི͸ᄒ．--Σüﬀ𝅦١ྀ-",
+"xn--zva111bqtduzb.xn----ff--lva090ci7fpyy2k24h"
+],
+[
+"ת̧-à㛼́",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"C𝅦.︀µı😀Cẞ",
+"xn--c-3k8q.xn--css-iua863a1045h"
+],
+[
+"­া𑄭İͅ",
+"xn--i-9bb84cr6qfo48a"
+],
+[
+"ς가ׁ豈ᾀ｡াᆨ١େׁ̈́⁵",
+"xn--uxat44mw71ctg8i70qb.xn--5-wbbu10z3wau1mw4ch5s"
+],
+[
+"ׂẞ⿰",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"nཱ̛᠋Σﬁ⁠ͅᅡᅵ〫-．",
+"xn--nfi--lzc46g6b791ly5dzf6934a."
+],
+[
+"︀⁵当֑̓﻿Σ\u0000️C.ת𤎫〪",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"⿰ÿΣͅB-n𤎫",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"­١ＡÖ｡",
+"xn--a-1ga372b."
+],
+[
+"ᾀ𤎫̧ᇂᅡc｡.n",
+"!UnicodeError: label empty or too long"
+],
+[
+"A٠۱̀x〪nZx١",
+"xn--axnzx-0ed161dna40kh13w"
+],
+[
+"。㈎ְְn̓竮竮",
+"!UnicodeError: label empty or too long"
+],
+[
+"𝅥ͅΩ｡가͏ς​İ㛼ིcıſ",
+"xn--uxa6a5283y.xn--ics-kua26ug6aj06cui00a285x"
+],
+[
+"Z𑂙",
+"xn--z-pz7i"
+],
+[
+"bµ͏ZéᾳΩΣେب㈎̨가",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ת𑂙𤎫েZ",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"Aa⼀x",
+"xn--aax-r18d"
+],
+[
+"A〫‎Σ䗗̓䗗9",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"ͅᅡ⼀x𑂺İྀ.Z͏",
+"xn--xi-sub32e307bnuc2x8mltzp.z"
+],
+[
+"‎𤎫-｡ üתᅡà",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"́ᾳ ͏­ẛᄀ͏ּ-Ä",
+"xn-- --wia57sfzanbv3vg34ayq1a"
+],
+[
+"Öে䗗েב̀当ּ٠ͅΣς︀",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ÿͅ-x͏١ᆨ￹｡",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"-．־া",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+".àᆨ䗗x͸µZ",
+"!UnicodeError: label empty or too long"
+],
+[
+"zßŹ-n䗗",
+"xn--zss-n-7hb3607k"
+],
+[
+"ུᆧ。n😀̀́ı֑͏̓-​-",
+"xn--ned04i.xn--n---jua82uga1ku5top57k"
+],
+[
+"䗗ིΩn",
+"xn--n-cnb860g3m6d"
+],
+[
+"̀ᾀ𝅦.ᾀ",
+"xn--ksa86ag59d1501b.xn--uxa970l"
+],
+[
+"üａ ־",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+".ᾀ ᾀΩ䗗ᾀ.x-ི",
+"!UnicodeError: label empty or too long"
+],
+[
+"א。​Bᆧ̓ü〫．-",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"n-Z힣⁠﻿ıাßᄀᄀü｡",
+"xn--n-zss-ova28aw79c3mpa96407c."
+],
+[
+"Ä〪㌀-ᄒ᠋ςyb",
+"xn---yb-pla097ab8z7x3cp1a1j3c7w"
+],
+[
+"x﻿Àͅ｡ְẞ",
+"xn--x-sfa10t.xn--ss-3id"
+],
+[
+"︀ﬀxcᄒ-ে-ᅵ",
+"xn--ffxc---bsp523in2a"
+],
+[
+"😀ΣㄱΣׁͅ⁠בིẞ۱Cµ𤎫",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"𑄭̀｡䗗ẛ᠋üב。0֑⁠ᅡn",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"当𑂺竮𑂺ᆨ豈͸Ä̀z",
+"xn--z-zfa43nxny99c9k0i9gtb8o3avd3wba"
+],
+[
+"️̀．-x",
+"xn--ksa.-x"
+],
+[
+"ب‏ᾀàbᾳͅB-A",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"当̓",
+"xn--3sa1828b"
+],
+[
+"⿰Z͏ﬀ",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"​͏",
+"!UnicodeError: label empty or too long"
+],
+[
+"ı̈́ ᇂÅାＡཱΣב〫竮",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"xéΩ͸ßᅵ֑",
+"xn--xss-bma983a4n76h097a"
+],
+[
+"ାﬁ",
+"xn--fi-zzg"
+],
+[
+"①া①Ö--�ׁ́︀",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"াCnͅ۱",
+"xn--cn-19b014alse"
+],
+[
+"ུᄒ⁠｡̈́㌀n①",
+"xn--ned24f.xn--n1-7tb1a5849csga8bvt"
+],
+[
+"ּ⁠ׂ𝅥",
+"xn--kdbm51146a"
+],
+[
+"é豈ᾀ̈᠋٠Öᅵς",
+"xn--9ca0a11p0a424anywklwr03r"
+],
+[
+"ͅㄱς😀0̧B⁪ب",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"۱--Σᾳେ־ın￹ְßི́",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"ànụ̈۱．",
+"xn--n-rfa17no8f7y1b."
+],
+[
+"𑂙︀́ে᠋-̈㈎־ ı",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"Cz竮​。。־㈎．〪ÅÅ",
+"!UnicodeError: label empty or too long"
+],
+[
+"Ö͸😀ᆨ-𝅦​ᅡּ",
+"xn----0ga04ql6c33weman699wwg3b"
+],
+[
+"︀",
+"!UnicodeError: label empty or too long"
+],
+[
+"ᄀb㈎x⼀بི-aςz",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"µᾀبy竮µ⁪",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"̛א竮ׂ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"͸当⁵￹ᆧା𝅦­ི",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"〫9𝅥ᄒ豈ׁ",
+"xn--9-5gc408f1k5a1i0h1w3s"
+],
+[
+"̀ß️️𑄭️۱ſ",
+"xn--sss-fdc161c4t00c"
+],
+[
+"😀ﬀ͏Ö́当𑂺",
+"xn--ff-gka60szw1r6u7jwnlm"
+],
+[
+"n⼀েÿµx-ﬁ⼀",
+"xn--nx-fi-2va120ctro8u3mha"
+],
+[
+"𑂺½竮‏．-",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"Ω-া㌀ּͅ。̀͸",
+"xn----gmb0c65kt1h051evhapc1u.xn--ksa4v"
+],
+[
+"ａ",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"豈​㈀Ö",
+"xn--()-gka635nsn9l"
+],
+[
+"Z-가Σàְུ〪",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"াᾀྀＡ̧0nାب̈́Å",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ÖେB̨〪",
+"xn--b-0ga10ot3nc71c"
+],
+[
+".①ͅ",
+"!UnicodeError: label empty or too long"
+],
+[
+"ẛ︀Z当豈--⁠ſᇂͅ­",
+"xn--z--s-8md176scgu7q2jy1sd"
+],
+[
+"İᾳ｡া",
+"xn--i-9bb42c6a.xn--v6b"
+],
+[
+"⁪n̨.͸",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+".ে。。",
+"!UnicodeError: label empty or too long"
+],
+[
+"µ𑂙bᆧ𤎫㈎µ⼀힣y",
+"xn--b()y-kndd250wwo5giptam18s8kwdk3qg"
+],
+[
+"-١y͏-̧",
+"xn---y--yhc142b"
+],
+[
+"𝅦ͅc�｡Aÿxü𤎫٠豈֑",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"א́ᆧ٠۱︀。😀àıü",
+"!UnicodeError: Violation of BIDI requirement 3"
+],
+[
+"C．n𑂺̈︀｡。٠⁠︀̧͸ᇂ",
+"!UnicodeError: label empty or too long"
+],
+[
+"بᾀx㛼̧Z",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"C̛̣à当",
+"xn--c-sfa62o6az239g"
+],
+[
+"︀B",
+"b"
+],
+[
+"aü𑂺..Bתẞ",
+"!UnicodeError: label empty or too long"
+],
+[
+"٠̈́",
+"xn--lsan18w"
+],
+[
+"ྀßᇂ𝅦-0⁪ᅵxা9㛼",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"A｡Åᅵ⼀­ི㛼٠",
+"A.xn--5ca02z9wi35bfv3kpsy6a"
+],
+[
+"Z〫­͸0½",
+"xn--z012-vdd8435bdjx"
+],
+[
+"⁪‎︀ſ",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"ְςBCେ֑Σ-",
+"xn--bc--pzcc58ydg473b"
+],
+[
+"〪⼀xͅ\u0000اת当B­〪️ְ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"̀ZÖཱ︀ㄱ。𝅦㈀ς",
+"xn--z-1ga87mc8w90b.xn--()-wbc866ks424c"
+],
+[
+"̀",
+"xn--ksa"
+],
+[
+"ㄱAßC㌀豈-A",
+"xn--assc-a-2ey2253a1ja3c7wi161g"
+],
+[
+"BÖ᠋ςB．ାﬁ𝅦",
+"xn--bb-fka28z.xn--fi-zzg27167b"
+],
+[
+"‎ཱ𝅦A⼀‎ᅡ当n",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"ᄀ⼀。ẞᾳẞ𑄭⁵ᆨ\u0000Z",
+"xn--ypd6432a.xn--ssss5\u0000z-2lf6e749qln10d"
+],
+[
+"️-",
+"-"
+],
+[
+"⿰𑂙当̨豈当ﬁÖ︀Ａ．",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"۱-x᠋ĆC⁠ে־．̈�",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"︀​가͸̨⼀ᆧ",
+"xn--pta3nn71buz2dwh8e"
+],
+[
+"ཱ⼀x𝅥😀⼀",
+"xn--x-uig9519bba87960cq5ob"
+],
+[
+"-ẞZ",
+"-ssz"
+],
+[
+"-Ö​ ",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+".⁪⁪￹́ᅵ̧־ཱ⁠̛",
+"!UnicodeError: label empty or too long"
+],
+[
+"̧̈́.֑〫ͅ‎．n豈BΣ̈‎",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"𑂙̀𑄭9zبİͅüུ힣xn",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"־ְ当𝅦̀\u0000A️͏",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"。ে.ͅת〫۱ͅ豈ﬁB١A",
+"!UnicodeError: label empty or too long"
+],
+[
+"aCn־️．．",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"𑂙­",
+"xn--h40d"
+],
+[
+"Ä⿰",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"𝅥Σ⿰n",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+" ᾳ 9x가ͅZ-ᆨͅେ",
+"xn--  9xz--pxe8ddc883s3pr1m78b"
+],
+[
+"Σᾂn.䗗ㄱµ",
+"xn--n-zmb330srna.xn--xxa509d990c"
+],
+[
+"zB�᠋​x｡ᄀᇂ｡。ᇂ",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"㈀ཱ﻿ﬁা̈́-͏．-µ̈́．̀",
+"xn--()fi--9ed2cx49gdpm7xd.xn----xbbu33e.xn--ksa"
+],
+[
+"ΣßZ֑େ当 ͅb䗗ᾀẛ",
+"xn--ssz b-tbeb7ev4uzvs8g5cqtbi060ayi4b"
+],
+[
+"〫",
+"xn--x7j"
+],
+[
+"〫ß𑄭µn-̀n",
+"xn--ssn-n-3ed72k658s9g1w"
+],
+[
+"۱́䗗①㛼Öẛᆨּׁａ۱Åa",
+"xn--1aa-vla7fq0n4tgfb12sga3821ax55aiu2jirr1d"
+],
+[
+"\u0000Ω当𑂺ּ١½᠋ẛ",
+"xn--\u000012-f0c90wk2a424jmfdz21q48sq"
+],
+[
+"　zn‏",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"ͅıাᾳàAſＡz⼀",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"٠a.େྀ",
+"xn--a-7pc.xn--3ic67s"
+],
+[
+"z．⿰ａ︀𑂺̛",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"ͅ­9",
+"xn--9-fmb"
+],
+[
+"　x",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"ب当̈́ς-B-",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"．ÿx𑂺͸ａ",
+"!UnicodeError: label empty or too long"
+],
+[
+"̧",
+"xn--ota"
+],
+[
+"͏x㛼⁵zB-ཱａ〫",
+"xn--x5zb-a-f4v5046ah5x3d"
+],
+[
+"́େ",
+"xn--lsa053b"
+],
+[
+"当ে️ᄀAB̓　㈀㛼",
+"xn--ab ()-bid321jw6nfa6921r4013b"
+],
+[
+"︀㌀­�ẛ̀­Zᾀ⿰.͸ା",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"𝅦①́ßתᄀB",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"µ⿰ㄱB㛼㈎0ིB̈́ＡZ",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"̧ᾀ9가n𝅥ͅ",
+"xn--9n-hxb89cc8003bjj0p3r5r"
+],
+[
+"ＡZ⼀ת﻿𤎫A-ÿ豈ü",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"。￹ا̀᠋Ω-",
+"!UnicodeError: label empty or too long"
+],
+[
+"䗗ׂ̀ͅ͏Ö9́n",
+"xn--9n-eka10sha51ih1hr42r"
+],
+[
+"힣۱ſß̧〪〫．n",
+"xn--ss-gta518cxz1dga21211a.n"
+],
+[
+"。c�ᾀ｡תＡ\u0000竮١豈⁠",
+"!UnicodeError: label empty or too long"
+],
+[
+"x　Bàᇂུａ",
+"xn--x ba-2na605t8vd"
+],
+[
+"当𤎫𑄭⿰当া𝅥̣zy。当 ٠",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"Bb̈́｡ͅ١A️-ᆧུ",
+"xn--bb-9tb1a.xn--a--z9b43y65prgd"
+],
+[
+"-Ａ㛼١豈אC--�﻿ᾳ̈",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"cZxaΣxüüͅ．Z⁠né",
+"xn--czxax-ovaa227cqc.xn--zn-cja"
+],
+[
+"Bẞ",
+"bss"
+],
+[
+"｡.ﬀx㌀xſẞ̀",
+"!UnicodeError: label empty or too long"
+],
+[
+"｡é𝅥ΩB̀",
+"!UnicodeError: label empty or too long"
+],
+[
+"̈́াàay𑄭𑂙à𑄭àa",
+"xn--aya-8kaca429aub234hdg43drlbca"
+],
+[
+"x½z힣Ａａ۱̓ß。⼀𑂺ᆧ-",
+"xn--x12zaass-w3e310hnv6e2311a.xn----6fhz523bf1wk"
+],
+[
+"ſ𑄭",
+"xn--s-577i"
+],
+[
+"̀n",
+"xn--n-4tb"
+],
+[
+"︀Åᾳ〪 Zׁͅͅ．ͅ😀.",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"𤎫aΣİ𑂙ẛ。",
+"xn--ai-sub46er78gl00cs17t."
+],
+[
+"া",
+"xn--v6b"
+],
+[
+"-־",
+"!UnicodeError: Violation of BIDI requirement 3"
+],
+[
+"͏xାᾳ.ㄱ㛼​．ׁ⁵ß",
+"xn--x-zlby218e.xn--ypd4944x.xn--5ss-zne"
+],
+[
+"y",
+"y"
+],
+[
+"​ıͅ",
+"xn--cfa01k"
+],
+[
+" -︀۱‏。١ẞ𤎫-Σ̀",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"．。⁠⁠",
+"!UnicodeError: label empty or too long"
+],
+[
+"힣-㛼😀.z　",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"᠋ାא⿰ẛ۱️ᇂx½ּ",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"ZBàཱ.- ſ̀n⼀",
+"xn--zb-kia030m.xn--- sn-svc5136i"
+],
+[
+"。-̛c￹-Bͅﬀ가​",
+"!UnicodeError: label empty or too long"
+],
+[
+"ͅאে9Öà١",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"㈎́",
+"xn--()-9tb4614o"
+],
+[
+"ᅡׁେ𑄭ς￹١ྀxµ­ͅ",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"𝅦a｡😀ᇂ​㈎𤎫ב。ᆧ‎ẛ𝅦",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"0BByେ𑄭😀ÿ𑂙Ä当-⁠",
+"xn--0bby--jra2qv32fsu6onzuoqlbiw74l"
+],
+[
+"üx︀〫ㄱ𤎫½当ᾀ̈",
+"xn--x12-goa707ay3z4mw9jc0u1dl04bgkyd"
+],
+[
+"Ａﬀ̧ͅµ",
+"xn--aff-yhc34eta"
+],
+[
+"힣᠋-𤎫c竮ᆧ̀ᄒ̨B︀",
+"xn---cb-hdc4ro50f03au040anq1ebj0i"
+],
+[
+"µZ当া䗗̀｡ 𤎫",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"𑄭Ac",
+"xn--ac-k74o"
+],
+[
+"Σ．éAx​𑂺n．µ",
+"xn--4xa.xn--axn-9la14095a.xn--xxa"
+],
+[
+"C-ུµẞ.zב．",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"︀⁵",
+"5"
+],
+[
+"⿰ে�̓㈎힣Ä⁵｡nᅡBͅ ",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"İ­😀B㛼𤎫C𑂺㛼Ö־",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"．9Ω",
+"!UnicodeError: label empty or too long"
+],
+[
+"éᄀᆨ9😀½　竮",
+"xn--912 -9oa828vv7a603e5b4opyr5a"
+],
+[
+"ß𑄭yxͅẛ豈㌀ে᠋Z",
+"xn--ssyxz-tbe469hqq5bwl8a4kaidqz7419gj2yn"
+],
+[
+"9AÅেn⼀Aㄱב",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"תི",
+"!UnicodeError: Violation of BIDI requirement 3"
+],
+[
+" ſ",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"éẞ",
+"xn--ss-9ia"
+],
+[
+"ＡBͅᾀ٠竮",
+"xn--ab-19ba905aw44cce9j"
+],
+[
+"﻿־〫｡Aাüa9A䗗",
+"!UnicodeError: Violation of BIDI requirement 3"
+],
+[
+"ାུ́Ö",
+"xn--nda95h0ymhpe"
+],
+[
+"ᾳ̧ᾀ᠋ᾳ‎ᾳBÖ． .İ",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"豈ᆧ Ä̈́ᾀ۱㈀͸竮x",
+"xn-- ()x-loa063anb56dwqq1xl03abybky7fgi2u1f1b"
+],
+[
+"𝅦ͅͅבে",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"𤎫̛　.̓ſ‏ା​x",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"cxAᾳß̛䗗ü",
+"xn--cxass-ova419ah8accv385h"
+],
+[
+"⁪ᄒ",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"ı．Z￹.ב当😀.̀㌀nᇂ͸",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"x𤎫。µ",
+"xn--x-vc2a.xn--xxa"
+],
+[
+"𑂺-⁵",
+"xn---5-px4o"
+],
+[
+"̣x﻿-ẛx",
+"xn--x-x-fhc6895a"
+],
+[
+"ب竮．େ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ıᆧİİ",
+"xn--ii-gpa59pba475t"
+],
+[
+"ְ​-٠️",
+"xn----5fc34c"
+],
+[
+"᠋ְּ힣。אςְا",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ıתc。．",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"̀​가",
+"xn--ksa2467f"
+],
+[
+"ü𤎫-⁪̧͏ת",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"İz㛼𤎫",
+"xn--iz-8dc6583f1qx5a"
+],
+[
+"ᇂ",
+"xn--ivd"
+],
+[
+"Ω　ׁ⼀ᅡب가〫ㄱི-b",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"Σ̣𑂙zBב-　。㛼",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"B١．．àେ",
+"!UnicodeError: label empty or too long"
+],
+[
+"豈ẞ9͏",
+"xn--ss9-v30j"
+],
+[
+"½①١．-ﬁㄱ⁠A\u0000 ཱ",
+"xn--121-d6e6424a.xn---fia\u0000 -g4v80o"
+],
+[
+"̣­େ⼀�ིﬁ",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"⁪︀ᄀᾀ㈀bת㛼üÿς",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"xᆧΩı​ׁ𝅥〪̈́-C｡x",
+"xn--x-c-jua43ugbx6hiyhg98a2u1efey9c.x"
+],
+[
+"̀½CבA㌀ᅡ　ᾳᾳ𑄭Ä힣",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ı-µ｡েẛİ",
+"xn----eka86q.xn--i-9bb692c01x"
+],
+[
+"תn̛B-￹ା",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"͸😀️x𤎫ׁ﻿ᆧ𑂺̀",
+"xn--x-vbb27aq9efvx6y4ec81qwk9m"
+],
+[
+"ᄀ",
+"xn--ypd"
+],
+[
+"בﬁ当9y\u0000⼀𑂺Σ︀٠",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"。\u0000z̓　｡ּı〫x䗗Ä﻿𝅥",
+"!UnicodeError: label empty or too long"
+],
+[
+"ᄒa️‎．‏xא𑄭当︀‎",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"-．．9ςµ",
+"!UnicodeError: label empty or too long"
+],
+[
+"𝅦ßµ־힣𤎫া-",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"½b",
+"xn--12b-ot0a"
+],
+[
+"⿰́‏⿰͸",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+" ְß𤎫١nx-",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"c竮éxµ א�-",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"ᆧ．CΩᅵBིéᾳÄ竮￹Z。",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"a．-بÿ̈־ᾀΩ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"-ᅵüÿ가",
+"xn----ehaj869n6j6p"
+],
+[
+"ে豈y⁵﻿ཱ当当Ö",
+"xn--y5-gka931gh7gir3ka7343g"
+],
+[
+"B.𑄭Öּב𝅦٠",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ྀ̛́া -当〫Bİ0ͅΣ.",
+"xn-- -bi0-5ed0c2jn3d4c741fkjqog4h8uxg."
+],
+[
+"⁪️䗗ᇂ𝅦㈎­ׂུ̣ 豈ᄀ⼀",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"ا。㈀",
+"xn--mgb.xn--()-dmk"
+],
+[
+"z‎竮。ı‏　nａ𑂺ּß",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"nᾀ﻿‎AΣাÿে가ׁ",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"Cς",
+"xn--c-0mb"
+],
+[
+"B．𑂙9㌀µ̈́́",
+"B.xn--9-xbba0a31gn48qvhapc1uq591q"
+],
+[
+"b-〪z٠اΣ ．ᆧ-㈀",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"䗗｡.ZÿΩ᠋בa가.ᾀ。à",
+"!UnicodeError: label empty or too long"
+],
+[
+"ÿתc𑄭y㈀ﬁׂ֑ẛ֑.ü",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"-⁠ㄱب۱־à0ZA9 ａ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ྀᇂᇂ--𑂺𑄭̛",
+"xn-----iwb308juwca02086bk0a"
+],
+[
+".bC̀｡C̛yᾀ䗗া㈀",
+"!UnicodeError: label empty or too long"
+],
+[
+"⼀．ᾳ①​᠋େ١ẞ",
+"xn--4gq.xn--1ss-nxc4bz62a1uk"
+],
+[
+"ᄒſ-𑄭𝅥　 Bׂ̨．.",
+"!UnicodeError: label empty or too long"
+],
+[
+"েb豈ᾳB-ς־",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"̀א",
+"!UnicodeError: Violation of BIDI requirement 3"
+],
+[
+"̀̀̀ᄀ̈́",
+"xn--ksaaae8a999o"
+],
+[
+"́Z️.Σᆧİ",
+"xn--z-wbb.xn--i-9bb67cq85b"
+],
+[
+"ﬀ͸ẞ.豈Z",
+"xn--ffss-wdd.xn--z-2o2d"
+],
+[
+"⁵-ᇂcA-ü㌀ּ",
+"xn--5-ca--ova626fo5yuq7d4kaidqz"
+],
+[
+"־ ּx．‏̈́ ſﬀC⼀",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"ẞ⿰",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"µᆧς᠋n.zבſ⁠ͅب",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"．😀\u0000 。䗗𑂙가Ａᇂ　",
+"!UnicodeError: label empty or too long"
+],
+[
+"­�BıBཱB�xㄱ",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"xུZ．ÿ⿰￹",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"ſ①-9 ̈x0ב😀̈́",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"nᾳ​",
+"xn--n-zlby"
+],
+[
+"̣̓",
+"xn--3sa5a"
+],
+[
+"﻿竮⁵̀竮",
+"xn--5-vbb6203gca"
+],
+[
+"㈎াÄ㌀Σxׂ𤎫BÅx",
+"xn--()xbx-hraj389cp5elpmc01ibnaxd40af65ts32u"
+],
+[
+"́ſ̛",
+"xn--s-wbb3f"
+],
+[
+"٠µׁେx̀ﬁﬀς㈎😀〪Σ̣",
+"xn--xfiff()-lge53an6cncc437dtlc614aci3lc7vt5ll5b"
+],
+[
+"ΣıZ-cÖΩςCᅡ",
+"xn--z-cc-7qa46ap7mfa7c623u"
+],
+[
+"à͏-nᅡ。xı︀̓İ٠ᾳㄱ",
+"xn---n-iia610o.xn--xi-hpa59pxb68cvbw25ary1a"
+],
+[
+"٠豈Öς֑cᾳ𝅦⁠ͅ",
+"xn--c-0ga21s6aa0d84ri1b4w24dgp9x"
+],
+[
+"µ￹㈀",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"ᾀ\u0000ςṇ",
+"xn--\u0000-fmb5a647tl0a"
+],
+[
+"ς．a-­­",
+"xn--4xa.a-"
+],
+[
+"竮ςᆨÿ\u0000￹xx͏̓̀",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"C-ାς­",
+"xn--c--wbc377e"
+],
+[
+"xüς",
+"xn--x-eha74s"
+],
+[
+"⼀￹ا竮‏‏-ᅵ-。ཱn",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"ᇂµ́-Ö B𑄭",
+"xn--- b-sna72xb6a896d1708b"
+],
+[
+" .ͅ͸ſ㛼",
+" .xn--s-pib8q8621r"
+],
+[
+"︀אཱ­\u0000Zẛb",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"̈㌀⁵بཱ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"͏﻿..ে֑ x",
+"!UnicodeError: label empty or too long"
+],
+[
+"େ｡",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"㌀ᾳ.．",
+"!UnicodeError: label empty or too long"
+],
+[
+"ᾳ-াେ️Zx⁠￹͏",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"ا­当ͅ͸େ｡ا㛼-",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ᆧ̀",
+"xn--ksa516e"
+],
+[
+"é",
+"xn--9ca"
+],
+[
+"．竮0-েcxᾀ١Ａུ",
+"!UnicodeError: label empty or too long"
+],
+[
+"𝅥̓竮.￹۱Aা‏x",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"͏ᅡ𝅥当⼀াﬁAּུB⿰é",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"aΣ᠋ıཱ ᾳſ",
+"xn--a s-jua513anbvdt02l"
+],
+[
+"ᇂ־ب㈀．𝅥Ω­ς̈́ẛB",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"𑂙ା͸zᾀÖྀ",
+"xn--z-1ga83qqhx54a8mgsn4a2m24b"
+],
+[
+"c½ּ〪é𑂺ཱ̈́̈ب",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"াé。͏ת𑂙̀ا⿰",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"ে-𤎫",
+"xn----z4d5755b"
+],
+[
+"。াa̓Öᅡ۱́",
+"!UnicodeError: label empty or too long"
+],
+[
+"豈힣㈎েzǘnͅͅày",
+"xn--()zny-uqa84o88fa906m5v25abtvcgtxf"
+],
+[
+"ZnC C️Ωת̈﻿b-",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"½ſ⁵AB",
+"xn--12s5ab-pq0c"
+],
+[
+"䗗⼀ে⁠̀̓x⁪",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"͏。当େÄ︀ᄀ𑂺⿰־x。",
+"!UnicodeError: label empty or too long"
+],
+[
+"à\u0000．-",
+"xn--\u0000-rfa.-"
+],
+[
+"ͅ٠｡𑄭-Ä.ᾳ当na",
+"xn--uxa27k.xn----0fa7220s.xn--na-b9b6a4968g"
+],
+[
+"ſ.𑂙ת",
+"!UnicodeError: Violation of BIDI requirement 3"
+],
+[
+"｡ßxa〫⿰",
+"!UnicodeError: label empty or too long"
+],
+[
+"ａx",
+"ax"
+],
+[
+"〫⁵ᆨ｡︀\u0000",
+"xn--5-9fh814s.\u0000"
+],
+[
+"𝅥--A½힣n．١x͸᠋ب",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"‎̧​𝅥̣",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"Ö😀.A䗗İ̀̀￹",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"א-Σ𑂺",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"Ä힣xΣ㈀当。⿰。竮Bͅ竮",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"𤎫",
+"xn--kbo"
+],
+[
+"xྀ가cཱ-￹اᾀa⁪",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"豈ི̈́᠋-䗗",
+"xn----wbbu528jxn9ed6yd"
+],
+[
+"ÿ0｡𝅦é𤎫ẞ⁠𑂺",
+"xn--0-jha.xn--ss-9ia4749dmj1louzi"
+],
+[
+"ུſ①֑̈́ς㛼㈀.䗗ﬁﬁ١",
+"xn--s1()-wvc5bx3hs7g0u4amrdi249p.xn--fifi-efg5010i"
+],
+[
+"-µ١Bା⁠⼀",
+"xn---b-99b22y5rizr6i"
+],
+[
+"͸㛼B­y-．n͏̀⿰z",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"￹-｡ᆧZ-Ą️",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"c。Ä֑xſ",
+"c.xn--xs-uia209b"
+],
+[
+"ᅵ-。　Cé́𑄭㌀بÄ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ת。n⁵àᾳ𤎫 ü䗗竮",
+"xn--veb.xn--n5 -bla5l26ovb6792f0gsaku7h"
+],
+[
+"ᄒ​",
+"xn--hqd"
+],
+[
+"｡豈ᾀ㌀𑂙é｡AྀÅ",
+"!UnicodeError: label empty or too long"
+],
+[
+"‏．️䗗😀üᄒ‏。",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"�-.",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"בΣ֑̣µে​ཱ́ת̈́",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"﻿当ུ᠋à︀𑂙䗗ᾀÿ̈́",
+"xn--0ca6dw4f1a79f082cbvzsf6fuu7arz35a"
+],
+[
+"̓䗗ı䗗",
+"xn--cfa77gv77kba"
+],
+[
+"͸\u0000A｡ıbᾳାİné️",
+"xn--\u0000a-f4b.xn--bin-dma07a67g77a3bt23h"
+],
+[
+"̣à︀é͸-｡x⼀",
+"xn----rfa1a88rhm.xn--x-0n6a"
+],
+[
+"⿰־­️｡힣￹½。̀",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"aẞ\u0000️．ᾳ",
+"ass\u0000.xn--mxaq"
+],
+[
+"Ωᄀx0𤎫ㄱ︀㛼⁪ི",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"。½",
+"!UnicodeError: label empty or too long"
+],
+[
+"١-ּᾳ.́A⼀힣n．",
+"xn----d9b6a36sh2a.xn--an-7tb1197eu29g."
+],
+[
+"‏üŹaZ㈎0ת-­C­",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"--ּاZ̀ׂﬀ．．",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"̀־־9",
+"!UnicodeError: Violation of BIDI requirement 3"
+],
+[
+"㌀가ᄒﬁ",
+"xn--fi-vnk189vpfa0b5so108f"
+],
+[
+"豈͏‎Ä9｡-䗗اא᠋͏̛",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"⁠．ا⼀",
+"!UnicodeError: label empty or too long"
+],
+[
+"𤎫ׂÄେB𑂙üΣ㈎A͸",
+"xn--b()a-fra4oq7rgtar3nemsou3nzptldlok"
+],
+[
+"ে̓Cx‎־①ᄀ⼀𤎫",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"𝅥ﬀ𑂙-éת",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"𝅥﻿⁵A豈ᇂᄀ",
+"xn--5a-emk81d3495b0wxq"
+],
+[
+"䗗9Σ䗗C😀 ​۱ÿ①𑂺",
+"xn--9c 1-isa953b4yggt8nca90311ctbrr"
+],
+[
+"当️ς\u0000ב。‏ẛ。ᾀ竮",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"xx﻿yａେ",
+"xn--xxya-jjl"
+],
+[
+"‎İ̀Z",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"竮当ᆨ̓",
+"xn--3sa975ert2d87wa"
+],
+[
+"。ͅ-nᾳ ⼀\u0000𤎫﻿",
+"!UnicodeError: label empty or too long"
+],
+[
+"‏y⿰ᆧ当͸ା",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"C̛͸ᾳᆨྀẛᅡ𤎫େ",
+"xn--c-fdb3zzhmb840gggh72dhsa113hhz9f"
+],
+[
+"̨ B",
+"xn-- b-kxb"
+],
+[
+"-ে⿰䗗",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"۱㌀̧𝅦͏𝅥̈́︀。㈎zn。",
+"xn--lsan6g39oz39dsga8bvtl4903aja.xn--()zn-bh3p."
+],
+[
+"ſׂÄİA　⼀竮",
+"xn--sia -loa793az8fm19ohbsd"
+],
+[
+"Zּẞ.0a͏9",
+"xn--zss-gne.0a9"
+],
+[
+"当אא",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"Zyx𑄭．가Öxبﬁ⁪𝅥ａᄒ",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"-µZ ",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"ᄒְ",
+"xn--7cb149c"
+],
+[
+"b⼀ü̈．",
+"xn--b-eha68ml78l."
+],
+[
+"．̀بxΩେ．-c︀ẞͅ",
+"!UnicodeError: label empty or too long"
+],
+[
+"x-ς𑂙᠋C",
+"xn--x-c-rzc42255a"
+],
+[
+"̣Bㄱ竮豈ZÄ٠𝅦 া",
+"xn--bz -rla68zhwgp2gtyq0m8tp1kbdn14d"
+],
+[
+"½Ä0̛ᇂ𑂺힣া⁵x。𤎫",
+"xn--1205x-hra480bmorwrr9g8axs53b3fxe.xn--kbo"
+],
+[
+"ା​Ａ½⿰ּା́ᅡ𑄭",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"｡①Aÿſny̓েﬁ",
+"!UnicodeError: label empty or too long"
+],
+[
+"n᠋ཱBּé́-̨​zେ",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"µ́C-ྀZnུ⁵​A ",
+"xn--c-zn5a -sge69nk53dyda"
+],
+[
+"ㄱ̧⁵z｡",
+"xn--5z-hxb392l."
+],
+[
+"\u0000ᅵaା",
+"xn--\u0000a-1zg674d"
+],
+[
+"①ּ",
+"xn--1-vgc"
+],
+[
+"𝅥㈎ͅେ︀--𝅦̀Cᾀ",
+"xn--()--c-exd19lfa844q8f5csu2zucr0ava"
+],
+[
+"é́x١x",
+"xn--xx-9ia85sq7f"
+],
+[
+"㈀㌀nㄱ",
+"xn--()n-11nc0079bvhapc1u"
+],
+[
+"𑂺ְ-C",
+"xn---c-3id1654y"
+],
+[
+"⁠İ⁪-ς̣ẞ｡𑄭 -",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"😀ུ䗗힣㛼｡",
+"xn--ned0082awy0fdn3k2z4a."
+],
+[
+"̛ା⿰C־",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"．Zেׂ",
+"!UnicodeError: label empty or too long"
+],
+[
+"Ö٠́当٠〫n9Ａ",
+"xn--n9a-rna92x67gba6076f7p8d"
+],
+[
+"ﬀㄱc𑄭",
+"xn--ffc-rirx952u"
+],
+[
+"｡ת䗗﻿ı֑𑄭ׂ‎Bxେ",
+"!UnicodeError: label empty or too long"
+],
+[
+"ſ.ᾳ",
+"s.xn--mxaq"
+],
+[
+"𑂙‎",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"9ͅÅ-½。েＡ",
+"xn--9-12-qoa754br96d.xn--a-z4d"
+],
+[
+"竮豈ྀ ．𤎫א̧éᅵ̨9େ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"̛ſ️𝅦ᾀ𑂙",
+"xn--s-edb98b168fvp6we0ri"
+],
+[
+"b⿰-",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+" ᠋￹̨",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"½ཱ㈀〫。c𤎫𑄭⼀",
+"xn--12()-rvp12mrz6bxg2a.xn--c-vc2ax85aj07r"
+],
+[
+"Σᄒ︀￹",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"⁠nςx۱",
+"xn--nx-vbc173a"
+],
+[
+"-xＡ½㈀-b",
+"xn---xa12()-b-br8at76q"
+],
+[
+"Cא\u0000-㛼当𝅥𤎫Cׂା̈⼀",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"େᅡ 𑂙Ö⁵ᄒ𑄭Zx⼀ ",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"ᾀ〫ת֑٠ে｡",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ে٠｡A﻿\u0000ﬀ",
+"xn--8hb55o.a\u0000ff"
+],
+[
+"y.᠋n½豈 ́C⁵‏̈́া̧",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"C‎ᄀେ㌀̣̀‏͏ା-.⼀ׂ",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"üxZ︀ΣΣཱ",
+"xn--xz-wka06za450p"
+],
+[
+"á㌀",
+"xn--1ca465vjda9a9p"
+],
+[
+"𑄭᠋‏9A֑ÄC᠋",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"​־",
+"xn--mdb"
+],
+[
+"㛼㌀C｡C​⼀.",
+"xn--c-eeu8e9a9pv855y.xn--c-0n6a."
+],
+[
+"ᆨ竮",
+"xn--rud6884c"
+],
+[
+"ẛ〫-à𑂙",
+"xn----sfa177tqzp1p0x"
+],
+[
+"ᆨA。｡",
+"!UnicodeError: label empty or too long"
+],
+[
+"⁵ᅡب①-⼀",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"𑄭当x",
+"xn--x-lu3b3073c"
+],
+[
+"㈎C⼀Ａྀ́ᄀ〫ﬁ︀가٠",
+"xn--()cfi-zqa569g4ls0fdz61idu8cpz5mja"
+],
+[
+"𤎫𝅥-cAͅ",
+"xn---ca-nyc0692fsy40a"
+],
+[
+"。cB𑂙�ב-̨⁠-̈́㈀͏",
+"!UnicodeError: label empty or too long"
+],
+[
+"ṇ́️-ézب",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ାב﻿",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"Äς䗗ﬁ𝅦ΣῺ⁠ẛn",
+"xn--fin-pla987aca2188bx3br00p1755b"
+],
+[
+"𑂺",
+"xn--f50d"
+],
+[
+"à̈́️𤎫ب",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"😀当İב",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ᄒ١竮x⼀",
+"xn--x-9pc423fys7d7x4b"
+],
+[
+"ᄀ̨BÖzZＡ￹Ω٠-",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"9ᆨ-。ÄÖ",
+"xn--9--r0k.xn--4ca0b"
+],
+[
+"𝅥־Å﻿̀y-אÄz�",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"A｡⼀Zà𑂺",
+"A.xn--z-sfa4430dh18i"
+],
+[
+"াaི",
+"xn--a-h4d594b"
+],
+[
+"⼀̀é当ΣµÿCａ𤎫-\u0000xཱ",
+"xn--ca-\u0000x-9ra8m17nn0b8bt84q574khc2ajl4c"
+],
+[
+"ཱcａ〪ſ﻿Zᾀ①",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"．z．ּ-😀ÿͅ⿰〫",
+"!UnicodeError: label empty or too long"
+],
+[
+"。ᅵ᠋cׂେẞ.ſz-ּ̀",
+"!UnicodeError: label empty or too long"
+],
+[
+"ü①ᅵ۱é͸竮",
+"xn--1-bga9c42m75fq3sry7o"
+],
+[
+"〪．️Z-־",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"𤎫 ̈́Cᾀ",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"😀­-豈.ᾳ豈",
+"xn----3o2dk530h.xn--mxaq1995h"
+],
+[
+"️0AyÅ",
+"xn--0ay-wla"
+],
+[
+"ᅵ😀갛⼀ａཱ",
+"xn--a-vig06ml50jtl8eww9s"
+],
+[
+"ẛ⁪xᆨ가̣",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"x̓ẞ𤎫ſ",
+"xn--xsss-gyc2330h"
+],
+[
+"ཱ㌀𑄭ı-ାাᄒẍ́-竮",
+"xn-----gpa17powo2jc68kpodo17bo11b7lard8zn436fl0mr"
+],
+[
+"ا𑄭当​豈ׂ́͏．😀",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"⁠١ྀﬀΩㄱ",
+"xn--ff-fcc76xu3q69b"
+],
+[
+"ςི-",
+"xn----zmb780g"
+],
+[
+"x́힣̧½ּᄀ-͏𤎫nü",
+"xn--x12-n-ova827ayi98r9x6afh1bp12fr8vt"
+],
+[
+"ß｡ᄒ",
+"ss.xn--hqd"
+],
+[
+"͏ＡµAB竮ﬀ️-",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"̣豈֑㛼",
+"xn--kta85j933sq76o"
+],
+[
+"েᇂת-۱ᾀུେা 𝅥9‎㈎",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"̧ ⼀ᄒ̣ᾳa",
+"xn-- a-5wbo60eqbv70nin5i"
+],
+[
+"Ａς-〪．ᇂΣ̧。C䗗ᅵ",
+"xn--a--vbc3856b.xn--ota52ai27a.xn--c-ddh5292b"
+],
+[
+"ུ⼀া。bß́́",
+"xn--v6b730aq45d.xn--bs-3sa20o"
+],
+[
+"בς.ᄀZ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ᄀ½竮￹䗗ᅡ̨̈́xİתׁ",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"ÿאZſ​Σ。٠。️",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"　x.",
+" x."
+],
+[
+"ااZyתּẛς֑ᄀ̣n",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"a．-⁵־½ㄱςཱ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"\u0000竮 C⼀̨́😀〪｡Ω𑄭‎ི",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"-אZ가۱x〫가xּCᾳ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ب⼀ͅaAx᠋­😀𑄭ׁ​́ᄒ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"A𝅥𑄭｡.ᆨa",
+"!UnicodeError: label empty or too long"
+],
+[
+"ßſ㛼⼀ཱß",
+"xn--sssss-2zsx707dgbs1b"
+],
+[
+"｡9.ᅡＡ〪",
+"!UnicodeError: label empty or too long"
+],
+[
+"．ς㌀😀　ı当ᅡᄒᾳেB㛼",
+"!UnicodeError: label empty or too long"
+],
+[
+"�.ا⼀",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"⁪①ب-。。١̈́",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"豈תে֑ᄀ⁪9",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+".Ａ ẞ😀ᾀ。̈́‏େ",
+"!UnicodeError: label empty or too long"
+],
+[
+"½ᅡÅ️Ωſب⼀àé",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"͏াςּ𝅦䗗াﬁ́B᠋",
+"xn--fb-nja610af6c3xica3559kl4z6a"
+],
+[
+"x｡aBིͅﬀᄀᄒａİ",
+"x.xn--abffai-uyd33ly41d1odxf"
+],
+[
+"ᅵ̓😀̧0ᆨn　",
+"xn--0n -lfc4ho21hkkan8714a"
+],
+[
+"𑄭İn",
+"xn--in-rub4477y"
+],
+[
+"nᇂÄ",
+"xn--n-0fa760k"
+],
+[
+"𝅦.àbাּ",
+"xn--of1h.xn--b-rfa748aize"
+],
+[
+"ͅ힣9̈́Z.ÿ①.İᆧ㈀",
+"xn--9z-8tb1a79f9314g.xn--1-jha.xn--i()-8dc000pu2a"
+],
+[
+"-­בে-ᆨ。z㈀.̓.",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ßſ۱aאZ̀­",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"xé",
+"xn--x-cja"
+],
+[
+"־n",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ü̓ςେ͸ß．̈ᅡ",
+"xn--ss-wka45spopoo84b.xn--ssa064e"
+],
+[
+"̧⁠େ。Cüÿ١ﬁCµ",
+"xn--ota472b.xn--cfic-0ras420cw8f"
+],
+[
+"〫াßİaς̛",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"ﬁņ가�େᆨ",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"ΣᇂynyྀxａBᇂB",
+"xn--ynyxabb-4pf261yb7eha"
+],
+[
+"ẛା.㌀Büİתᾳà",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ᆨſେ䗗｡︀µ̈\u0000-￹⁪Zz",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"C가־ㄱ豈Ac😀",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"。ᇂ①‏B̨",
+"!UnicodeError: label empty or too long"
+],
+[
+"z.ΣſͅyΩß힣​",
+"z.xn--syss-5md2d3b23012a"
+],
+[
+"١֑ẛyC̈́⼀　é｡｡",
+"!UnicodeError: label empty or too long"
+],
+[
+"̓́​豈ςبC𝅥",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"．ب⼀́",
+"!UnicodeError: label empty or too long"
+],
+[
+"n。㈎\u0000ÿıᅡ\u0000A",
+"n.xn--()\u0000\u0000a-4va46a681im240a"
+],
+[
+"😀­.ÿxyׂ𝅥-éׂc",
+"xn--e28h.xn--xy-c-dpa2kz48aca41107h"
+],
+[
+"٠⁪当ı½",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"ẞ ­．가𤎫n。힣ཱ9y",
+"ss .xn--n-uc2ar795a.xn--9y-4mj1591o"
+],
+[
+"̣ת",
+"!UnicodeError: Violation of BIDI requirement 3"
+],
+[
+"ıׂ豈x｡ׁ½",
+"xn--x-eka126a1t2p.xn--12-kkd362y"
+],
+[
+"ׁẞς -ྀᾀ־ẛ",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"ׁ̧́ͅͅ️xে䗗.",
+"xn--x-2db22biby2ryyih16k."
+],
+[
+"A。𤎫竮͏b0̓µςᾀ",
+"A.xn--b0-nfc54fqa3cx790bv70dz7yf"
+],
+[
+" ে",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"-̓",
+"xn----ycb"
+],
+[
+"-ب٠⼀̈ب͸.̀",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ṇ١-．Ａ｡。াא",
+"!UnicodeError: label empty or too long"
+],
+[
+"Anİ-B䗗�豈〪힣־-",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"Ä̀ে︀．͏",
+"!UnicodeError: label empty or too long"
+],
+[
+"ㄱ​𑂺-xCZּİ䗗ACﬀ",
+"xn---xcziacff-9jf537exq0bx67nnwvw"
+],
+[
+"\u0000C-ς\u0000z힣ü֑Ä́⼀ſ",
+"xn--\u0000c-\u0000zs-fua5q02pk6bkzixv8xf6xo"
+],
+[
+" ︀İ",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+".ſﬀ͸𑂺ẞ­",
+"!UnicodeError: label empty or too long"
+],
+[
+"̛ת",
+"!UnicodeError: Violation of BIDI requirement 3"
+],
+[
+"Z⼀⼀",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"İÄ𑄭ﬀ̀nÄ́ͅᾳାµে",
+"xn--iffn-load298aka1c14jrcb3b861px6ep309j"
+],
+[
+"a｡⿰-⼀豈ÿְZx",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"。．-‎𑄭́µ﻿̛א",
+"!UnicodeError: label empty or too long"
+],
+[
+"ᅡÄ豈̀B�ུÿ𤎫​\u0000︀",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"ᄀn。-C-�ּb〪̈́",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"x⁠y͸a",
+"xn--xya-6qc"
+],
+[
+"٠-ß־AאÄ⁠〫。",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"١Ax㌀ΣΩ",
+"xn--ax-wbcy034ao11gvhapc1u"
+],
+[
+"̀áା-ּẛ̈᠋́",
+"xn----tfa24nga8a975a72l3r2b"
+],
+[
+"￹c̀ᄒ-😀豈①​𝅥ͅে当㌀",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"\u0000̈üㄱ9ׁ",
+"xn--\u00009-xka90sw5er5w"
+],
+[
+"ς﻿n-𑂙־.当ẛ⿰ͅ.ẞ͸",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"\u0000ａׁ　-ΣB.Ａ𑂺",
+"xn--\u0000a -b-jde186a.xn--a-l17i"
+],
+[
+"nẞn　ᾀ٠⁪ßςে͸",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"．️⁵ᾳ .㌀͏ẞ",
+"!UnicodeError: label empty or too long"
+],
+[
+"㈀͏Ö",
+"xn--()-gka635n"
+],
+[
+"‎⁠㈀ᾀ",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"Ö­͏̣ᄀ ​。ᆨ-⁪힣ü",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"ͅ。",
+"xn--uxa."
+],
+[
+"é־",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"éᅡᾳ ų̈．𤎫cᄀ̛ͅ",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"㛼",
+"xn--j74i"
+],
+[
+"İC",
+"xn--ic-rub"
+],
+[
+"bা︀𑂺⁪େ⼀xা｡。",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"�Z",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"｡̧ᆨ。-ྀz9㛼̀C",
+"!UnicodeError: label empty or too long"
+],
+[
+"㛼zı�䗗𑂺ᾳzZ",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"١⁪BBା​٠ﬀାﬀ",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"Ä⁪ﬁ.اུ豈",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"䗗ྀẛ",
+"xn--zed237eop9a"
+],
+[
+"‎ςΣxᆨxＡ\u0000b۱",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"-ͅ当︀é",
+"xn----bga37sm41m"
+],
+[
+"｡n‏۱﻿｡াུ。Z",
+"!UnicodeError: label empty or too long"
+],
+[
+"Cﬀͅ竮µ̈́‎가B",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"־͏üᅵ٠㈎ᅡ㈎àC",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"½ſé⁠x⁠ſ̀",
+"xn--12sxs-dva793blr7f"
+],
+[
+"ézİ̈͸éﬀB",
+"xn--ziffb-9rac944bja43i"
+],
+[
+"豈Ö־",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"😀ᆨ竮Öſ豈y٠.̧",
+"xn--sy-eka066cqwpbv2mj0zauz81d.xn--ota"
+],
+[
+"가9ת\u0000",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+" ּྀ\u0000͸-ְnx​́",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"à9᠋。xz.̓㌀ְ",
+"xn--9-rfa.xz.xn--3sa25kl15dmeatb8q"
+],
+[
+"㛼֑͸",
+"xn--zva78hu799f"
+],
+[
+"①￹⁪가µ̣𑂙",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"-̓9Cä́￹ᄒ​⁪ſ͸ᾳུ",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"。Ö",
+"!UnicodeError: label empty or too long"
+],
+[
+"ßاẛאà",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ᆨା‎Zn｡́😀Aׂ当ﬁ́⼀",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"가ς①㛼ིᅡ",
+"xn--1-zmb880gu1bv154ahxzr"
+],
+[
+"n.᠋תＡ𑂙Å⁠ẛ̛x-当x",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"‏z⼀‏a﻿-",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"竮ßZx",
+"xn--sszx-kx1k"
+],
+[
+"㌀⁠ᆧ",
+"xn--qud579mjd9a9p"
+],
+[
+"．ׁ-͸ׂé-",
+"!UnicodeError: label empty or too long"
+],
+[
+"y﻿ᾳ️a㌀힣①Zü٠㛼😀｡",
+"xn--ya1z-3ra862bvb225ax54i4kaidqz4400pz250aeh0c."
+],
+[
+"b​B̧",
+"xn--bb-jxb"
+],
+[
+"ÿ㈀A㌀ẞ。µ䗗ᄀ〪︀ᅡ۱",
+"xn--()ass-1va497zb56c1ja3c7w.xn--xxa65ny7ldla848jmuyb"
+],
+[
+"️⁪.תc͏ᆧ𝅥֑．",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"⼀ẛᅵy9İ Ａᾳ𑂙ུ",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"­．Ωে.ا̣Σ〪〫Ö0",
+"!UnicodeError: label empty or too long"
+],
+[
+"𤎫竮　䗗Σ",
+"xn-- -0mb2910c9cid80d"
+],
+[
+"Σ-েᄀ̓.‏当䗗‏0à𝅦͏",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"C⼀﻿",
+"xn--c-0n6a"
+],
+[
+"ᆨ⿰．xx᠋。𑂺‏ａ⿰c",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"̨ͅ힣㈎̓Σে豈ÿ",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"̧-\u0000",
+"xn---\u0000-hxb"
+],
+[
+"ᄀΣaſ.cxBBﬀ̀　­",
+"xn--as-ubc966k.xn--cxbbff -qge"
+],
+[
+"nا𝅥",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"İ𑂙Ω᠋｡𑂺ּׁ⿰．ת",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"豈ׂ̓①ᄒᆨ",
+"xn--1-rvb16y17t0zai293d"
+],
+[
+"ͅÄZ",
+"xn--z-zfa88s"
+],
+[
+"ାا⼀ཱ͸x㈀ı",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+".Z̛-̈́cıA𑄭ß豈̨𑄭x",
+"!UnicodeError: label empty or too long"
+],
+[
+"ཱ̈",
+"xn--ssa764d"
+],
+[
+"תx�힣ͅxׂ😀µׂ힣ᅡͅ",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"\u0000-豈́ㄱ𝅦̛ΩZ．٠",
+"xn--\u0000-z-ldc4km7bt13dxn9tcrrw.xn--8hb"
+],
+[
+"𤎫ིেx힣nཱུ-ς̀",
+"xn--xn--idc88g57xckkeaw8774kif6o"
+],
+[
+"⁪ᅵx﻿ſᆨাΣ⁪ا　�",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"𝅦",
+"xn--of1h"
+],
+[
+"Äﬁ",
+"xn--fi-uia"
+],
+[
+"￹​--�㛼",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"𑂺ᅵ-힣ͅÅZ．ﬁ",
+"xn---z-yia900aiwykr4z6r1c.fi"
+],
+[
+"Ọ̈̀cΩ .ᅡ0é",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"ׂ֑䗗֑㈎µ-İ.ᾳּ",
+"xn--()-i-twc79hz1ga35bk520dfvzi.xn--mxaq95m"
+],
+[
+"竮Büͅ﻿�ͅ½Z̀",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"B-ᇂ．ྀת가⁪",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"İ竮xµ½㈀½xB",
+"xn--ix12()12xb-n2f78sq31fex6bfa04418a"
+],
+[
+"。Bᄀͅſ︀xתㄱ",
+"!UnicodeError: label empty or too long"
+],
+[
+"𑂺xᾀ．竮xxᾀéc𑂙",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"﻿ſÖ-Σׁüᾀ٠가éß힣",
+"xn--s-ss-cpa0fyb534bscu8wb0bl76mfc5wrxhe"
+],
+[
+"｡𑂺9B-9𑄭‎C̣Ωᾀ",
+"!UnicodeError: label empty or too long"
+],
+[
+"ᾀßx㛼𑂙",
+"xn--ssx-kyc8206a261znv4m"
+],
+[
+"תµ́.C-︀．",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"Zÿ𤎫䗗豈",
+"xn--z-kha8132c8ci4k3f"
+],
+[
+"Z﻿-ᅵ。⿰۱̀Z-㈀",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"①Ccͅᆨ̣",
+"xn--1cc-ihc36es26d"
+],
+[
+"̧ᇂা‎ཱ",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"︀-",
+"-"
+],
+[
+"豈䗗­Z．.ᄀ",
+"!UnicodeError: label empty or too long"
+],
+[
+"当〪ẛاᾳ̈",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"١😀̧א𝅦",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ְུͅ",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"⿰ㄱ⁵𑄭nZ．0ａ𑄭େב-😀",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"Ωﬁᆧ́ᇂ⁪ſＡ",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"①豈-C.ſת",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"n9 µ",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"ς⁵اା�😀­竮ﬁ　ẛB",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"Ba᠋​ızécא",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"𤎫竮C᠋",
+"xn--c-uc2av05p"
+],
+[
+"C-",
+"C-"
+],
+[
+"ΩΩAᅡ",
+"xn--a-cnba530l"
+],
+[
+"ାིÿAC䗗üÖ",
+"xn--ac-gkaxm158mh3g247k"
+],
+[
+"א．⁪𑂺́Aת١à",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"١⿰",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"‎zΣ-־𑂙𑂙Σ〫־⁵̣",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"ς￹",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"-াZͅᄀ",
+"xn---z-19b672dr5j"
+],
+[
+"Σ䗗豈ᆨÅ",
+"xn--5ca18l56rfg2d407c"
+],
+[
+"9ׁ．ᄀ­-ᾳְ",
+"xn--9-5gc.xn----zlby62rvwx"
+],
+[
+"ཱẞ⼀é",
+"xn--ss-cja199l6y7e"
+],
+[
+"﻿㈎תZ𤎫�。x",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"̀．-①̈ا éc̀𑂙",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"ାàa。ا־　9。",
+"!UnicodeError: Violation of BIDI requirement 3"
+],
+[
+"Ａß𑂺ׁ9½",
+"xn--ass912-dyh2145cdjx7a"
+],
+[
+"ା䗗⿰ xẞ.ᾳx〪ß",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"9yB̨̛Zᆧ͸ß",
+"xn--9ybzss-r2d7h37av84i"
+],
+[
+"⁵𝅦",
+"xn--5-3k8q"
+],
+[
+"א̀́‏Z�〪Å￹.｡",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"\u0000xְᇂ.᠋-A　当١ב١",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"CB㈎힣｡𑄭",
+"xn--cb()-dh3pt80s.xn--p80d"
+],
+[
+"ς-⁪Zେ̀︀\u0000😀-éµB̀",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"üÿΩب。䗗￹B",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"xx。⼀᠋Bᾀ",
+"xx.xn--b-gmb260sb56b"
+],
+[
+"́😀ﬁ̨́ͅᾳ．xּΩ䗗",
+"xn--f-bka01lca49fmbb08513h.xn--x-dnb01m9y2l"
+],
+[
+"ſ.̀Σּ",
+"s.xn--ksa40b12c"
+],
+[
+"㌀.⁵　znᾳ-ᾀ̈竮ᆧ͏",
+"xn--cckzd0a3n.xn--5 zn--g9d0dzhv44ki51al04s"
+],
+[
+"بİbେéᅡa\u0000-㈀̛yּ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"𑄭Ä｡　㌀︀当־",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"﻿．",
+"!UnicodeError: label empty or too long"
+],
+[
+"0Zͅ",
+"xn--0z-19b"
+],
+[
+"ּ\u0000",
+"xn--\u0000-ugc"
+],
+[
+"ẞ﻿͸😀ᄒ䗗̣9µା",
+"xn--ss9-hhc83bhn574b6klqh6k2p33b"
+],
+[
+"ᆨａ𤎫ᆨ ⁵͸y 𑂙",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"ᾀZ①A̛ａᄒç ",
+"xn--z1aa -1ra060b99a205exd3a"
+],
+[
+"̛­Ä̀ﬀା⼀Σب⁪️ب",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"。A️µ٠A",
+"!UnicodeError: label empty or too long"
+],
+[
+"ÅΣͅ️",
+"xn--5ca26l3a"
+],
+[
+"Z̈x̀😀֑ᾳ͏ུÖ",
+"xn--zx-una32xlbx7f3b42wht6ack73j"
+],
+[
+"️µ｡ا9",
+"!UnicodeError: Violation of BIDI requirement 3"
+],
+[
+"𝅥­ ",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"-Å͸ͅ｡µ．x가⁠⿰",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"　١y-েାyａ-ﬀׂy̛େ",
+"xn-- y-ya-ffy-3pf185ek1bhxu97ede"
+],
+[
+"ାᅡב͏�",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"ü㈀豈",
+"xn--()-wka515nvn9l"
+],
+[
+"͸-̈Å-אΣ-̨",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"͏ſᅵ0̓ͅ￹⁪",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"ུxﬁে",
+"xn--xfi-nyj083e"
+],
+[
+"️ב̣ᾀᇂ．⁠ে豈⁠Ä",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"㛼n-当xུㄱ㈎א",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ς-x-ͅᾀְᄒ",
+"xn---x--nyca9c68scp5a5u2a"
+],
+[
+"ᾳü",
+"xn--tda99kya"
+],
+[
+"̧yﬀ",
+"xn--yff-vhc"
+],
+[
+"㛼⿰́�ﬁ-〪־﻿ାΣ",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"aେ᠋ﬀ",
+"xn--aff-m9i"
+],
+[
+"̧ａ⁵ᄒְ豈 ",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"㌀-ת̨​ּ𝅥𝅥֑ᅡ-",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"㌀㛼־ׂ0㈎｡-ᄀ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"​ྀ䗗ାaת　",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"가😀ྀ­⁵．￹​ְ",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"aে.ᾀſ",
+"xn--a-04d.xn--s-fmb260s"
+],
+[
+"-an⁵a9-ａ￹𤎫㈀n𑂺",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"｡当Öᾳ︀̣。ͅς̀",
+"!UnicodeError: label empty or too long"
+],
+[
+"A当⼀½⁠ᾳ竮﻿﻿",
+"xn--a12-qxc4b3484at54dn02agy5c"
+],
+[
+"ß﻿A-া́㌀",
+"xn--ssa--yvc364hit2eyiawc5v"
+],
+[
+"가-",
+"xn----2x5e"
+],
+[
+"｡ּתב⼀𝅦۱n",
+"!UnicodeError: label empty or too long"
+],
+[
+"．Σİ豈y⁪-x͏Ωx̣Z",
+"!UnicodeError: label empty or too long"
+],
+[
+"ü-ς．​͏䗗｡ᾀ",
+"xn----dha84s.xn--bcq.xn--uxa970l"
+],
+[
+"͏​﻿ب",
+"xn--ngb"
+],
+[
+"0­-．豈0",
+"0-.xn--0-2o2d"
+],
+[
+"-ᅵẛ⿰ׁͅZ١zା．١µ﻿",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"Zᾳ．竮Ａ⼀㈎̣ᅡＡাͅ",
+"xn--z-zlby.xn--a()a-s0c51gg22a2lprw2k7m1djn7e"
+],
+[
+"A䗗",
+"xn--a-de6a"
+],
+[
+"־µA�aA.．n𝅥bת",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"̧̣.𝅦ıׁᾀ̓z",
+"xn--ktah.xn--z-eka816aw86a4gam339u"
+],
+[
+"ᄒb⁠",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"xà竮𑂺𑄭Byྀ᠋֑",
+"xn--xby-9ka121d6tqs50p53zju3a"
+],
+[
+"𑂙ା½B竮-àᾀ‎́",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"١̓️ب-㛼̈­豈n",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"AΣּ͏B",
+"xn--ab-vbc43r"
+],
+[
+"Σاྀ〪̀︀­̣ା",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"-Σাn가가۱ᇂa-ᆧİ",
+"xn---na-i-cgd52kd4nl2gy6voia2254na"
+],
+[
+"̛⿰",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"a当ᾀ㈎۱😀B𝅦BẛÅ｡㛼⁵",
+"xn--a()bb-qra771couh682dikbj490b9uyhddr4a7cid.xn--5-s55t"
+],
+[
+"‎。",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"⼀-ི",
+"xn----xig4519b"
+],
+[
+"㌀-｡⁪̀B힣xBBΣ-ᄀ",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"ᆨ.ÿ‏〫ZxB㈀ུÄ",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"­֑́",
+"xn--lsa52k"
+],
+[
+"．Ö︀",
+"!UnicodeError: label empty or too long"
+],
+[
+"豈当é0．֑͸Aᅵ",
+"xn--0-9fa7253e7xtb.xn--a-pib42n76v"
+],
+[
+"．Ä",
+"!UnicodeError: label empty or too long"
+],
+[
+"ּͅµ𤎫İ​۱\u0000",
+"xn--i\u0000-rub42epa481a6vck81s"
+],
+[
+"ẛ｡￹B",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"̧ᆨᾳA当",
+"xn--a-2db82b6az89lel0i"
+],
+[
+"｡ẞᇂᾀ😀．ax",
+"!UnicodeError: label empty or too long"
+],
+[
+"ᄒ́Σ｡nᾀב",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"䗗াı",
+"xn--cfa194bj72d"
+],
+[
+"١ᾳÅת",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ְ竮ᆨ😀",
+"xn--7cb242drj9f4c6p"
+],
+[
+"Å",
+"xn--5ca"
+],
+[
+"C̣xㄱ︀-힣",
+"xn--cx--ghc068omn6y"
+],
+[
+"é-̛",
+"xn----9fa10o"
+],
+[
+"ẛ֑ς̓。㈀ㄱ",
+"xn--3sa56av8b6z4c.xn--()-dmkb"
+],
+[
+"BেÿB-ı𑂙µ",
+"xn--bb--toa6wo3ljxn4i44c"
+],
+[
+"ıéａ．àİÿ⼀ᇂ𝅦",
+"xn--a-9fa9s.xn--i-rfa8g77g024a0t6f3y82a"
+],
+[
+"．ａ𝅦当⁠𑂺̛竮ᆧ",
+"!UnicodeError: label empty or too long"
+],
+[
+"ְͅy〪nź",
+"xn--yn-rva11u39cgv1h"
+],
+[
+"-ẛ9",
+"xn---9-xzs"
+],
+[
+"̀־ſZzBµ𤎫ßa⁵Z ",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"̀䗗ᆧé٠ᇂ̛́ᆧ ب̨",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"̧Z̈",
+"xn--z-ccb5g"
+],
+[
+"େ㈀​",
+"xn--()-r0g579c"
+],
+[
+"ᾳେ⁠ུé豈ÅyＡ",
+"xn--ya-xiap376anbx51gm8hkn70a"
+],
+[
+"Ａ￹",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"ÿZ￹𤎫ᾀ0àı͸",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"️￹",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"当n​​ᾳΣ½ᄀ.-ᆨ〪ᾀ",
+"xn--n12-oxc4b8c180lh31axm2j.xn----gmb418ho4myhu"
+],
+[
+"ａẛ",
+"xn--a-erm"
+],
+[
+"ת豈⁪｡",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"ỳིz힣",
+"xn--z-wig020jr73p"
+],
+[
+"⁠𑄭אａZAᅡſ｡⼀",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"àn𑂺֑.𝅥⁵-ᾀ﻿ß‎.",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"Ωུ䗗ａ。ſ",
+"xn--a-cnb570gwm6d.s"
+],
+[
+"̈﻿-9当𝅦à䗗",
+"xn---9-kia91tx93mznwaht55c"
+],
+[
+"A.⁠𤎫ׂ⁪͏",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"͏竮̨。x〪",
+"xn--pta9032d.xn--x-643a"
+],
+[
+"⼀ା가⁵ ​.ାᾳ-0ẛ9",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"া䗗àᆨı-｡",
+"xn----rfa7vz51aqjkhj4g."
+],
+[
+"BׂㄱC​C﻿㈎豈à",
+"xn--bcc()-vqa958f3nxtt7w7jmc"
+],
+[
+"ﬀßxͅᾀµ①া⼀בା",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"힣-ÿাſ⁪",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"｡া　üς٠̀当𑂺\u0000当\u0000",
+"!UnicodeError: label empty or too long"
+],
+[
+"ａ9̈ÿıxᅵ㈎C",
+"xn--a9x()c-qza41bh5liv1cej96a"
+],
+[
+"ſBßب",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"Ωẞ𑄭c͸ﬁ〫Z﻿",
+"xn--sscfiz-37e83e1466amirz"
+],
+[
+"⿰üΩ①⼀ẞི䗗﻿",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"Σzב",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"۱ͅ⁪̈-̨େÅbب︀",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"𝅥x-〪yı̧⁵",
+"xn--x-y5-nza621asy8i4s83b"
+],
+[
+"0͏yΩ̛​ẛ",
+"xn--0y-iwb90es54h"
+],
+[
+"͸Σ",
+"xn--zva4m"
+],
+[
+"١Ä｡א．B̀͏Bּ",
+"xn--4ca32z.xn--4db.xn--bb-5tb51z"
+],
+[
+"‏�C",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"Ωא｡ſା",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"Aאạིב0Öx￹。Ä豈ا",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"½",
+"xn--12-c6t"
+],
+[
+"١̛A𝅦ıㄱy̓．",
+"xn--ay-hpa34qbb903b5pwx333f."
+],
+[
+"x𑂺⼀ᅵ .᠋",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"㌀̧Σ当｡xC B--䗗-",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"ÿßᇂᇂུ⁠｡xେ竮ＡC½𝅥",
+"xn--ss-5ka029ljwca.xn--xac12-9rny99xof4luuu0a"
+],
+[
+"-Zẛ⁵0x​︀䗗yà．⁪",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"ב힣̀ﬁC",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"豈Bㄱͅ",
+"xn--b-gmb013h2g4j"
+],
+[
+"̀C־",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ׂ豈𝅦䗗𤎫𤎫z",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+" ẞاְ̛\u0000．",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"Z️ ᠋ͅ",
+"xn--z -19b"
+],
+[
+"𤎫ᾀᄀ־",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ׂ⁪｡。াͅ-",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"㌀㈀y",
+"xn--()y-11n711ysga8bvt"
+],
+[
+"x̣𑂙া",
+"xn--x-vdb781cnp12a"
+],
+[
+"٠｡-̓​",
+"xn--8hb.xn----ycb"
+],
+[
+"̣µ",
+"xn--kta02a"
+],
+[
+"䗗㌀ب竮ᅵ̓½-̛ 竮ᄒ",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"️େ﻿া㛼｡。ཱ̧yc",
+"!UnicodeError: label empty or too long"
+],
+[
+"Äςü𑂙｡́⿰ְ",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"．豈9µིͅେAé。",
+"!UnicodeError: label empty or too long"
+],
+[
+"ÿ-😀־yÖẞ⁠۱‎.",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"٠𑂺Ａµ⁵．｡竮",
+"!UnicodeError: label empty or too long"
+],
+[
+"ا𝅦",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ᾳBßב� ̨̓µa",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"⼀．‎C ᾀ",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"ᾀΣ̛x0‏١Z",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"Z­ㄱy⁪㌀豈",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"Äx⁪‎⼀。⁪̣",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"ᄀ͏ְ㈀בn㛼̀️​Ö",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"．𑂺",
+"!UnicodeError: label empty or too long"
+],
+[
+"힣ᾳǹ⼀ྀͅ͏䗗ིͅ",
+"xn--1ka39fyaba021p0cs441dnibb568e"
+],
+[
+"x.-nnà̧̈́",
+"x.xn---nn-cla93ygb8o"
+],
+[
+"ᄒ。nא̓ ͏ς١Bאıﬀ䗗",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"-𑂙가ͅ᠋ུ",
+"xn----gmb321gc11n8d7d"
+],
+[
+"ücﬀé�n-à𑂙ㄱא0x﻿",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"̛ſ​ཱ",
+"xn--s-edb985g"
+],
+[
+"̀ẛା",
+"xn--ksa433b5tq"
+],
+[
+"xà cİেᇂ̈́",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"͏当﻿া｡Ö︀B-",
+"xn--v6b7684b.xn--b--eka"
+],
+[
+"̀.x가．ְ。ı️́ß",
+"xn--ksa.xn--x-3x5e.xn--7cb.xn--ss-gpa07p"
+],
+[
+"-9㛼⼀䗗ᆨü",
+"xn---9-yka581oyg2e72a1823u"
+],
+[
+"C竮̛́㛼͸xx〪",
+"xn--cxx-vvc9m1zs47zdf6gcgo9a"
+],
+[
+"．😀9--竮ת⁠̣ZΣᾀ",
+"!UnicodeError: label empty or too long"
+],
+[
+".Σb힣a.",
+"!UnicodeError: label empty or too long"
+],
+[
+"。̨b",
+"!UnicodeError: label empty or too long"
+],
+[
+"CａnBZé️䗗Ẓ�-",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"ᾀাÄ١̨̀üy-ְ️⿰̀",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"۱ſ𑄭ㄱ⁪𝅦Ö",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"ᄀི.",
+"xn--led90f."
+],
+[
+" 㛼ା가",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"µΣＡ",
+"xn--a-lmbv"
+],
+[
+"ſ䗗",
+"xn--s-eg2c"
+],
+[
+"​-𝅥ᇂ̧͏̈́",
+"xn----xbbu7jw29e3272d"
+],
+[
+"x̀ς𝅦µ",
+"xn--x-6tb66e8a41020d"
+],
+[
+"⁪当",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"zᆧ٠Z〪ب当aᾳ𑂺µÿ ",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"A．֑ᾳ当אa‎بß͏.",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"͏ᾀתń𤎫𑂺ᆨبa　Zᄀ😀",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"xׁ᠋ZＡ⁠⁪C​ᄀུᆧ̀",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"​C᠋．．-。",
+"!UnicodeError: label empty or too long"
+],
+[
+".xାnﬁ᠋ا︀ׂ",
+"!UnicodeError: label empty or too long"
+],
+[
+"-ྀ-cZA9\u0000üſᾳ",
+"xn----cza9\u0000s-w9a837e0cz27q"
+],
+[
+"𑂺ᅡａ⼀͏.בx.­ ת豈",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"⁪େ̀ﬁི｡䗗．Ａ½µ𝅥",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"𤎫üzZÖ",
+"xn--zz-gkav8646f"
+],
+[
+"ᾳ。ͅ　ᆧ．A",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"x⁵ﬀ豈ְBͅ⁵̈́בA",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"Ånཱ�nß⁵͸.．㈎nB",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"x힣-가-。﻿ྀ́ͅΣ⁵Ä",
+"xn--x---xm7ln95o.xn--5-0fa53nbvapb141j"
+],
+[
+"​ᅵ͸cy",
+"xn--cy-f4b734l"
+],
+[
+"。zC",
+"!UnicodeError: label empty or too long"
+],
+[
+"̓⁪",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"ا⁠Σﬁ⼀ب",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"ㄱ豈　｡ا",
+"xn-- -n5gz917f.xn--mgb"
+],
+[
+"😀̈́㈎ａ𑂙-𝅥া𤎫ᅡ𤎫",
+"xn--()a--uvc5b673g40opy0iba60940axjjjj1tsfdod"
+],
+[
+"ㄱ﻿",
+"xn--ypd"
+],
+[
+"Cẛİেÿׁẞ֑x",
+"xn--cissx-3va357axwgjmag64aq70d"
+],
+[
+"͸。c　",
+"xn--zva.c "
+],
+[
+"𤎫𤎫豈Aཱ𝅦𝅦é­Å־-",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"א̨",
+"!UnicodeError: Violation of BIDI requirement 3"
+],
+[
+"µ竮\u0000힣ς̈́ı⼀｡ྀﬀ­ͅ⁪",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+" େ﻿.",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"ᄀא．̈́--​｡ᅵͅyı︀",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"½0ſ͏é\u0000⁠בaּ⿰",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"ﬀب．̈｡ྀུ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"｡ׁ〫ẞ̈́--̀｡nx̀ᾀ",
+"!UnicodeError: label empty or too long"
+],
+[
+"ུ́Z",
+"xn--z-wbb476g"
+],
+[
+"Σ͸େ͏̈0ׂ",
+"xn--0-bcb94a3j91gf7l"
+],
+[
+"ͅᄀﬀା⿰",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"بςſ̀￹⁠",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"｡가｡Ώ",
+"!UnicodeError: label empty or too long"
+],
+[
+"ÿ𑂙竮Bx𑄭𝅥ü㛼ﬀ -𤎫Ａ",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"⼀．️",
+"!UnicodeError: label empty or too long"
+],
+[
+"㛼豈́",
+"xn--lsa9931ethrm"
+],
+[
+"ᅵᄒ｡א．ְ⁠",
+"xn--hqd1r.xn--4db.xn--7cb"
+],
+[
+"Ωéে⿰ßß竮",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"-⁵.תְ᠋ᾀΣa㈎",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"٠𤎫াbÿ当当zＡ．ᅡ㛼া",
+"xn--bza-toa799d1mf1n7jcb0ba.xn--v6b320box38b"
+],
+[
+"͸�",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"Z-ּ᠋�͸",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"𝅦֑Aͅ﻿֑̓⼀ͅ-9ÿ竮",
+"xn--a-9-voa106a4rdba5853cwbxfen7d5212b"
+],
+[
+"豈⿰⁪�A￹ାཱΣ",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"xy豈〪ſᄀᾀ",
+"xn--xys-nyc801ooztzo1af97m"
+],
+[
+"﻿",
+"!UnicodeError: label empty or too long"
+],
+[
+"Aẛ",
+"xn--a-erm"
+],
+[
+"ͅς⁵ᆨà⁠竮\u0000ᾀZxẞﬀ",
+"xn--5\u0000zxssff-zya204eda0ju51sqb1bsn9v"
+],
+[
+"̀㌀。᠋ᆨ｡xבི�ß",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"́-가bß",
+"xn---bss-uvc3960x"
+],
+[
+"ְᅡ𝅦ାּ0é가ା",
+"xn--0-bga187anb328bda601ix252a42tt"
+],
+[
+"Z ς𑂺𝅦́｡ß　x͏üz",
+"xn--z -9tb98ep059gtuji.xn--ss xz-nva"
+],
+[
+"᠋Cͅ‏̀aẞ",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"Å。가．ᄀ́B־ÿᾳ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"İÄᆨÄ .㈎㌀-͏--。",
+"xn--i -rlaa393ac98a.xn--()----om4dxjpc1ug116h."
+],
+[
+"େ㛼١　ａ　Ä𝅥㈀ׁà̀",
+"xn-- a ()-vqaz734biuhstbd40aqwq4k98kifsf"
+],
+[
+"ńּa﻿nàxa",
+"xn--anxa-1na11di4w"
+],
+[
+"ᆧ͏ﬁାͅ",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"Öüµxেاͅ9ς̀ㄱ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"بᾳ⁪㈀．豈Σx𑂺",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"⼀۱当​ে‏aςְac",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"ב．ﬀ​",
+"xn--5db.ff"
+],
+[
+"ᾀüz〪ͅא̀̀ᅡ-­ͅ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"️ା｡େé⁠AẛΣ． ",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"Z־ب̀b。ּ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"️Bcａßẞ­",
+"bcassss"
+],
+[
+"①𤎫ׁ〪Zᅵᆨx。",
+"xn--1zx-0ne590m0ia589phv6a."
+],
+[
+"̀ͅAＡAxỌ̈⁪ ㌀\u0000⁠ב",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"①Öẛς",
+"xn--1-1ga56szw6b"
+],
+[
+"াCᆨB.ﬀµུ.y",
+"xn--cb-21f912f.xn--ff-bbc411j.y"
+],
+[
+"᠋Σ①",
+"xn--1-zmb"
+],
+[
+"ְ­-̛①￹אµ",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+".⁵⁪ny-ּׁ𑄭",
+"!UnicodeError: label empty or too long"
+],
+[
+"㛼̧AＡ￹",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"֑",
+"xn--ccb"
+],
+[
+"〪תେ͸zß̨",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"9 ּི̓͸ུßn．Aᇂ",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"̨㈎⁵תx",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"Zা①̀㈎",
+"xn--z1()-rvc864hyn00a"
+],
+[
+"竮｡Ä̈｡ְ֑.ା当𤎫",
+"xn--xsz.xn--4ca01i.xn--ccb5d.xn--uic4000adjr"
+],
+[
+"𑂙א️",
+"!UnicodeError: Violation of BIDI requirement 3"
+],
+[
+"-ে",
+"xn----04d"
+],
+[
+"㛼Ω𑂺̣͸．ା𑂙̧",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"Öüେ。",
+"xn--ndam910f."
+],
+[
+"েבZſᅡ﻿ᅵ．ᾳ힣㈀",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"⼀﻿",
+"xn--4gq"
+],
+[
+"éা⼀𑂺­۱ıେ",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"ÿ­۱𑄭",
+"xn--wda851a778x"
+],
+[
+"。ུİ　ß́ẞ̧〪A.é",
+"!UnicodeError: label empty or too long"
+],
+[
+"ͅ.̀",
+"xn--uxa.xn--ksa"
+],
+[
+" CB",
+" cb"
+],
+[
+"ͅ",
+"xn--uxa"
+],
+[
+"ᾀྀ",
+"xn--uxa441dcqm"
+],
+[
+"9ͅßſ㛼ུ\u0000当",
+"xn--9sss\u0000-qbe831sl09llpp9a"
+],
+[
+"İ-ﬁ́⼀üÿ𤎫",
+"xn--i-f-tma9esa947atx3pcpta"
+],
+[
+"𑂙A١Z٠x",
+"xn--azx-75ed42002b"
+],
+[
+"xB",
+"xB"
+],
+[
+"B⿰ᾳྀᾀ־µ😀㛼A‎ে",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+".-A۱　ᅡａ᠋̛⁠",
+"!UnicodeError: label empty or too long"
+],
+[
+"ּ①︀ ｡ﬀ٠﻿︀־Zſﬁ",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"B́Ç",
+"xn--b-6fa72n"
+],
+[
+"ͅ️ᅡſ㈀ାàᆨ",
+"xn--s()-cla557adwo0yjdwast"
+],
+[
+"-ׁͅΣ֑\u0000ÿ",
+"xn---\u0000-7ka40zpb17ptj"
+],
+[
+"-9͸.�ུ­by⿰｡ ",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"ͅ-​-ſ",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"--Ωſc😀n竮㈀بେ𑄭9Σ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"⁠ςẞྀ𑂙豈 ￹",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"ᄒ̀",
+"xn--ksa713e"
+],
+[
+"-ା😀̈",
+"xn----ccb914dgv54c"
+],
+[
+"۱-̈豈ABᄒ〫﻿。Z-",
+"xn---ab-dec711cwmshl5c381j.Z-"
+],
+[
+".𝅥⁵豈-",
+"!UnicodeError: label empty or too long"
+],
+[
+"ᅵ𤎫①〫᠋̀١㌀㛼　Öé",
+"xn--1 -cja5c65nk8gepxcf0dx4a4kidqzr91r3109g"
+],
+[
+"-9ͅΩᾀ½̈־ᾀa",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"­Σא",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"㌀Σ",
+"xn--4xa780ujda9a9p"
+],
+[
+"ſ｡́㌀ᄒ〫。😀︀-",
+"s.xn--lsa613enkytna9f0b5s.xn----iv3s"
+],
+[
+"￹C㈀．㈀ﬀ̧𑂙​ı‎",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"ཱ｡Σﬁ.ZେAת ١٠n",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"⿰̀ে.㈀yᾳ⁠",
+"!UnicodeError: Invalid character '⿰'"
+],
+[
+"｡。ﬀİᾀ䗗ାתſ",
+"!UnicodeError: label empty or too long"
+],
+[
+" ᆨㄱÖ㈀㛼⁵豈.😀﻿",
+"xn-- ()5-5qa947vca45ko648dsn83a.xn--e28h"
+],
+[
+"Zﬀı　ب",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"㌀当ybAéﬀàÖ",
+"xn--ybaff-vqa4dwft343c4kaidqzn570c"
+],
+[
+"ུ-zxC-Σ",
+"xn---zxc--kde950s"
+],
+[
+"𤎫-㈀େ",
+"xn---()-o9i477dsj6f"
+],
+[
+"　üㄱ9.",
+"xn-- 9-xka415n."
+],
+[
+"ͅתaཱ٠ཱ𝅦0µ豈ſ",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"𤎫⼀Z㛼𤎫Σ.ㄱ",
+"xn--z-0mb2910cba733kpi77d.xn--ypd"
+],
+[
+"｡ς‎ׁ\u0000ͅͅΣ",
+"!UnicodeError: label empty or too long"
+],
+[
+"ᄀn̨。当当ÿé",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"ᄀ①�。İ᠋",
+"!UnicodeError: Invalid character '\\ue000'"
+],
+[
+"㛼 𑄭⁪当ı̈́𤎫𑂙‏ᇂ",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"ͅ ",
+"!UnicodeError: Invalid character '\\u2028'"
+],
+[
+"㛼‎⿰𝅦⼀̣-ᇂBC⁠　㛼",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"⁪x㛼xᾀ",
+"!UnicodeError: Invalid character '\\u206a'"
+],
+[
+"Σ．éྀ̈",
+"xn--4xa.xn--9ca00iu0t"
+],
+[
+"︀͸ü۱",
+"xn--tda58ji8d"
+],
+[
+"‎‎㌀。ÿ-ᆨׁ־〪ya",
+"!UnicodeError: Invalid character '\\u200e'"
+],
+[
+"ẞİ‏ZΣ。Ａx.١Zְ",
+"!UnicodeError: Invalid character '\\u200f'"
+],
+[
+"〪︀ẛς힣C𝅥ᾴB𑂺〪é𑄭",
+"xn--cb-cja25zja0ix18sxz3aga93893boilerebcz53m"
+],
+[
+"Cς￹ı̓b\u0000｡㛼",
+"!UnicodeError: Invalid character '\\ufff9'"
+],
+[
+"가µ̈́",
+"xn--lsan35cp894c"
+],
+[
+"﻿㈀ㄱ︀ׂᾳ.䗗۱〫",
+"xn--()-d9b6a98slszba.xn--emb222scnt"
+],
+[
+"｡n١ب",
+"!UnicodeError: label empty or too long"
+],
+[
+"ׁ가𑂺。ᆧn9 ｡　𑂺",
+"xn--pdb2326fifxc.xn--n9 -3lo.xn-- -l17i"
+],
+[
+"ְ�ıa",
+"!UnicodeError: Invalid character '�'"
+],
+[
+"⁵",
+"5"
+],
+[
+"",
+""
+],
+[
+"bücher.example",
+"xn--bcher-kva.example"
+],
+[
+"BÜCHER.Example.",
+"xn--bcher-kva.Example."
+],
+[
+"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.ü",
+"!UnicodeError: label empty or too long"
+],
+[
+"üüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüü",
+"!UnicodeError: label empty or too long"
+],
+[
+"ü..x",
+"!UnicodeError: label empty or too long"
+],
+[
+"ü.",
+"xn--tda."
+],
+[
+".ü",
+"!UnicodeError: label empty or too long"
+],
+[
+"ü。ü．",
+"xn--tda.xn--tda."
+],
+[
+"xn--ü",
+"!UnicodeError: Label starts with ACE prefix"
+],
+[
+"straße",
+"strasse"
+],
+[
+"ＡＢü",
+"xn--ab-yka"
+],
+[
+"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa­",
+"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+],
+[
+"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa­",
+"!UnicodeError: label empty or too long"
+],
+[
+"한국",
+"xn--3e0b707e"
+],
+[
+"אa",
+"!UnicodeError: Violation of BIDI requirement 2"
+],
+[
+"א1",
+"!UnicodeError: Violation of BIDI requirement 3"
+],
+[
+"1א",
+"!UnicodeError: Violation of BIDI requirement 3"
+],
+[
+"a.b.c",
+"a.b.c"
+],
+[
+"a..b",
+"!UnicodeError: label empty or too long"
+],
+[
+".",
+"!UnicodeError: label empty or too long"
+],
+[
+"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+"!UnicodeError: label too long"
+],
+[
+"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.",
+"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa."
+],
+[
+"العربية",
+"xn--mgbcd4a2b0d2b"
+],
+[
+"가ᆧ",
+"xn--qud9310f"
+],
+[
+"가ᆧ",
+"xn--qud9310f"
+],
+[
+"각",
+"xn--p39a"
+],
+[
+"가ᇃ",
+"xn--jvd3800f"
+]
+],
+"blocks": [
+"1b198e57cc9244c4",
+"619a289227b8b8f4",
+"fd97b1a6926170db",
+"df7e9cb59b782092",
+"fa50e92ab9411d57",
+"21761b7e6d8003d6",
+"a876f4df92aa44ea",
+"a5c8b26b3a9cb0cf",
+"6d7000cc102dd7ff",
+"c88e0d95abae0bba",
+"4ae44d02f74b6db7",
+"c19c26e455feaf6f",
+"777d9a9b81f34381",
+"f60dfad6cf19f028",
+"2446518de535d155",
+"7dbe50eda35be3da",
+"75f0cf2917ea4b0a",
+"58b92387ba2cd023",
+"40b115940cb69175",
+"e960a5276584d183",
+"dadc1ddeb8ab5dab",
+"12eeacc1af8a1e58",
+"ee845ed2d4751957",
+"e81e366017d49999",
+"58a7bc957caf2ae3",
+"18a89bc299d41282",
+"0b7fc0fb3133a6bb",
+"8f5d48932bc55942",
+"770f805d008630d0",
+"c9eda8fff6a13f92",
+"7201f8e6b856cfd4",
+"86551d5b79653078",
+"010bcb222f39c940",
+"91de03465893c8ea",
+"3f31d552ce4b5816",
+"c38552fa26245091",
+"ba2eef6bffd96036",
+"f492ca1f9ef889d6",
+"8107ae201833e902",
+"37fd825142e30cda",
+"f4c756671324a2e6",
+"c9fe9d7ec6c2b123",
+"6525e19928d3ce44",
+"3570ae87dabc3065",
+"6bb52a179135dc65",
+"ef6eed51b37a6c4e",
+"766b4c4948b0add0",
+"872edeb17a59bfe8",
+"60d25d7d6adbf149",
+"f0b1515a263ba316",
+"9553565d2db5868f",
+"0631ce9d245dd0ff",
+"0aa0982e5b357dcd",
+"0d962a0929b86a29",
+"63926145b8d91f9c",
+"361e8a58feb97443",
+"3edbf4e8e5bb786e",
+"c6f0f2bb309aa1f1",
+"48ad1a07d2d16302",
+"beaf1680be000e9a",
+"2e3cdab599ac05ff",
+"5e596d14f9a44fde",
+"713df281b780eb25",
+"78e9900e48eed6bb",
+"7373825ce2dc0cd6",
+"1bcfebd318c93ab3",
+"5971483daf7eeca6",
+"31266744f5e6d06d",
+"b38eac52ea5042bb",
+"21ce9c4e02fba8de",
+"cdd93e6548c4f789",
+"382447e92730f753",
+"5c9c9b40e9e60e1e",
+"7763183e05907ddb",
+"bdf4f8deaf979d3c",
+"4d83cdfd45773fcd",
+"e337020654723c25",
+"4b68a2075480c4a1",
+"98716a2aeea8087f",
+"e23cdfba6fd19083",
+"a859b754b9281259",
+"4b45ae619659f876",
+"13664d97b76db975",
+"d3848cb9732f9623",
+"4c75856acb9e9e97",
+"2b4e79724323c896",
+"b9fbeddc52b6adc6",
+"cce55670bb0ec33c",
+"60ef573083f0520e",
+"0b146def42c30a8e",
+"c6ed0359eca8f85d",
+"ad18d93927a6d620",
+"b644f3e79914d7e5",
+"496dbf68e6cf26e1",
+"b4045d5a5e6edac0",
+"d406eac95b1c600a",
+"2c3cafddc9b6aa61",
+"40c9ba8b3f40286e",
+"b189bd5228e31c5f",
+"5cc49a9fd957df71",
+"b786a24810364ddb",
+"61a5c509ccf8a5f7",
+"af1daa602cd0a00b",
+"2e4231dd9aab9196",
+"07ead5b2525f3f62",
+"38d4573809833fe2",
+"8c86e20972378f00",
+"1110488279039ffb",
+"b5aaa045686b61ac",
+"c3438ca4b2b084d0",
+"89c5700ab67feb40",
+"2fd4f71083c45b9f",
+"c8a0f40ea2d79bb0",
+"d2df120ea64c92e3",
+"9514dae5525e0939",
+"643c48800d3ad174",
+"81c2c819f424314c",
+"cc5c2bd4d4fa645d",
+"7320c712cadb0f86",
+"71773f1a7e62ca1a",
+"6de512f548315124",
+"2912c2aa3692ad9b",
+"c79c8f13a6298295",
+"5f661b07154fd765",
+"b09ccc1e07965971",
+"97922f5d89271c96",
+"3c4cb05af4df45e3",
+"a896d95737fc5297",
+"53e667dbd066bb0e",
+"cde6b08549306cf1",
+"6670d27d020f4cc0",
+"b0858edc9f1d6459",
+"92ce2e96f8f573ed",
+"3d38409cbf6eee53",
+"6c8bf83edf4e4def",
+"1b858c8a2ea56f20",
+"cd460f5f9344334a",
+"b3bacc2558d126d8",
+"d7212becf7b5708a",
+"8e565ece9dcf5d49",
+"969b25b36bb8aa1b",
+"e934ee6e5d2ba29d",
+"ef37ab88de4bbac3",
+"4f98492f30fa61c1",
+"0712203fd1f42986",
+"a8624ed3500bb942",
+"7bf8076e434f17f1",
+"485053a20fee88f1",
+"eb556a997be7d092",
+"b4e460a9b37453a5",
+"062ad96e7c55b0b6",
+"11929808438af679",
+"72e88dad2483430e",
+"14c58261b7fcaed5",
+"0d5f286b88bbf56f",
+"3c98200a30dc2811",
+"1ece8039edf3efab",
+"7525c9cf0f280346",
+"55c049883a468b15",
+"6af0cf4fbe7b8104",
+"21d420a1774e873a",
+"c8a1940b04364ec6",
+"fdd9b18c97361483",
+"19ae9fd1970a3571",
+"2412ceb3b08b2e77",
+"db941d5b742b369c",
+"3ea3642dca1ccff6",
+"00c0c0c9140a240c",
+"b07a431f575de19d",
+"596211f68cbe2ae9",
+"619e50a7eeb3a36f",
+"3a27ed55d3836d36",
+"3268a18a87b22a63",
+"268c1ff7f100694a",
+"1f0a9d3238a66c81",
+"364c8770b131010c",
+"4ba6fab53a06015f",
+"2e163a8b632b25d1",
+"80b4bc8c443786af",
+"b5c8d22de3c9d201",
+"d2255f9fb4f79426",
+"004b9009c183e14a",
+"a3dc440ec98e8016",
+"97f8dbe5fd5a9363",
+"a3f2050820101c53",
+"dddabb57a0911664",
+"5edbfb42c8c94493",
+"df7a7422646e57fe",
+"3c59a3d8cb411c4f",
+"2db0cac845be67a8",
+"f5334cd913a06754",
+"3c6b3b310913d4ff",
+"d670780ad88d328e",
+"990ae19b614d82a5",
+"52b1dd8fca497f64",
+"3443250dff6fb39d",
+"a63f27b746dfd30d",
+"bc582c949382b98c",
+"a7e8fe507f5460f1",
+"70d01484e537330f",
+"a73bde1a97f8dcc8",
+"acd20e26effef75d",
+"96b1b790365c8981",
+"6b1029db101b3c42",
+"6c9cc2a8c008517f",
+"4b0064d1310f8639",
+"64dccfea268011e9",
+"d0ea33e747128782",
+"e42cc8f62ee780a2",
+"446e14d115716019",
+"3fa510f57a27bb18",
+"9c46497753a85b21",
+"36fcd919fc24179b",
+"25b6a6a1132fae13",
+"2ddecb52541a09aa",
+"8f7506450ba9939f",
+"acaa22ca1bafa630",
+"72c4c53d462d704e",
+"157a9063417a5001",
+"80a5aa91d961bd2e",
+"d68209448def6d05",
+"d5ed0d418573a543",
+"de2561f84947c4bc",
+"58f73ff8db350e40",
+"06e63e42b78138c6",
+"92ca727e2e8b6cbc",
+"eb568e62cf5c9109",
+"eebc8950c0d4e5f5",
+"0662b97fa5704d8b",
+"8001e2c4b583986e",
+"6ee07c76d022ae1e",
+"fa88433a3be543ee",
+"62e8ad9c0e17d3c5",
+"c72ea1b169dd7f37",
+"3ffd299d6c774c4f",
+"96fcc9c122e6c0e5",
+"11d9be96162dd3d8",
+"98f04d26ab06f634",
+"126447bb7fd229e6",
+"ed7bb3cdab35611f",
+"5a66fa5e3d63cf05",
+"007faead457cf745",
+"64368e30c5fbcd85",
+"ba7ad683342165a5",
+"d5447c2cae0a3475",
+"2956a37d00e15535",
+"94afea238c0faf15",
+"3d2bdd7145c2d5d5",
+"13e08fb108fce9d5",
+"8b330790265bd175",
+"32357858fbd5e585",
+"1875fdaea31e8705",
+"4e5552c5db8e5945",
+"803e335588bd49f5",
+"3f0a822348cada15",
+"e87a925d8002f555",
+"d3446a40f5fbdb85",
+"f19c731569dee7a5",
+"28584757c13db1e5",
+"089e70946fe02cc5",
+"1ca27497ad910275",
+"1e26b951f75fc6d5",
+"8764d197cbc64055",
+"aaa3c4e59da62675",
+"7813cb26e98d3255",
+"5d0aaf05cd39a3d5",
+"e868234c546b91e5",
+"08e1a5579efdc9a5",
+"f44877b01f7d8125",
+"2dbc814f1f1ceaf5",
+"a0280e96bb1bbbd5",
+"d6c826c91b5d97b5"
+]
+}

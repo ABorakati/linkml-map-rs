@@ -343,27 +343,6 @@ pub(super) fn encode_narrow(s: &str, codec: &str, limit: u32) -> Result<Vec<u8>,
     Ok(chars.iter().map(|&c| u32::from(c) as u8).collect())
 }
 
-/// `host.encode("idna")` (`encodings/idna.py` `Codec.encode`) for an ASCII host: each label
-/// but the last must be 1-63 bytes long, the last under 64.
-///
-/// PARITY (divergence): a non-ASCII host (reachable only through a redirect whose `Location`
-/// percent-encodes one) is used as UTF-8, not converted to punycode, and `nameprep`'s
-/// `UnicodeError`s are not reproduced.
-pub(super) fn idna_encode(host: &str) -> Result<String, PyException> {
-    if host.is_empty() || !host.is_ascii() {
-        return Ok(host.to_owned());
-    }
-    let labels: Vec<&str> = host.split('.').collect();
-    let (last, init) = labels.split_last().unwrap_or((&"", &[]));
-    if init.iter().any(|l| l.is_empty() || l.len() >= 64) {
-        return Err(PyException::new("UnicodeError", "label empty or too long"));
-    }
-    if last.len() >= 64 {
-        return Err(PyException::new("UnicodeError", "label too long"));
-    }
-    Ok(host.to_owned())
-}
-
 /// `int(text)` of a `str` in base 10 (`ValueError` → `None`), with its 4300-digit limit.
 pub(super) fn py_int(text: &str) -> Option<BigInt> {
     let digits = crate::expr::pystr::int_literal(text)?;
@@ -866,13 +845,28 @@ fn lookup_error(e: &io::Error) -> PyException {
 /// The IPv4 addresses of `host`, as `socket.gethostbyname_ex(host)[2]` lists them; an empty
 /// name is `INADDR_ANY`.
 pub(super) fn gethostbyname_ex(host: &str) -> Result<Vec<String>, PyException> {
+    resolve_ipv4(host, "gethostbyname_ex")
+}
+
+/// What `gethostbyname` and `gethostbyname_ex` share: their `et` argument (the host encoded
+/// with the `idna` codec, refused with a `TypeError` if that holds a NUL) and the lookup.
+fn resolve_ipv4(host: &str, function: &str) -> Result<Vec<String>, PyException> {
     use std::net::ToSocketAddrs;
-    idna_encode(host)?;
+    let host = super::idna::encode(host)?;
+    if host.contains('\0') {
+        return Err(PyException::new(
+            "TypeError",
+            format!("{function}() argument 1 must be encoded string without null bytes, not str"),
+        ));
+    }
     if host.is_empty() {
         return Ok(vec!["0.0.0.0".to_owned()]);
     }
     let mut out: Vec<String> = Vec::new();
-    for addr in (host, 0).to_socket_addrs().map_err(|e| lookup_error(&e))? {
+    for addr in (host.as_str(), 0)
+        .to_socket_addrs()
+        .map_err(|e| lookup_error(&e))?
+    {
         if let std::net::IpAddr::V4(ip) = addr.ip() {
             let ip = ip.to_string();
             if !out.contains(&ip) {
@@ -888,16 +882,16 @@ pub(super) fn gethostbyname_ex(host: &str) -> Result<Vec<String>, PyException> {
 
 /// `socket.gethostbyname(host)`: its first IPv4 address.
 pub(super) fn gethostbyname(host: &str) -> Result<String, PyException> {
-    Ok(gethostbyname_ex(host)?.swap_remove(0))
+    Ok(resolve_ipv4(host, "gethostbyname")?.swap_remove(0))
 }
 
 /// `socket.create_connection((host, port))`: the addresses `getaddrinfo` gives, tried in
 /// order; the last failure is raised.
 pub(super) fn create_connection(host: &str, port: &BigInt) -> Result<TcpStream, PyException> {
     use std::net::ToSocketAddrs;
-    idna_encode(host)?;
+    let host = super::idna::encode(host)?;
     let port = glibc_port(port)?;
-    let addrs: Vec<_> = (host, port)
+    let addrs: Vec<_> = (host.as_str(), port)
         .to_socket_addrs()
         .map_err(|e| lookup_error(&e))?
         .collect();
@@ -983,7 +977,7 @@ impl HttpConnection {
     ) -> Result<(), PyException> {
         let (host, port) = get_hostport(host, if self.https { 443 } else { 80 })?;
         if !headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("host")) {
-            let encoded = idna_encode(&host)?;
+            let encoded = super::idna::encode(&host)?;
             headers.push(("Host".to_owned(), format!("{encoded}:{port}")));
         }
         self.tunnel = Some((host, port, headers));
@@ -1041,7 +1035,10 @@ impl HttpConnection {
         if !self.https {
             return Ok(Socket::Plain(stream));
         }
-        let server_hostname = self.tunnel.as_ref().map_or(&self.host, |(h, ..)| h);
+        // `SSLSocket._create` sends `server_hostname.encode("idna")` (ssl.py L440-446) as the
+        // SNI name, the name the certificate is checked against here.
+        let server_hostname =
+            &super::idna::encode(self.tunnel.as_ref().map_or(&self.host, |(h, ..)| h))?;
         let name = rustls::pki_types::ServerName::try_from(server_hostname.clone())
             .map_err(|e| PyException::new("ssl.SSLError", format!("[SSL] {e} (_ssl.c:1000)")))?;
         let mut conn = tls_config()
@@ -1110,7 +1107,7 @@ fn tunnel(
             ),
         ));
     }
-    let mut encoded = idna_encode(host)?;
+    let mut encoded = super::idna::encode(host)?;
     if encoded.contains(':') && !encoded.starts_with('[') {
         encoded = format!("[{encoded}]");
     }

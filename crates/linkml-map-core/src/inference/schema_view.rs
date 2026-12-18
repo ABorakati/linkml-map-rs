@@ -225,6 +225,11 @@ impl SchemaView {
             imports::SchemaSource::Data(text) => {
                 return err(imports::inline_data_error(&text));
             }
+            // `URI_TO_LOCAL`: the same vendored copy a `linkml:` import reads.
+            imports::SchemaSource::Builtin(name) => {
+                let text = imports::builtin_schema_text(name).unwrap_or_default();
+                return load_schema_text(text, None);
+            }
         };
         load_schema_text(&text, Some(&source_file))
     }

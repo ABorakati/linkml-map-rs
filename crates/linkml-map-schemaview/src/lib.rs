@@ -219,6 +219,17 @@ impl SchemaViewProvider {
         // PARITY: `SchemaView(source)` takes a string `hbreader` deems data for the schema
         // document itself (see [`schema_text`]).
         let source = path.to_string_lossy();
+        // PARITY: `Loader._read_source` swaps a `URI_TO_LOCAL` key for linkml_runtime's own copy
+        // of the metamodel schema before `hbread` looks at it (`loaders/loader_root.py`
+        // L185-188). Its imports are all `linkml:` CURIEs, so the `source_file` upstream records
+        // (the file's path in the installed package) is never read.
+        if let Some(name) = linkml_map_core::schema::imports::uri_to_local(&source) {
+            let text =
+                linkml_map_core::schema::imports::builtin_schema_text(name).unwrap_or_default();
+            let loaded = load_schema_definition_from_str(text)
+                .map_err(|e| anyhow::anyhow!("failed to parse schema YAML: {}", e))?;
+            return Self::from_loaded(loaded, None, patch);
+        }
         if is_schema_text(&source) {
             return Self::load_schema_text(&source, patch);
         }

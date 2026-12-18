@@ -154,9 +154,6 @@ fn value_error(message: impl Into<String>) -> PyException {
 }
 
 /// `urlsplit(url, scheme)` (parse.py L470-523).
-///
-/// PARITY: `_checknetloc` is not reproduced: it rejects a non-ASCII netloc whose NFKC form
-/// gains one of `/?#@:`, which no ISO-8859-1 character does.
 pub(super) fn urlsplit(url: &str, default_scheme: &str) -> Result<SplitResult, PyException> {
     let url = url.trim_start_matches(is_c0_control_or_space);
     let mut scheme = default_scheme
@@ -199,6 +196,7 @@ pub(super) fn urlsplit(url: &str, default_scheme: &str) -> Result<SplitResult, P
         query = q.to_owned();
         url = rest.to_owned();
     }
+    check_netloc(&netloc)?;
     Ok(SplitResult {
         scheme,
         netloc,
@@ -206,6 +204,27 @@ pub(super) fn urlsplit(url: &str, default_scheme: &str) -> Result<SplitResult, P
         query,
         fragment,
     })
+}
+
+/// The characters whose NFKC form (Unicode 15.0, the frozen interpreter's) contains one of
+/// `/?#@:`, found by normalising every code point with the frozen interpreter.
+/// Composition never absorbs those five, so a netloc's NFKC form contains one exactly when
+/// one of its characters is listed here.
+const NFKC_NETLOC_BREAKERS: [char; 19] = [
+    '\u{2047}', '\u{2048}', '\u{2049}', '\u{2100}', '\u{2101}', '\u{2105}', '\u{2106}', '\u{2a74}',
+    '\u{fe13}', '\u{fe16}', '\u{fe55}', '\u{fe56}', '\u{fe5f}', '\u{fe6b}', '\u{ff03}', '\u{ff0f}',
+    '\u{ff1a}', '\u{ff1f}', '\u{ff20}',
+];
+
+/// `_checknetloc(netloc)` (parse.py L421-437): a non-ASCII netloc whose NFKC form (with
+/// `@:#?` removed first) contains one of `/?#@:` is refused.
+fn check_netloc(netloc: &str) -> Result<(), PyException> {
+    if netloc.chars().any(|c| NFKC_NETLOC_BREAKERS.contains(&c)) {
+        return Err(value_error(format!(
+            "netloc '{netloc}' contains invalid characters under NFKC normalization"
+        )));
+    }
+    Ok(())
 }
 
 /// `_check_bracketed_netloc` (parse.py L439-456).
@@ -520,6 +539,45 @@ mod tests {
         ] {
             assert_eq!(urljoin(base, url).unwrap(), joined, "{base} + {url}");
         }
+    }
+
+    /// Each expected value is what the frozen upstream's `urllib.parse.urlsplit` gives.
+    #[test]
+    fn urlsplit_checks_the_netloc_under_nfkc_as_cpython() {
+        let refused = |netloc: &str| {
+            Err(format!(
+                "ValueError: netloc '{netloc}' contains invalid characters under NFKC normalization"
+            ))
+        };
+        let split = |url: &str| {
+            urlsplit(url, "")
+                .map(|s| (s.netloc, s.path, s.query, s.fragment))
+                .map_err(|e| format!("{}: {}", e.class, e.message))
+        };
+        assert_eq!(split("http://a\u{2100}b/x"), refused("a\u{2100}b"));
+        assert_eq!(split("http://\u{ff1a}/x"), refused("\u{ff1a}"));
+        assert_eq!(
+            split("http://u\u{2047}@h\u{fc}/x"),
+            refused("u\u{2047}@h\u{fc}")
+        );
+        assert_eq!(split("http://x\u{2100}y?\u{ff1a}"), refused("x\u{2100}y"));
+        assert_eq!(
+            split("http://\u{2100}\u{301}/x"),
+            refused("\u{2100}\u{301}")
+        );
+        assert_eq!(
+            split("http://[::1]\u{2100}/x"),
+            Err("ValueError: Invalid IPv6 URL".to_owned())
+        );
+        assert_eq!(
+            split("http://h\u{fc}:\u{ff10}/x?q#f"),
+            Ok((
+                "h\u{fc}:\u{ff10}".to_owned(),
+                "/x".to_owned(),
+                "q".to_owned(),
+                "f".to_owned()
+            ))
+        );
     }
 
     #[test]

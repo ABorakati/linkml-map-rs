@@ -421,18 +421,31 @@ impl CompiledPlan {
     /// range is a type whose `typeof` ancestors include `integer`, `float`,
     /// `double` or `decimal`.
     ///
+    /// Only a CSV or TSV file is read with them (`DataLoader` hands `schemaview` and
+    /// `target_class` to those loaders alone), so no other `format` looks at the schema.
+    ///
     /// # Errors
     /// The `ValueError` of [`checked_type_ancestors`] for a slot range whose `typeof`
-    /// chain names a type the source schema lacks.
+    /// chain names a type the source schema lacks, and that of `class_induced_slots` for
+    /// a class the source schema lacks (see below).
     fn numeric_column_hints_for_class(
         &self,
         class_name: Option<&str>,
+        format: Format,
     ) -> Result<NumericColumnHints> {
-        let Some(class_name) = class_name else {
+        let Some(class_name) = class_name.filter(|_| matches!(format, Format::Csv | Format::Tsv))
+        else {
             return Ok(NumericColumnHints::new());
         };
-        // A class hint can be absent for a generic object mapping. Preserve
-        // historical all-string tabular behaviour in that case.
+        // PARITY: `_numeric_slots_for` starts with `schemaview.class_induced_slots(target_class)`,
+        // whose `class_ancestors` walk looks every class up with `get_class(strict=True)`: a
+        // class the schema lacks (the table a file holds, named after a class that is not
+        // there) raises `ValueError: No such class: "<name>"` when the file is opened, before
+        // any row reaches a derivation (`loaders/data_loaders.py` L57, linkml_runtime
+        // `schemaview.py` L869-871).
+        linkml_map_core::validate::check_class_ancestors(self.source_provider.as_ref(), class_name)
+            .map_err(anyhow::Error::new)?;
+        // A class whose slots cannot be induced keeps the historical all-string behaviour.
         let Ok(slots) = self.source_provider.induced_slots(class_name) else {
             return Ok(NumericColumnHints::new());
         };

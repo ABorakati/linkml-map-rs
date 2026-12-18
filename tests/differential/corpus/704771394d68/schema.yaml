@@ -1,0 +1,9 @@
+id: https://ex.org/i
+name: i
+imports:
+  - https://w3id.org/linkml/types
+default_range: string
+classes:
+  Person:
+    attributes:
+      age: {range: integer}

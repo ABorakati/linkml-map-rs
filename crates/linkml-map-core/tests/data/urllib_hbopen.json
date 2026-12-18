@@ -3814,5 +3814,594 @@
    "GET http://example.invalid/x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: example.invalid\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
    "CONNECT example.invalid:443 HTTP/1.1\r\nHost: example.invalid:443\r\n\r\n"
   ]
+ },
+ "idna_tunnel_punycode": {
+  "actions": [
+   [
+    "HTTP/1.1 302 Found\r\nLocation: https://b%C3%BCcher.invalid/x.yaml\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {
+   "https_proxy": "http://127.0.0.1:{PORT}"
+  },
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error Tunnel connection failed: 403 Forbidden>"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
+   "CONNECT xn--bcher-kva.invalid:443 HTTP/1.1\r\nHost: xn--bcher-kva.invalid:443\r\n\r\n"
+  ]
+ },
+ "idna_tunnel_dots_not_latin1": {
+  "actions": [
+   [
+    "HTTP/1.1 302 Found\r\nLocation: https://b%C3%BCcher%E3%80%82invalid/x.yaml\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {
+   "https_proxy": "http://127.0.0.1:{PORT}"
+  },
+  "expect": {
+   "ok": false,
+   "type": "UnicodeEncodeError",
+   "str": "'latin-1' codec can't encode character '\\u3002' in position 6: ordinal not in range(256)"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "idna_tunnel_mapped_trailing_dot": {
+  "actions": [
+   [
+    "HTTP/1.1 302 Found\r\nLocation: https://B%C3%9CCHER.%C2%AAb%C2%B5%C2%BD%C2%B9.Invalid./x.yaml\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {
+   "https_proxy": "http://127.0.0.1:{PORT}"
+  },
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error Tunnel connection failed: 403 Forbidden>"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
+   "CONNECT xn--bcher-kva.xn--ab121-9be3422c.Invalid.:443 HTTP/1.1\r\nHost: xn--bcher-kva.xn--ab121-9be3422c.Invalid.:443\r\n\r\n"
+  ]
+ },
+ "idna_tunnel_port": {
+  "actions": [
+   [
+    "HTTP/1.1 302 Found\r\nLocation: https://b%C3%BCcher.invalid:8443/x.yaml\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {
+   "https_proxy": "http://127.0.0.1:{PORT}"
+  },
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error Tunnel connection failed: 403 Forbidden>"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
+   "CONNECT xn--bcher-kva.invalid:8443 HTTP/1.1\r\nHost: xn--bcher-kva.invalid:8443\r\n\r\n"
+  ]
+ },
+ "idna_tunnel_soft_hyphen_only": {
+  "actions": [
+   [
+    "HTTP/1.1 302 Found\r\nLocation: https://%C2%AD.invalid/x.yaml\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {
+   "https_proxy": "http://127.0.0.1:{PORT}"
+  },
+  "expect": {
+   "ok": false,
+   "type": "UnicodeError",
+   "str": "label empty or too long"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "idna_tunnel_nameprep_to_ascii": {
+  "actions": [
+   [
+    "HTTP/1.1 302 Found\r\nLocation: https://%C2%AAbc%C2%B9.invalid/x.yaml\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {
+   "https_proxy": "http://127.0.0.1:{PORT}"
+  },
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error Tunnel connection failed: 403 Forbidden>"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
+   "CONNECT abc1.invalid:443 HTTP/1.1\r\nHost: abc1.invalid:443\r\n\r\n"
+  ]
+ },
+ "idna_tunnel_hangul_port": {
+  "actions": [
+   [
+    "HTTP/1.1 302 Found\r\nLocation: https://%ED%95%9C%EA%B5%AD.invalid:8443/x.yaml\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {
+   "https_proxy": "http://127.0.0.1:{PORT}"
+  },
+  "expect": {
+   "ok": false,
+   "type": "UnicodeEncodeError",
+   "str": "'latin-1' codec can't encode characters in position 0-1: ordinal not in range(256)"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "idna_tunnel_sharp_s": {
+  "actions": [
+   [
+    "HTTP/1.1 302 Found\r\nLocation: https://stra%C3%9Fe.invalid/x.yaml\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {
+   "https_proxy": "http://127.0.0.1:{PORT}"
+  },
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error Tunnel connection failed: 403 Forbidden>"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
+   "CONNECT strasse.invalid:443 HTTP/1.1\r\nHost: strasse.invalid:443\r\n\r\n"
+  ]
+ },
+ "idna_tunnel_soft_hyphen": {
+  "actions": [
+   [
+    "HTTP/1.1 302 Found\r\nLocation: https://b%C2%AD%C3%BCcher.invalid/x.yaml\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {
+   "https_proxy": "http://127.0.0.1:{PORT}"
+  },
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error Tunnel connection failed: 403 Forbidden>"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
+   "CONNECT xn--bcher-kva.invalid:443 HTTP/1.1\r\nHost: xn--bcher-kva.invalid:443\r\n\r\n"
+  ]
+ },
+ "idna_tunnel_combining": {
+  "actions": [
+   [
+    "HTTP/1.1 302 Found\r\nLocation: https://a%CC%88%CC%A3x.invalid/x.yaml\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {
+   "https_proxy": "http://127.0.0.1:{PORT}"
+  },
+  "expect": {
+   "ok": false,
+   "type": "UnicodeEncodeError",
+   "str": "'latin-1' codec can't encode characters in position 1-2: ordinal not in range(256)"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "idna_tunnel_ace_prefix": {
+  "actions": [
+   [
+    "HTTP/1.1 302 Found\r\nLocation: https://xn--%C3%BC.invalid/x.yaml\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {
+   "https_proxy": "http://127.0.0.1:{PORT}"
+  },
+  "expect": {
+   "ok": false,
+   "type": "UnicodeError",
+   "str": "Label starts with ACE prefix"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "idna_tunnel_bidi2": {
+  "actions": [
+   [
+    "HTTP/1.1 302 Found\r\nLocation: https://%D7%90a.invalid/x.yaml\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {
+   "https_proxy": "http://127.0.0.1:{PORT}"
+  },
+  "expect": {
+   "ok": false,
+   "type": "UnicodeError",
+   "str": "Violation of BIDI requirement 2"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "idna_tunnel_bidi3": {
+  "actions": [
+   [
+    "HTTP/1.1 302 Found\r\nLocation: https://%D7%901.invalid/x.yaml\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {
+   "https_proxy": "http://127.0.0.1:{PORT}"
+  },
+  "expect": {
+   "ok": false,
+   "type": "UnicodeError",
+   "str": "Violation of BIDI requirement 3"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "idna_tunnel_prohibited": {
+  "actions": [
+   [
+    "HTTP/1.1 302 Found\r\nLocation: https://%C3%BC%E2%80%8E.invalid/x.yaml\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {
+   "https_proxy": "http://127.0.0.1:{PORT}"
+  },
+  "expect": {
+   "ok": false,
+   "type": "UnicodeError",
+   "str": "Invalid character '\\u200e'"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "idna_tunnel_replacement": {
+  "actions": [
+   [
+    "HTTP/1.1 302 Found\r\nLocation: https://b%FCcher.invalid/x.yaml\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {
+   "https_proxy": "http://127.0.0.1:{PORT}"
+  },
+  "expect": {
+   "ok": false,
+   "type": "UnicodeError",
+   "str": "Invalid character '�'"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "idna_tunnel_too_long": {
+  "actions": [
+   [
+    "HTTP/1.1 302 Found\r\nLocation: https://%C3%BC%C3%BC%C3%BC%C3%BC%C3%BC%C3%BC%C3%BC%C3%BC%C3%BC%C3%BC%C3%BC%C3%BC%C3%BC%C3%BC%C3%BC%C3%BC%C3%BC%C3%BC%C3%BC%C3%BC%C3%BC%C3%BC%C3%BC%C3%BC%C3%BC%C3%BC%C3%BC%C3%BC%C3%BC%C3%BC%C3%BC%C3%BC%C3%BC%C3%BC%C3%BC%C3%BC%C3%BC%C3%BC%C3%BC%C3%BC%C3%BC%C3%BC%C3%BC%C3%BC%C3%BC%C3%BC%C3%BC%C3%BC%C3%BC%C3%BC%C3%BC%C3%BC%C3%BC%C3%BC%C3%BC%C3%BC%C3%BC%C3%BC%C3%BC%C3%BC.invalid/x.yaml\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {
+   "https_proxy": "http://127.0.0.1:{PORT}"
+  },
+  "expect": {
+   "ok": false,
+   "type": "UnicodeError",
+   "str": "label empty or too long"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "idna_tunnel_empty_label": {
+  "actions": [
+   [
+    "HTTP/1.1 302 Found\r\nLocation: https://%C3%BC..invalid/x.yaml\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {
+   "https_proxy": "http://127.0.0.1:{PORT}"
+  },
+  "expect": {
+   "ok": false,
+   "type": "UnicodeError",
+   "str": "label empty or too long"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "idna_tunnel_ascii_long": {
+  "actions": [
+   [
+    "HTTP/1.1 302 Found\r\nLocation: https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.invalid/x.yaml\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {
+   "https_proxy": "http://127.0.0.1:{PORT}"
+  },
+  "expect": {
+   "ok": false,
+   "type": "UnicodeError",
+   "str": "label empty or too long"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "idna_direct_ace_prefix": {
+  "actions": [
+   [
+    "HTTP/1.1 302 Found\r\nLocation: http://xn--%C3%BC.invalid/x.yaml\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "UnicodeError",
+   "str": "Label starts with ACE prefix"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "idna_direct_not_latin1": {
+  "actions": [
+   [
+    "HTTP/1.1 302 Found\r\nLocation: http://%D7%90.invalid/x.yaml\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "UnicodeEncodeError",
+   "str": "'latin-1' codec can't encode character '\\u05d0' in position 0: ordinal not in range(256)"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "idna_ftp_ace_prefix": {
+  "actions": [
+   [
+    "HTTP/1.1 302 Found\r\nLocation: ftp://xn--%C3%BC.invalid/x.yaml\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "UnicodeError",
+   "str": "Label starts with ACE prefix"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "idna_ftp_bidi": {
+  "actions": [
+   [
+    "HTTP/1.1 302 Found\r\nLocation: ftp://%D7%90a/x.yaml\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "UnicodeError",
+   "str": "Violation of BIDI requirement 2"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "idna_tunnel_tls_sni": {
+  "actions": [
+   [
+    "HTTP/1.1 302 Found\r\nLocation: https://b%C3%BCcher.invalid/x.yaml\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 200 Connection established\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {
+   "https_proxy": "http://127.0.0.1:{PORT}"
+  },
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error [SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1000)>"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
+   "CONNECT xn--bcher-kva.invalid:443 HTTP/1.1\r\nHost: xn--bcher-kva.invalid:443\r\n\r\n"
+  ]
+ },
+ "ftp_host_nul": {
+  "actions": [
+   [
+    "HTTP/1.1 302 Found\r\nLocation: ftp://a%00b.invalid/x.yaml\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "TypeError",
+   "str": "gethostbyname() argument 1 must be encoded string without null bytes, not str"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "ftp_host_nul_nonascii": {
+  "actions": [
+   [
+    "HTTP/1.1 302 Found\r\nLocation: ftp://%C3%BC%00b.invalid/x.yaml\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "TypeError",
+   "str": "gethostbyname() argument 1 must be encoded string without null bytes, not str"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "http_host_nul": {
+  "actions": [
+   [
+    "HTTP/1.1 302 Found\r\nLocation: http://a%00b.invalid/x.yaml\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "http.client.InvalidURL",
+   "str": "URL can't contain control characters. 'a\\x00b.invalid' (found at least '\\x00')"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
  }
 }

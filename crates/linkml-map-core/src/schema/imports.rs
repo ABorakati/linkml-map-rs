@@ -290,6 +290,33 @@ pub enum SchemaSource {
     /// A string `hbreader` takes for the document itself rather than a location (it is
     /// blank, or has a newline, tab, quote or double space): `default_str_tester`.
     Data(String),
+    /// A metamodel URL `Loader._read_source` replaces with `linkml_runtime`'s own copy of
+    /// the schema before `hbreader` sees it ([`uri_to_local`]): the component's name.
+    Builtin(&'static str),
+}
+
+/// `URI_TO_LOCAL` (linkml_runtime `__init__.py` L31-45): `https://w3id.org/linkml/<c>.yaml`
+/// for each of `LINKML_COMPONENTS`, which `Loader._read_source` (`loaders/loader_root.py`
+/// L185-188) swaps for `SCHEMA_DIRECTORY/<c>.yaml` before `hbread` decides between URL, file
+/// and text. The component's name, for a source that is one of these keys exactly.
+///
+/// `datasets` is not a component, so its URL is fetched like any other.
+// gate:internal — import resolution helper.
+pub fn uri_to_local(source: &str) -> Option<&'static str> {
+    const LINKML_COMPONENTS: [&str; 8] = [
+        "annotations",
+        "array",
+        "extensions",
+        "mappings",
+        "meta",
+        "types",
+        "units",
+        "validation",
+    ];
+    let name = source
+        .strip_prefix("https://w3id.org/linkml/")?
+        .strip_suffix(".yaml")?;
+    LINKML_COMPONENTS.into_iter().find(|c| *c == name)
 }
 
 /// An `OSError`'s `str()`: `[Errno 2] No such file or directory: '/abs/x.yaml'`.
@@ -360,6 +387,9 @@ pub fn exception_class(message: &str) -> Option<&'static str> {
 // gate:internal — import resolution helper.
 pub fn schema_source(sname: &str, base_dir: Option<&str>) -> SchemaSource {
     let source = format!("{sname}.yaml");
+    if let Some(name) = uri_to_local(&source) {
+        return SchemaSource::Builtin(name);
+    }
     if source.trim().is_empty()
         || ['\r', '\n', '\t', '"', '\'']
             .iter()
@@ -760,6 +790,19 @@ mod tests {
             SchemaSource::Url("https://e.org/s.yaml".into())
         );
         assert!(matches!(schema_source("a'b", None), SchemaSource::Data(_)));
+        // `URI_TO_LOCAL`, whatever the base: the key is the source as given.
+        assert_eq!(
+            schema_source("https://w3id.org/linkml/types", Some("/x")),
+            SchemaSource::Builtin("types")
+        );
+        assert_eq!(
+            schema_source("https://w3id.org/linkml/datasets", None),
+            SchemaSource::Url("https://w3id.org/linkml/datasets.yaml".into())
+        );
+        assert_eq!(
+            schema_source("http://w3id.org/linkml/types", None),
+            SchemaSource::Url("http://w3id.org/linkml/types.yaml".into())
+        );
     }
 
     /// The import tree of `imports_closure`'s docstring.

@@ -162,6 +162,8 @@ impl Loader {
                 let fetched = fetch_url(&url)?;
                 (fetched.text, fetched.url)
             }
+            // `URI_TO_LOCAL`: the same vendored copy a `linkml:` import reads.
+            SchemaSource::Builtin(name) => return builtin_schema(name),
             // `hbreader` hands the string to the loader in an unnamed `StringIO` (`<file>`).
             SchemaSource::Data(text) => {
                 return Err(ImportError::new(
