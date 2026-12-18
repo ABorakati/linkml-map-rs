@@ -29,7 +29,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use linkml_map_core::pyfmt::py_float_repr;
 use linkml_map_core::pyyaml::{Graph, GraphNode, YamlSource, safe_load_graph};
-use linkml_map_core::schema::imports::{Fetched, exception_class, fetch_url, url_quote};
+use linkml_map_core::schema::imports::{Fetched, fetch_url};
 use linkml_map_core::value::Value;
 
 use crate::uri_validator::is_valid_uri;
@@ -91,48 +91,12 @@ pub fn is_schema_url(source: &str) -> bool {
     !is_schema_text(source) && source.contains("://")
 }
 
-/// `urlopen(Request(quote(url, '/:')))` of `hbopen`'s URL branch, as far as `urllib` decides
-/// it before any request is sent: `Request` refuses a URL without a scheme
-/// (`urllib/request.py` L330-332: `_splittype` matches `([^/:]+):(.*)`), and the opener has no
-/// handler for a scheme other than `http`, `https`, `ftp`, `file` and `data`
-/// (`OpenerDirector.open` falls through to `UnknownHandler`, L1405-1408), nor sends an `http`
-/// request without a host (`AbstractHTTPHandler.do_request_`, L1290-1292). The request
-/// itself is [`fetch_url`]'s.
-///
-/// PARITY (divergence): `ftp:` and `data:` URLs, which `urllib` opens, are handed to
-/// [`fetch_url`] too, which cannot read them.
+/// `urlopen(Request(quote(url, '/:')))` of `hbopen`'s URL branch and its `read()`: see
+/// [`fetch_url`], whose `urllib` port refuses a URL without a scheme (`ValueError: unknown url
+/// type: ...`), a scheme no handler opens (`URLError`) and an `http` request without a host
+/// as `urllib` does.
 pub(crate) fn open_url(url: &str) -> Result<Fetched, SchemaPyError> {
-    let quoted = url_quote(url);
-    let Some((scheme, rest)) = quoted
-        .split_once(':')
-        .filter(|(scheme, _)| !scheme.is_empty() && !scheme.contains('/'))
-    else {
-        return Err(SchemaPyError::new(
-            "ValueError",
-            format!("unknown url type: '{quoted}'"),
-        ));
-    };
-    let scheme = scheme.to_ascii_lowercase();
-    if !matches!(scheme.as_str(), "http" | "https" | "ftp" | "file" | "data") {
-        return Err(SchemaPyError::new(
-            "urllib.error.URLError",
-            format!("<urlopen error unknown url type: {scheme}>"),
-        ));
-    }
-    // `_splithost`: the host is what follows `//` up to the next `/`, `#` or `?`.
-    let host = rest
-        .strip_prefix("//")
-        .map(|r| r.split(['/', '#', '?']).next().unwrap_or(""));
-    if matches!(scheme.as_str(), "http" | "https") && host.is_none_or(str::is_empty) {
-        return Err(SchemaPyError::new(
-            "urllib.error.URLError",
-            "<urlopen error no host given>",
-        ));
-    }
-    fetch_url(url).map_err(|message| {
-        let class = exception_class(&message).unwrap_or("urllib.error.URLError");
-        SchemaPyError::new(class, message)
-    })
+    fetch_url(url).map_err(|e| SchemaPyError::new(e.class, e.message))
 }
 
 /// `hbread("")`: `detect_type` takes the empty string for data, which `hbopen` then cannot
@@ -514,7 +478,7 @@ mod tests {
         }
     }
 
-    /// `hbopen`'s URL branch refuses these before any request (expected values from upstream).
+    /// `hbopen`'s URL branch refuses these (expected values from upstream).
     #[test]
     fn urls_urllib_cannot_open() {
         assert!(is_schema_url("https://example.org/s"));
@@ -534,6 +498,25 @@ mod tests {
             (
                 "http:///x",
                 "urllib.error.URLError: <urlopen error no host given>",
+            ),
+            // `DataHandler`, `FTPHandler` and `FileHandler` (`quote` has made the `,` `%2C`).
+            (
+                "data://text/plain,abc",
+                "ValueError: not enough values to unpack (expected 2, got 1)",
+            ),
+            (
+                "ftp:///x.yaml",
+                "urllib.error.URLError: <urlopen error ftp error: no host given>",
+            ),
+            // The file is `stat`ed before the host is looked at.
+            (
+                "file://127.0.0.2/",
+                "urllib.error.URLError: <urlopen error file not on local host>",
+            ),
+            (
+                "file:///nonexistent/x.yaml",
+                "urllib.error.URLError: <urlopen error [Errno 2] No such file or directory: \
+                 '/nonexistent/x.yaml'>",
             ),
         ] {
             assert_eq!(

@@ -369,7 +369,7 @@ impl SchemaMapper {
                     let key = cn
                         .as_deref()
                         .map_or_else(|| "None".to_owned(), crate::pyfmt::py_repr_str);
-                    super::metamodel::MetamodelError(format!("KeyError: {key}"))
+                    super::metamodel::MetamodelError::new(format!("KeyError: {key}"))
                 })?;
             let Node::Obj(cd) = cd else {
                 return err("KeyError");

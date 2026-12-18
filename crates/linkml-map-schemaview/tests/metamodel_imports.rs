@@ -400,3 +400,56 @@ fn a_failing_server_raises_what_urllib_raises() {
         "urllib.error.URLError: <urlopen error [SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1000)>"
     );
 }
+
+/// `http.client`'s own exceptions surface unwrapped, under their class: a status line that is
+/// not HTTP, a protocol it does not know, a chunked body cut short within `hbreader`'s first
+/// `read(4)` (the 3 bytes of the first chunk read) and a gzipped body `hbreader` decodes as
+/// UTF-8. Probed with
+/// the frozen upstream against loopback servers.
+#[test]
+fn http_client_errors_keep_their_class() {
+    for (answer, line) in [
+        (
+            &b"garbage\r\n"[..],
+            "http.client.BadStatusLine: garbage\r\n",
+        ),
+        (
+            b"HTTP/2.0 200 OK\r\n\r\n",
+            "http.client.UnknownProtocol: HTTP/2.0",
+        ),
+        (
+            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nid:\r\n1",
+            "http.client.IncompleteRead: IncompleteRead(3 bytes read)",
+        ),
+        (
+            b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\n\x1f\x8b\x08\x00",
+            "UnicodeDecodeError: 'utf-8' codec can't decode byte 0x8b in position 1: invalid start byte",
+        ),
+    ] {
+        let server = serve_raw(Some(answer));
+        assert_eq!(
+            import_error(&importing(&format!("http://{server}/x"))),
+            line,
+            "{answer:?}"
+        );
+    }
+}
+
+/// `urlopen` opens a `file:` import with `FileHandler`, which wraps the `OSError` of a
+/// missing file in `URLError`.
+#[test]
+fn a_missing_file_url_import_is_a_url_error() {
+    let dir = std::env::temp_dir().join(format!("linkml-map-file-url-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let d = dir.to_str().unwrap();
+    std::fs::write(dir.join("b.yaml"), REMOTE_B).unwrap();
+    std::fs::write(dir.join("c.yaml"), REMOTE_C).unwrap();
+    assert!(load(&importing(&format!("file://{d}/b"))).has_enum("Colour"));
+    assert_eq!(
+        import_error(&importing(&format!("file://{d}/nope"))),
+        format!(
+            "urllib.error.URLError: <urlopen error [Errno 2] No such file or directory: '{d}/nope.yaml'>"
+        )
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -32,9 +32,10 @@ use crate::{
     value::Value,
 };
 
-/// `ValueError` (the type `SchemaView` raises) from a metamodel lookup failure.
+/// `ValueError` (the type `SchemaView` raises) from a metamodel lookup failure, or the
+/// exception a failed fetch of an import raised.
 fn value_error(e: MetamodelError) -> Error {
-    Error::Python(format!("ValueError: {}", e.0))
+    Error::Python(format!("{}: {}", e.1.unwrap_or("ValueError"), e.0))
 }
 
 fn none_has_no_attribute(attribute: &str) -> Error {

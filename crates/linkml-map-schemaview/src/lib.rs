@@ -24,7 +24,6 @@ use std::sync::OnceLock;
 type FastMap<K, V> = HashMap<K, V, foldhash::fast::RandomState>;
 type FastSet<K> = HashSet<K, foldhash::fast::RandomState>;
 
-use linkml_map_core::schema::imports::py_os_error;
 use linkml_map_core::schema::{
     ClassDef, EnumDef, PermissibleValue, RangeKind, SchemaError, SchemaProvider, SchemaResult,
     SlotDef, underscore,
@@ -255,23 +254,10 @@ impl SchemaViewProvider {
     /// document with `urlopen`, and the URL it was read from (after redirects) is its
     /// `source_file`, against which its imports resolve.
     fn load_schema_url(url: &str, patch: Option<&serde_json::Value>) -> anyhow::Result<Self> {
-        let (text, location) = match url.strip_prefix("file://") {
-            // `urlopen` reads a `file:` URL from the local file system.
-            Some(path) => {
-                // `FileHandler.open_local_file` raises `URLError(exp, exp.filename)`.
-                let text = std::fs::read_to_string(path).map_err(|e| {
-                    SchemaPyError(format!(
-                        "urllib.error.URLError: <urlopen error {}>",
-                        py_os_error(&e, path)
-                    ))
-                })?;
-                (text, url.to_owned())
-            }
-            None => {
-                let fetched = schema_text::open_url(url)?;
-                (fetched.text, fetched.url)
-            }
-        };
+        // `urlopen`, `file:` URLs included (`FileHandler`, which wraps an `OSError` in
+        // `URLError` and refuses a host that is not this one).
+        let fetched = schema_text::open_url(url)?;
+        let (text, location) = (fetched.text, fetched.url);
         check_schema_yaml(&text, &location)?;
         let name = location.rsplit('/').next().unwrap_or(&location);
         let name = schema_text::check_schema_document(&text, name)?;

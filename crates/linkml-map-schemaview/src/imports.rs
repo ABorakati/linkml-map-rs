@@ -22,9 +22,10 @@
 use std::sync::OnceLock;
 
 use linkml_map_core::schema::imports::{
-    BUILTIN_LINKML_SCHEMAS, ImportLoader, MappedImport, SchemaSource, builtin_curi_map,
-    builtin_schema_text, dirname, exception_class, fetch_url, imports_closure, inline_data_error,
-    is_absolute_path, map_import, missing_builtin_error, py_os_error, schema_source, uri_for,
+    BUILTIN_LINKML_SCHEMAS, ImportLoader, MappedImport, PyException, SchemaSource,
+    builtin_curi_map, builtin_schema_text, dirname, exception_class, fetch_url, imports_closure,
+    inline_data_error, is_absolute_path, map_import, missing_builtin_error, py_os_error,
+    schema_source, uri_for,
 };
 
 use crate::{
@@ -40,17 +41,28 @@ use crate::{
 #[derive(Debug, thiserror::Error)]
 #[error("{0}")]
 // gate:internal — CLI error classification, not part of the binding-consumed surface.
-pub struct ImportError(pub String);
+pub struct ImportError(pub String, pub Option<&'static str>);
 
 impl ImportError {
-    /// The last line of upstream's traceback: `Type: message` when the message is one whose
-    /// exception class is known (`exception_class`: the `OSError` of an unreadable import,
-    /// `urllib`'s errors for a remote one, a `ValueError`), the bare message otherwise.
+    /// An error whose class [`ImportError::py_line`] infers from the message.
+    pub fn new(message: impl Into<String>) -> Self {
+        Self(message.into(), None)
+    }
+
+    /// The last line of upstream's traceback: `Type: message` when the exception's class is
+    /// known (a failed fetch carries it; otherwise `exception_class` of the message: the
+    /// `OSError` of an unreadable import, a `ValueError`), the bare message otherwise.
     pub fn py_line(&self) -> String {
-        match exception_class(&self.0) {
+        match self.1.or_else(|| exception_class(&self.0)) {
             Some(class) => format!("{class}: {}", self.0),
             None => self.0.clone(),
         }
+    }
+}
+
+impl From<PyException> for ImportError {
+    fn from(e: PyException) -> Self {
+        Self(e.message, Some(e.class))
     }
 }
 
@@ -121,7 +133,7 @@ impl Loader {
             let ns = self.namespaces();
             uri_for(ns.iter().map(|(p, r)| (p.as_str(), r.as_str())), s)
         })
-        .map_err(ImportError)
+        .map_err(ImportError::new)
     }
 
     /// `SchemaView.load_import(imp, from_schema)` (schemaview.py L346-389).
@@ -141,33 +153,27 @@ impl Loader {
         let (text, location) = match schema_source(&sname, base_dir) {
             SchemaSource::File(path) => {
                 let text = std::fs::read_to_string(&path)
-                    .map_err(|e| ImportError(py_os_error(&e, &path)))?;
+                    .map_err(|e| ImportError::new(py_os_error(&e, &path)))?;
                 (text, path)
             }
-            SchemaSource::Url(url) => match url.strip_prefix("file://") {
-                // `urlopen` reads a `file:` URL from the local file system.
-                Some(path) => {
-                    let text = std::fs::read_to_string(path)
-                        .map_err(|e| ImportError(py_os_error(&e, path)))?;
-                    (text, url)
-                }
-                None => {
-                    let fetched = fetch_url(&url).map_err(ImportError)?;
-                    (fetched.text, fetched.url)
-                }
-            },
+            // `urlopen`, `file:` URLs included (`FileHandler`, which wraps an `OSError` in
+            // `URLError`).
+            SchemaSource::Url(url) => {
+                let fetched = fetch_url(&url)?;
+                (fetched.text, fetched.url)
+            }
             // `hbreader` hands the string to the loader in an unnamed `StringIO` (`<file>`).
             SchemaSource::Data(text) => {
-                return Err(ImportError(
+                return Err(ImportError::new(
                     crate::schema_yaml_error(&text, "<file>")
                         .unwrap_or_else(|| inline_data_error(&text)),
                 ));
             }
         };
         // A YAML error is upstream's exception as it stands (`Type: str(exc)`).
-        check_schema_yaml(&text, &location).map_err(|e| ImportError(e.0))?;
+        check_schema_yaml(&text, &location).map_err(|e| ImportError::new(e.0))?;
         let loaded = load_schema_definition_from_str(&text)
-            .map_err(|e| ImportError(format!("loading import {imp} from {location}: {e}")))?;
+            .map_err(|e| ImportError::new(format!("loading import {imp} from {location}: {e}")))?;
         let source_file = location;
         Ok(Entry {
             loaded,
@@ -219,7 +225,7 @@ impl ImportLoader for Loader {
     }
 
     fn invalid_import(&self, message: String) -> ImportError {
-        ImportError(message)
+        ImportError::new(message)
     }
 }
 
@@ -236,7 +242,7 @@ fn builtin_schema(name: &str) -> Result<Entry, ImportError> {
     static PARSED: [OnceLock<Result<LoadedSchema, String>>; BUILTIN_LINKML_SCHEMAS.len()] =
         [const { OnceLock::new() }; BUILTIN_LINKML_SCHEMAS.len()];
     let Some(index) = BUILTIN_LINKML_SCHEMAS.iter().position(|n| *n == name) else {
-        return Err(ImportError(missing_builtin_error(name)));
+        return Err(ImportError::new(missing_builtin_error(name)));
     };
     let parsed = PARSED[index].get_or_init(|| {
         let text = builtin_schema_text(name).unwrap_or_default();
@@ -247,7 +253,7 @@ fn builtin_schema(name: &str) -> Result<Entry, ImportError> {
             loaded: loaded.clone(),
             source_file: None,
         }),
-        Err(e) => Err(ImportError(e.clone())),
+        Err(e) => Err(ImportError::new(e.clone())),
     }
 }
 

@@ -319,7 +319,8 @@ impl std::error::Error for SingleObjectTransformationError {}
 ///
 /// A [`linkml_map_core::error::Error`] or [`linkml_map_schemaview::ImportError`]
 /// gives its `py_line`, a [`linkml_map_core::inference::MetamodelError`] from loading an
-/// import its exception class (`schema::imports::exception_class`); any other error its text, which carries the `Type: ` prefix
+/// import its exception class (the one a failed fetch carries, else
+/// `schema::imports::exception_class`); any other error its text, which carries the `Type: ` prefix
 /// when it mirrors a Python exception.
 // gate:internal — CLI error reporting, not part of the binding-consumed surface.
 pub fn upstream_error_message(err: &anyhow::Error) -> String {
@@ -339,7 +340,9 @@ pub fn upstream_error_message(err: &anyhow::Error) -> String {
     }
     // `derive-schema` and `invert` load the imports closure through the inference `SchemaView`.
     if let Some(metamodel) = root.downcast_ref::<linkml_map_core::inference::MetamodelError>()
-        && let Some(class) = linkml_map_core::schema::imports::exception_class(&metamodel.0)
+        && let Some(class) = metamodel
+            .1
+            .or_else(|| linkml_map_core::schema::imports::exception_class(&metamodel.0))
             .or_else(|| metamodel_builtin_class(&metamodel.0))
     {
         return format!("{class}: {}", metamodel.0);

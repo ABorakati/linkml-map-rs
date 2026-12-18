@@ -516,171 +516,71 @@ pub struct Fetched {
     pub url: String,
 }
 
-/// The `Accept` header `YAMLLoader.load_as_dict` asks `hbreader` to send.
-#[cfg(feature = "remote-imports")]
-const YAML_ACCEPT: &str = "text/yaml, application/yaml;q=0.9";
-
-/// `hbopen(url)`'s URL branch (`hbreader/__init__.py` L177-196): `Request(quote(url, '/:'))`
-/// with the YAML `Accept` header, `urlopen` (proxies from the environment, redirects followed),
-/// and the body decoded as UTF-8.
-///
-/// PARITY (divergence): `hbreader` opens `https:` URLs with `ssl._create_unverified_context()`,
-/// so upstream accepts any certificate; this port verifies certificates (against the bundled
-/// Mozilla roots) and fails where they do not verify. Also not reproduced: `http.client`'s
-/// `BadStatusLine` (a reply whose status line is not HTTP) and `IncompleteRead` (a body cut
-/// short of its `Content-Length`), which keep ureq's text in a `URLError`, and the
-/// `[Errno 97]` of a bracketed IPv6 host, which `quote` mangles upstream.
-///
-/// # Errors
-/// `urllib`'s text: `HTTP Error <code>: <url>` (`HTTPError`, whose `msg` `hbreader` replaces
-/// with the URL) for a status outside 200-299, `<urlopen error <reason>>` (`URLError`) when no
-/// response arrives; `[Errno 111] Connection refused` and `[Errno -2] Name or service not
-/// known` are spelt as CPython spells them on Linux. A failure reading the reply is raised
-/// unwrapped (see `request_error`).
+/// A Python exception: the class its traceback names (`module.Class`, or the bare name of a
+/// builtin) and `str(exc)`.
+#[derive(Debug, Clone, PartialEq, Eq)]
 // gate:internal — import resolution helper.
-#[cfg(feature = "remote-imports")]
-pub fn fetch_url(url: &str) -> Result<Fetched, String> {
-    use ureq::ResponseExt;
-    let quoted = url_quote(url);
-    // PARITY: `HTTPRedirectHandler` gives up on the 302 that would visit a URL a fifth time or
-    // follow an eleventh redirect, raising `HTTPError` for it (urllib/request.py L740-750);
-    // ureq's limit of ten redirects, returning the last 3xx response, ends a loop on the same
-    // URL and a chain at the same response.
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .http_status_as_error(false)
-        .max_redirects_will_error(false)
-        .build()
-        .into();
-    let mut response = agent
-        .get(&quoted)
-        .header("Accept", YAML_ACCEPT)
-        .call()
-        .map_err(|e| request_error(&e, quoted.starts_with("https:")))?;
-    let final_url = response.get_uri().to_string();
-    let status = response.status().as_u16();
-    if !(200..300).contains(&status) {
-        return Err(format!("HTTP Error {status}: {final_url}"));
-    }
-    let header = |name: &str| {
-        response
-            .headers()
-            .get(name)
-            .and_then(|v| v.to_str().ok())
-            .map(str::to_owned)
-    };
-    let chunked = header("transfer-encoding").is_some_and(|v| v.eq_ignore_ascii_case("chunked"));
-    let content_length = header("content-length").and_then(|v| v.trim().parse::<u64>().ok());
-    let mut bytes = Vec::new();
-    let mut reader = response.body_mut().with_config().limit(u64::MAX).reader();
-    let mut buf = [0u8; 8192];
-    loop {
-        match std::io::Read::read(&mut reader, &mut buf) {
-            Ok(0) => break,
-            Ok(n) => bytes.extend_from_slice(&buf[..n]),
-            Err(e) => match content_length.filter(|_| !chunked) {
-                // PARITY: `hbreader._auto_decode` reads 4 bytes (`read(4)`, which returns what
-                // it gets) and then the rest (`read()`, whose `_safe_read` raises
-                // `IncompleteRead` for a body shorter than its `Content-Length`;
-                // http/client.py L466-478, L631-643). A body cut within its first 4 bytes is
-                // taken as it is.
-                Some(_) if bytes.len() < 4 => break,
-                Some(length) => {
-                    let got = bytes.len() as u64;
-                    return Err(format!(
-                        "IncompleteRead({} bytes read, {} more expected)",
-                        got - 4,
-                        length.saturating_sub(got)
-                    ));
-                }
-                None => {
-                    let e = ureq::Error::Io(e);
-                    return Err(format!("<urlopen error {}>", url_error_reason(&e)));
-                }
-            },
+pub struct PyException {
+    pub class: &'static str,
+    pub message: String,
+}
+
+impl PyException {
+    pub(crate) fn new(class: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            class,
+            message: message.into(),
         }
     }
-    // `_auto_decode`: UTF-8 unless a BOM says otherwise (`json.detect_encoding`).
-    let text = String::from_utf8(bytes).map_err(|e| e.to_string())?;
-    let text = match text.strip_prefix('\u{feff}') {
+}
+
+impl std::fmt::Display for PyException {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+/// `hbopen(url)`'s URL branch (`hbreader/__init__.py` L177-196): `Request(quote(url, '/:'))`
+/// with the YAML `Accept` header, `urlopen` (proxies from the environment, redirects followed;
+/// `http:`, `https:`, `ftp:`, `file:` and `data:` URLs) and `read()`, which decodes the body
+/// as `json.detect_encoding` guesses. See [`super::urllib`] for the port and its divergences.
+///
+/// # Errors
+/// What upstream raises, class and `str()`: `urllib.error.HTTPError` (`HTTP Error <code>:
+/// <url>`, `hbreader` replacing the reason with the URL) for a status outside 200-299,
+/// `urllib.error.URLError` when no request could be sent, `http.client`'s exceptions for a
+/// reply it cannot read, `UnicodeDecodeError` for a body that does not decode.
+// gate:internal — import resolution helper.
+#[cfg(feature = "remote-imports")]
+pub fn fetch_url(url: &str) -> Result<Fetched, PyException> {
+    let opened = super::urllib::hbopen(url)?;
+    // PyYAML's reader skips a leading byte order mark, which a `utf-8` decode keeps.
+    let text = match opened.text.strip_prefix('\u{feff}') {
         Some(rest) => rest.to_owned(),
-        None => text,
+        None => opened.text,
     };
     Ok(Fetched {
         text,
-        url: final_url,
+        url: opened.url,
     })
 }
 
-/// Without the `remote-imports` feature, an `http(s):` import cannot be read.
+/// Without the `remote-imports` feature, a URL cannot be read.
 ///
 /// # Errors
 /// Always.
 // gate:internal — import resolution helper.
 #[cfg(not(feature = "remote-imports"))]
-pub fn fetch_url(url: &str) -> Result<Fetched, String> {
-    Err(format!(
-        "cannot fetch {url}: this build has no `remote-imports` feature"
+pub fn fetch_url(url: &str) -> Result<Fetched, PyException> {
+    Err(PyException::new(
+        "NotImplementedError",
+        format!("cannot fetch {url}: this build has no `remote-imports` feature"),
     ))
-}
-
-/// The `str()` of what `urlopen` raises for a request that got no response.
-///
-/// PARITY: `AbstractHTTPHandler.do_open` (urllib/request.py L1344-1352) wraps an `OSError` of
-/// sending the request (connecting, and for `https:` the TLS handshake) in `URLError`, but not
-/// what `getresponse()` raises reading the reply: a connection closed before a status line is
-/// `http.client.RemoteDisconnected` and a reset one `ConnectionResetError`. ureq does not say
-/// which stage failed: a reset over `https:` is taken as the handshake's, over `http:` as the
-/// reply's (a request this small is sent whole before the peer can reset it).
-#[cfg(feature = "remote-imports")]
-fn request_error(e: &ureq::Error, https: bool) -> String {
-    match e {
-        // `ureq::Error::disconnected`: the connection closed before a response.
-        ureq::Error::Io(io) if io.to_string() == "Peer disconnected" => {
-            REMOTE_DISCONNECTED.to_owned()
-        }
-        // The peer closed the connection during the TLS handshake.
-        ureq::Error::Io(io) if https && io.kind() == std::io::ErrorKind::UnexpectedEof => {
-            "<urlopen error [SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of \
-             protocol (_ssl.c:1000)>"
-                .to_owned()
-        }
-        ureq::Error::Io(io) if !https && io.kind() == std::io::ErrorKind::ConnectionReset => {
-            url_error_reason(e)
-        }
-        _ => format!("<urlopen error {}>", url_error_reason(e)),
-    }
 }
 
 /// `str(http.client.RemoteDisconnected(...))` (http/client.py L299).
 // gate:internal — import resolution helper.
 pub const REMOTE_DISCONNECTED: &str = "Remote end closed connection without response";
-
-/// `URLError.reason` for a request that got no response: an `OSError`'s `str()`.
-#[cfg(feature = "remote-imports")]
-fn url_error_reason(e: &ureq::Error) -> String {
-    let reason = match e {
-        ureq::Error::Io(io) => match io.raw_os_error() {
-            Some(code) => {
-                let text = std::io::Error::from_raw_os_error(code).to_string();
-                let text = text
-                    .strip_suffix(&format!(" (os error {code})"))
-                    .unwrap_or(&text)
-                    .to_owned();
-                format!("[Errno {code}] {text}")
-            }
-            None => io.to_string(),
-        },
-        // `socket.gaierror(EAI_NONAME)`.
-        ureq::Error::HostNotFound => "[Errno -2] Name or service not known".to_owned(),
-        other => other.to_string(),
-    };
-    // PARITY: rustls refuses a reply that is not a TLS record; OpenSSL (CPython 3.12's `ssl`)
-    // reports the same handshake as a bad version.
-    if reason == "received corrupt message of type InvalidContentType" {
-        return "[SSL: WRONG_VERSION_NUMBER] wrong version number (_ssl.c:1000)".to_owned();
-    }
-    reason
-}
 
 /// The `schema_map` an import walk reads and fills (`SchemaView.schema_map`).
 // gate:internal — import resolution helper.

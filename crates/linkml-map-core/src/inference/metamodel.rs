@@ -26,16 +26,30 @@ use crate::value::Value;
 /// A shared, mutable cell: Python reference semantics.
 pub type Shared<T> = Rc<RefCell<T>>;
 
-/// Error raised where `linkml_runtime` raises (`ValueError`, `KeyError`, ...).
+/// Error raised where `linkml_runtime` raises (`ValueError`, `KeyError`, ...): `str(exc)`, and
+/// the exception's class where it is known at the raise (a failed fetch of an import).
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("{0}")]
-pub struct MetamodelError(pub String);
+pub struct MetamodelError(pub String, pub Option<&'static str>);
+
+impl MetamodelError {
+    /// An error whose class its consumer infers from the message.
+    pub fn new(message: impl Into<String>) -> Self {
+        Self(message.into(), None)
+    }
+}
+
+impl From<crate::schema::imports::PyException> for MetamodelError {
+    fn from(e: crate::schema::imports::PyException) -> Self {
+        Self(e.message, Some(e.class))
+    }
+}
 
 /// Result alias for the schema-derivation modules.
 pub type MetamodelResult<T> = Result<T, MetamodelError>;
 
 pub(crate) fn err<T>(msg: impl Into<String>) -> MetamodelResult<T> {
-    Err(MetamodelError(msg.into()))
+    Err(MetamodelError::new(msg))
 }
 
 /// A Python value as far as `SchemaMapper` needs one.
@@ -429,7 +443,7 @@ fn table() -> &'static HashMap<&'static str, ClassMeta> {
 pub fn class_meta(name: &str) -> MetamodelResult<&'static ClassMeta> {
     table()
         .get(name)
-        .ok_or_else(|| MetamodelError(format!("unknown metamodel class {name}")))
+        .ok_or_else(|| MetamodelError::new(format!("unknown metamodel class {name}")))
 }
 
 // ── Construction (`__post_init__`) ────────────────────────────────────────────

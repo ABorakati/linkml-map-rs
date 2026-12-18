@@ -270,9 +270,10 @@ Details in [`invert-parity.md`](invert-parity.md).
 - **`hbreader` fetches remote schema imports without verifying TLS certificates** (security-relevant):
   `hbopen` calls `urlopen(req, context=ssl._create_unverified_context())`, so `SchemaView` accepts an
   `https:` import from any certificate, and a network attacker can substitute the schema. The Rust port verifies
-  certificates instead (a deliberate divergence, `linkml_map_core::schema::imports::fetch_url`).
+  certificates instead (a deliberate divergence, `crates/linkml-map-core/src/schema/urllib/client.rs`).
 - `hbopen` passes a URL through `quote(url, '/:')`, so a remote import with a query (`?x=1`), a fragment or a
-  percent-escape (`%20` becomes `%2520`) requests a different path from the one written. Reproduced in the port.
+  percent-escape (`%20` becomes `%2520`) requests a different path from the one written, and a `data:` URL can never
+  be opened (its `,` becomes `%2C`: `ValueError: not enough values to unpack`). Reproduced in the port.
 - `SchemaView.type_ancestors` raises `ValueError: No such type: "X"` when a `typeof` chain names a type the imports
   closure lacks (a schema without `linkml:types` declaring `typeof: string`), which `linkml-map`'s `coercible_datatype`,
   numeric-column detection and the validator's `_slot_is_string_typed` (run by `map-data`'s pre-flight and by

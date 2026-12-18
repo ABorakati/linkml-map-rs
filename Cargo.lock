@@ -1102,6 +1102,7 @@ dependencies = [
  "num-integer",
  "num-traits",
  "proptest",
+ "rustls",
  "serde",
  "serde_json",
  "serde_yaml_ng",
@@ -1110,8 +1111,8 @@ dependencies = [
  "tokio",
  "unicode-normalization",
  "unicode_names2",
- "ureq",
  "uuid",
+ "webpki-roots",
 ]
 
 [[package]]

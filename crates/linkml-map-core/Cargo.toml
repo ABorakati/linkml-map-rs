@@ -23,14 +23,17 @@ num-complex = { workspace = true }
 num-integer = { workspace = true }
 num-traits = { workspace = true }
 speedate = { workspace = true }
-# `http(s):` schema imports (`schema::imports::fetch_url`), as upstream's `hbreader` fetches them.
-# Already in the lockfile (DuckDB's build script uses it); no gzip, as `urllib` asks for none.
-ureq = { version = "3.6", default-features = false, features = ["rustls"], optional = true }
+# TLS for `https:` schema imports (`schema::imports::fetch_url`, a port of CPython's
+# `urllib.request` and `http.client` over `std::net`). Already in the lockfile (DuckDB's build
+# script fetches through ureq, which uses them).
+rustls = { version = "0.23", default-features = false, features = ["logging", "std", "tls12", "aws-lc-rs"], optional = true }
+webpki-roots = { version = "1.0", optional = true }
 
 [features]
 default = ["remote-imports"]
-# Fetch `http(s):` imports of a schema over the network; without it they fail with an error.
-remote-imports = ["dep:ureq"]
+# Fetch schema imports given as URLs (`http:`, `https:`, `ftp:`, `file:`, `data:`); without it
+# they fail with an error.
+remote-imports = ["dep:rustls", "dep:webpki-roots"]
 
 [dev-dependencies]
 proptest = { workspace = true }

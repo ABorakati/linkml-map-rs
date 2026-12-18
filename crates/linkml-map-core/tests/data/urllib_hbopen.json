@@ -1,0 +1,3818 @@
+{
+ "ok": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "garbage": {
+  "actions": [
+   [
+    "garbage\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "http.client.BadStatusLine",
+   "str": "garbage\r\n"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "garbage_noeol": {
+  "actions": [
+   [
+    "garbage",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "http.client.BadStatusLine",
+   "str": "garbage"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "status_abc": {
+  "actions": [
+   [
+    "HTTP/1.1 abc OK\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "http.client.BadStatusLine",
+   "str": "HTTP/1.1 abc OK\r\n"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "status_99": {
+  "actions": [
+   [
+    "HTTP/1.1 99 X\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "http.client.BadStatusLine",
+   "str": "HTTP/1.1 99 X\r\n"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "status_1000": {
+  "actions": [
+   [
+    "HTTP/1.1 1000 X\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "http.client.BadStatusLine",
+   "str": "HTTP/1.1 1000 X\r\n"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "status_plus": {
+  "actions": [
+   [
+    "HTTP/1.1 +200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "status_underscore": {
+  "actions": [
+   [
+    "HTTP/1.1 2_00 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "status_noreason": {
+  "actions": [
+   [
+    "HTTP/1.1 200\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "status_only_version": {
+  "actions": [
+   [
+    "HTTP/1.1\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "http.client.BadStatusLine",
+   "str": "HTTP/1.1\r\n"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "status_tabs": {
+  "actions": [
+   [
+    "HTTP/1.1\t200\tOK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "status_nbsp": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "http2": {
+  "actions": [
+   [
+    "HTTP/2.0 200 OK\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "http.client.UnknownProtocol",
+   "str": "HTTP/2.0"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "http_slash": {
+  "actions": [
+   [
+    "HTTP/ 200 OK\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "http.client.UnknownProtocol",
+   "str": "HTTP/"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "http10": {
+  "actions": [
+   [
+    "HTTP/1.0 200 OK\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "http09_label": {
+  "actions": [
+   [
+    "HTTP/0.9 200 OK\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "http09_style": {
+  "actions": [
+   [
+    "id: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "http.client.BadStatusLine",
+   "str": "id: https://ex.org/r\n"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "lowercase_http": {
+  "actions": [
+   [
+    "http/1.1 200 OK\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "http.client.BadStatusLine",
+   "str": "http/1.1 200 OK\r\n"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "empty_close": {
+  "actions": [
+   [
+    "",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "http.client.RemoteDisconnected",
+   "str": "Remote end closed connection without response"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "empty_reset": {
+  "actions": [
+   [
+    "",
+    "reset"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "ConnectionResetError",
+   "str": "[Errno 104] Connection reset by peer"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "noread_reset": {
+  "actions": [
+   [
+    "",
+    "noread-reset"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "ConnectionResetError",
+   "str": "[Errno 104] Connection reset by peer"
+  },
+  "requests": [
+   ""
+  ]
+ },
+ "status_line_too_long": {
+  "actions": [
+   [
+    "HTTP/1.1 200 {REP 70000 a}\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "http.client.LineTooLong",
+   "str": "got more than 65536 bytes when reading status line"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "status_line_65536": {
+  "actions": [
+   [
+    "HTTP/1.1 200 {REP 65521 a}\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "status_line_65537": {
+  "actions": [
+   [
+    "HTTP/1.1 200 {REP 65522 a}\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "http.client.LineTooLong",
+   "str": "got more than 65536 bytes when reading status line"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "header_too_long": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nX: {REP 70000 a}\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "http.client.LineTooLong",
+   "str": "got more than 65536 bytes when reading header line"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "headers_100": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nX0: y\r\nX1: y\r\nX2: y\r\nX3: y\r\nX4: y\r\nX5: y\r\nX6: y\r\nX7: y\r\nX8: y\r\nX9: y\r\nX10: y\r\nX11: y\r\nX12: y\r\nX13: y\r\nX14: y\r\nX15: y\r\nX16: y\r\nX17: y\r\nX18: y\r\nX19: y\r\nX20: y\r\nX21: y\r\nX22: y\r\nX23: y\r\nX24: y\r\nX25: y\r\nX26: y\r\nX27: y\r\nX28: y\r\nX29: y\r\nX30: y\r\nX31: y\r\nX32: y\r\nX33: y\r\nX34: y\r\nX35: y\r\nX36: y\r\nX37: y\r\nX38: y\r\nX39: y\r\nX40: y\r\nX41: y\r\nX42: y\r\nX43: y\r\nX44: y\r\nX45: y\r\nX46: y\r\nX47: y\r\nX48: y\r\nX49: y\r\nX50: y\r\nX51: y\r\nX52: y\r\nX53: y\r\nX54: y\r\nX55: y\r\nX56: y\r\nX57: y\r\nX58: y\r\nX59: y\r\nX60: y\r\nX61: y\r\nX62: y\r\nX63: y\r\nX64: y\r\nX65: y\r\nX66: y\r\nX67: y\r\nX68: y\r\nX69: y\r\nX70: y\r\nX71: y\r\nX72: y\r\nX73: y\r\nX74: y\r\nX75: y\r\nX76: y\r\nX77: y\r\nX78: y\r\nX79: y\r\nX80: y\r\nX81: y\r\nX82: y\r\nX83: y\r\nX84: y\r\nX85: y\r\nX86: y\r\nX87: y\r\nX88: y\r\nX89: y\r\nX90: y\r\nX91: y\r\nX92: y\r\nX93: y\r\nX94: y\r\nX95: y\r\nX96: y\r\nX97: y\r\nX98: y\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "http.client.HTTPException",
+   "str": "got more than 100 headers"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "headers_101": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nX0: y\r\nX1: y\r\nX2: y\r\nX3: y\r\nX4: y\r\nX5: y\r\nX6: y\r\nX7: y\r\nX8: y\r\nX9: y\r\nX10: y\r\nX11: y\r\nX12: y\r\nX13: y\r\nX14: y\r\nX15: y\r\nX16: y\r\nX17: y\r\nX18: y\r\nX19: y\r\nX20: y\r\nX21: y\r\nX22: y\r\nX23: y\r\nX24: y\r\nX25: y\r\nX26: y\r\nX27: y\r\nX28: y\r\nX29: y\r\nX30: y\r\nX31: y\r\nX32: y\r\nX33: y\r\nX34: y\r\nX35: y\r\nX36: y\r\nX37: y\r\nX38: y\r\nX39: y\r\nX40: y\r\nX41: y\r\nX42: y\r\nX43: y\r\nX44: y\r\nX45: y\r\nX46: y\r\nX47: y\r\nX48: y\r\nX49: y\r\nX50: y\r\nX51: y\r\nX52: y\r\nX53: y\r\nX54: y\r\nX55: y\r\nX56: y\r\nX57: y\r\nX58: y\r\nX59: y\r\nX60: y\r\nX61: y\r\nX62: y\r\nX63: y\r\nX64: y\r\nX65: y\r\nX66: y\r\nX67: y\r\nX68: y\r\nX69: y\r\nX70: y\r\nX71: y\r\nX72: y\r\nX73: y\r\nX74: y\r\nX75: y\r\nX76: y\r\nX77: y\r\nX78: y\r\nX79: y\r\nX80: y\r\nX81: y\r\nX82: y\r\nX83: y\r\nX84: y\r\nX85: y\r\nX86: y\r\nX87: y\r\nX88: y\r\nX89: y\r\nX90: y\r\nX91: y\r\nX92: y\r\nX93: y\r\nX94: y\r\nX95: y\r\nX96: y\r\nX97: y\r\nX98: y\r\nX99: y\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "http.client.HTTPException",
+   "str": "got more than 100 headers"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "cl_abc": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: abc\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "cl_neg": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: -5\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "cl_plus": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: +29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "cl_short": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 13\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://e",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "cl_long": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "http.client.IncompleteRead",
+   "str": "IncompleteRead(25 bytes read, 71 more expected)"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "cl_huge": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 99999999999999999999999\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "http.client.IncompleteRead",
+   "str": "IncompleteRead(25 bytes read, 99999999999999999999970 more expected)"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "cl_2": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "cl_list": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 5, 5\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "cl_twice": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\nContent-Length: 3\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "cl_folded": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length:\r\n 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "cl_bare_cr": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nX: a\rContent-Length: 3\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id:",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "cl_space_name": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nX y: 1\r\nContent-Length: 3\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "cl_reset": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "reset"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "ConnectionResetError",
+   "str": "[Errno 104] Connection reset by peer"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "cl_reset_small": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nid",
+    "reset"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "ConnectionResetError",
+   "str": "[Errno 104] Connection reset by peer"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "chunked_ok": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nid:\r\n1a\r\n https://ex.org/r\nname: r\n\r\n0\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "chunked_cut_after_first": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nid:\r\n1",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "http.client.IncompleteRead",
+   "str": "IncompleteRead(3 bytes read)"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "chunked_cut_mid2": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nid:\r\n1a\r\n https://ex.org/r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "http.client.IncompleteRead",
+   "str": "IncompleteRead(0 bytes read)"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "chunked_cut_mid1": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1d\r\nid: https://ex.org/r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "http.client.IncompleteRead",
+   "str": "IncompleteRead(0 bytes read)"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "chunked_no_last": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1d\r\nid: https://ex.org/r\nname: r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "http.client.IncompleteRead",
+   "str": "IncompleteRead(25 bytes read)"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "chunked_bad_size": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1d\r\nid: https://ex.org/r\nname: r\n\r\nzz\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "http.client.IncompleteRead",
+   "str": "IncompleteRead(25 bytes read)"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "chunked_bad_first": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "http.client.IncompleteRead",
+   "str": "IncompleteRead(0 bytes read)"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "chunked_neg": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n-1\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "http.client.IncompleteRead",
+   "str": "IncompleteRead(29 bytes read)"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "chunked_0x": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0x1d\r\nid: https://ex.org/r\nname: r\n\r\n0\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "chunked_ext": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1d;a=b\r\nid: https://ex.org/r\nname: r\n\r\n0\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "chunked_bad_crlf": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1d\r\nid: https://ex.org/r\nname: r\nXY0\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "chunked_trailer": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1d\r\nid: https://ex.org/r\nname: r\n\r\n0\r\nX: y\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "chunked_size_too_long": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n{REP 70000 0}1\r\nx\r\n0\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "http.client.LineTooLong",
+   "str": "got more than 65536 bytes when reading chunk size"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "chunked_small": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nid\r\n4\r\n: x\n\r\n8\r\nname: x\n\r\n0\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: x\nname: x\n",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "chunked_small_cut": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nid\r\n4\r\n: x\n\r\n8\r\nname:",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "http.client.IncompleteRead",
+   "str": "IncompleteRead(2 bytes read)"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "chunked_huge": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nffffffffffffffffffffff\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "http.client.IncompleteRead",
+   "str": "IncompleteRead(0 bytes read)"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "chunked_and_cl": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nContent-Length: 3\r\n\r\n1d\r\nid: https://ex.org/r\nname: r\n\r\n0\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "te_gzip_chunked": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip, chunked\r\n\r\n1d\r\nid: https://ex.org/r\nname: r\n\r\n0\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "1d\r\nid: https://ex.org/r\nname: r\n\r\n0\r\n\r\n",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "continue_then_ok": {
+  "actions": [
+   [
+    "HTTP/1.1 100 Continue\r\nX: y\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "two_continues": {
+  "actions": [
+   [
+    "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "early_hints": {
+  "actions": [
+   [
+    "HTTP/1.1 103 Early Hints\r\nLink: x\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.HTTPError",
+   "str": "HTTP Error 103: http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "switching": {
+  "actions": [
+   [
+    "HTTP/1.1 101 Switching\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.HTTPError",
+   "str": "HTTP Error 101: http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "no_content": {
+  "actions": [
+   [
+    "HTTP/1.1 204 No Content\r\nContent-Length: 10\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "not_modified": {
+  "actions": [
+   [
+    "HTTP/1.1 304 Not Modified\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.HTTPError",
+   "str": "HTTP Error 304: http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "status_299": {
+  "actions": [
+   [
+    "HTTP/1.1 299 X\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "status_404": {
+  "actions": [
+   [
+    "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.HTTPError",
+   "str": "HTTP Error 404: http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "status_500_cut": {
+  "actions": [
+   [
+    "HTTP/1.1 500 X\r\nContent-Length: 50\r\n\r\nab",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.HTTPError",
+   "str": "HTTP Error 500: http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "gzip": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: 49\r\n\r\n\u001f\b\u0000ÛÊ$k\u0002ÿËL±RÈ())(¶Ò×O­ÐË/J×/âÊKÌMµR(â\u0002\u0000û¬ÇJ\u001d\u0000\u0000\u0000",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "UnicodeDecodeError",
+   "str": "'utf-8' codec can't decode byte 0x8b in position 1: invalid start byte"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "utf16le_bom": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 60\r\n\r\nÿþi\u0000d\u0000:\u0000 \u0000h\u0000t\u0000t\u0000p\u0000s\u0000:\u0000/\u0000/\u0000e\u0000x\u0000.\u0000o\u0000r\u0000g\u0000/\u0000r\u0000\n\u0000n\u0000a\u0000m\u0000e\u0000:\u0000 \u0000r\u0000\n\u0000",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "utf16be_nobom": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 58\r\n\r\n\u0000i\u0000d\u0000:\u0000 \u0000h\u0000t\u0000t\u0000p\u0000s\u0000:\u0000/\u0000/\u0000e\u0000x\u0000.\u0000o\u0000r\u0000g\u0000/\u0000r\u0000\n\u0000n\u0000a\u0000m\u0000e\u0000:\u0000 \u0000r\u0000\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "utf32": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 120\r\n\r\nÿþ\u0000\u0000i\u0000\u0000\u0000d\u0000\u0000\u0000:\u0000\u0000\u0000 \u0000\u0000\u0000h\u0000\u0000\u0000t\u0000\u0000\u0000t\u0000\u0000\u0000p\u0000\u0000\u0000s\u0000\u0000\u0000:\u0000\u0000\u0000/\u0000\u0000\u0000/\u0000\u0000\u0000e\u0000\u0000\u0000x\u0000\u0000\u0000.\u0000\u0000\u0000o\u0000\u0000\u0000r\u0000\u0000\u0000g\u0000\u0000\u0000/\u0000\u0000\u0000r\u0000\u0000\u0000\n\u0000\u0000\u0000n\u0000\u0000\u0000a\u0000\u0000\u0000m\u0000\u0000\u0000e\u0000\u0000\u0000:\u0000\u0000\u0000 \u0000\u0000\u0000r\u0000\u0000\u0000\n\u0000\u0000\u0000",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "utf8_bom": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 32\r\n\r\nï»¿id: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "bad_utf8_start": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 7\r\n\r\nid: xÿ\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "UnicodeDecodeError",
+   "str": "'utf-8' codec can't decode byte 0xff in position 5: invalid start byte"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "bad_utf8_cont": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 8\r\n\r\nid: â(¡\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "UnicodeDecodeError",
+   "str": "'utf-8' codec can't decode byte 0xe2 in position 4: invalid continuation byte"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "bad_utf8_trunc": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 7\r\n\r\nid: xâ",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "UnicodeDecodeError",
+   "str": "'utf-8' codec can't decode bytes in position 5-6: unexpected end of data"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "bad_utf8_surrogate": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nid: í x\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "UnicodeDecodeError",
+   "str": "'utf-8' codec can't decode byte 0xed in position 4: invalid continuation byte"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "bad_utf8_overlong": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 8\r\n\r\nid: À¯x\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "UnicodeDecodeError",
+   "str": "'utf-8' codec can't decode byte 0xc0 in position 4: invalid start byte"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "bad_utf8_f4": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nid: ôx\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "UnicodeDecodeError",
+   "str": "'utf-8' codec can't decode byte 0xf4 in position 4: invalid continuation byte"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "bad_utf8_e0": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nid: àx\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "UnicodeDecodeError",
+   "str": "'utf-8' codec can't decode byte 0xe0 in position 4: invalid continuation byte"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "bad_utf8_cont3": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nid: ðx\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "UnicodeDecodeError",
+   "str": "'utf-8' codec can't decode bytes in position 4-6: invalid continuation byte"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "bad_utf16_odd": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 15\r\n\r\nÿþi\u0000d\u0000:\u0000 \u0000x\u0000\n\u0000a",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "UnicodeDecodeError",
+   "str": "'utf-16-le' codec can't decode byte 0x61 in position 14: truncated data"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "bad_utf16_surrogate": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 14\r\n\r\nÿþi\u0000d\u0000:\u0000 \u0000\u0000Øx\u0000",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "UnicodeDecodeError",
+   "str": "'utf-16-le' codec can't decode bytes in position 10-11: illegal UTF-16 surrogate"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "bad_utf16_lone_low": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 14\r\n\r\nÿþi\u0000d\u0000:\u0000 \u0000\u0000Üx\u0000",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "UnicodeDecodeError",
+   "str": "'utf-16-le' codec can't decode bytes in position 10-11: illegal encoding"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "bad_utf32_range": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 28\r\n\r\nÿþ\u0000\u0000i\u0000\u0000\u0000d\u0000\u0000\u0000:\u0000\u0000\u0000 \u0000\u0000\u0000x\u0000\u0000\u0000\u0000\u0000\u0011\u0000",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "UnicodeDecodeError",
+   "str": "'utf-32-le' codec can't decode bytes in position 24-27: code point not in range(0x110000)"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "bad_utf32_trunc": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 26\r\n\r\nÿþ\u0000\u0000i\u0000\u0000\u0000d\u0000\u0000\u0000:\u0000\u0000\u0000 \u0000\u0000\u0000x\u0000\u0000\u0000\u0000\u0000",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "UnicodeDecodeError",
+   "str": "'utf-32-le' codec can't decode bytes in position 24-25: truncated data"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "body_3": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nab\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "ab\n",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "body_3_bad": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\naÿ\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "UnicodeDecodeError",
+   "str": "'utf-8' codec can't decode byte 0xff in position 1: invalid start byte"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "body_empty": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "no_cl_eof": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "redirect_300": {
+  "actions": [
+   [
+    "HTTP/1.1 300 R\r\nLocation: /y.yaml\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.HTTPError",
+   "str": "HTTP Error 300: http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "redirect_301": {
+  "actions": [
+   [
+    "HTTP/1.1 301 R\r\nLocation: /y.yaml\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/y.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
+   "GET /y.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "redirect_302": {
+  "actions": [
+   [
+    "HTTP/1.1 302 R\r\nLocation: /y.yaml\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/y.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
+   "GET /y.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "redirect_303": {
+  "actions": [
+   [
+    "HTTP/1.1 303 R\r\nLocation: /y.yaml\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/y.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
+   "GET /y.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "redirect_304": {
+  "actions": [
+   [
+    "HTTP/1.1 304 R\r\nLocation: /y.yaml\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.HTTPError",
+   "str": "HTTP Error 304: http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "redirect_305": {
+  "actions": [
+   [
+    "HTTP/1.1 305 R\r\nLocation: /y.yaml\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.HTTPError",
+   "str": "HTTP Error 305: http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "redirect_306": {
+  "actions": [
+   [
+    "HTTP/1.1 306 R\r\nLocation: /y.yaml\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.HTTPError",
+   "str": "HTTP Error 306: http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "redirect_307": {
+  "actions": [
+   [
+    "HTTP/1.1 307 R\r\nLocation: /y.yaml\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/y.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
+   "GET /y.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "redirect_308": {
+  "actions": [
+   [
+    "HTTP/1.1 308 R\r\nLocation: /y.yaml\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/y.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
+   "GET /y.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "redirect_abs": {
+  "actions": [
+   [
+    "HTTP/1.1 302 R\r\nLocation: http://127.0.0.1:{PORT}/z/y.yaml\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/z/y.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
+   "GET /z/y.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "redirect_rel_dots": {
+  "actions": [
+   [
+    "HTTP/1.1 302 R\r\nLocation: ../q/./y.yaml\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/a/b/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/a/q/y.yaml"
+  },
+  "requests": [
+   "GET /a/b/x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
+   "GET /a/q/y.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "redirect_rel_noslash": {
+  "actions": [
+   [
+    "HTTP/1.1 302 R\r\nLocation: y.yaml?a=b#frag\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/a/b/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/a/b/y.yaml?a=b#frag"
+  },
+  "requests": [
+   "GET /a/b/x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
+   "GET /a/b/y.yaml?a=b HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "redirect_space": {
+  "actions": [
+   [
+    "HTTP/1.1 302 R\r\nLocation: /a bé.yaml\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/a%20b%E9.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
+   "GET /a%20b%E9.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "redirect_uri_header": {
+  "actions": [
+   [
+    "HTTP/1.1 302 R\r\nURI: /u.yaml\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/u.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
+   "GET /u.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "redirect_no_location": {
+  "actions": [
+   [
+    "HTTP/1.1 302 R\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.HTTPError",
+   "str": "HTTP Error 302: http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "redirect_file": {
+  "actions": [
+   [
+    "HTTP/1.1 302 R\r\nLocation: file:///etc/passwd\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.HTTPError",
+   "str": "HTTP Error 302: file:///etc/passwd"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "redirect_data": {
+  "actions": [
+   [
+    "HTTP/1.1 301 R\r\nLocation: data:,hello\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.HTTPError",
+   "str": "HTTP Error 301: data:,hello"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "redirect_ftp_nohost": {
+  "actions": [
+   [
+    "HTTP/1.1 302 R\r\nLocation: ftp:/x\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error ftp error: no host given>"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "redirect_ftp_refused": {
+  "actions": [
+   [
+    "HTTP/1.1 302 R\r\nLocation: ftp://127.0.0.1:1/x\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error [Errno 111] Connection refused>"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "redirect_scheme_digit": {
+  "actions": [
+   [
+    "HTTP/1.1 302 R\r\nLocation: 1http://x/y\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/1http:/x/y"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
+   "GET /1http:/x/y HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "redirect_netloc_only": {
+  "actions": [
+   [
+    "HTTP/1.1 302 R\r\nLocation: //127.0.0.1:{PORT}\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
+   "GET / HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "redirect_empty": {
+  "actions": [
+   [
+    "HTTP/1.1 302 R\r\nLocation: \r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "redirect_loop_same": {
+  "actions": [
+   [
+    "HTTP/1.1 302 R\r\nLocation: /again\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.HTTPError",
+   "str": "HTTP Error 302: http://127.0.0.1:{PORT}/again"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
+   "GET /again HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
+   "GET /again HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
+   "GET /again HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
+   "GET /again HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "redirect_chain_11": {
+  "actions": [
+   [
+    "HTTP/1.1 302 R\r\nLocation: /r0\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 302 R\r\nLocation: /r1\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 302 R\r\nLocation: /r2\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 302 R\r\nLocation: /r3\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 302 R\r\nLocation: /r4\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 302 R\r\nLocation: /r5\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 302 R\r\nLocation: /r6\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 302 R\r\nLocation: /r7\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 302 R\r\nLocation: /r8\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 302 R\r\nLocation: /r9\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 302 R\r\nLocation: /r10\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.HTTPError",
+   "str": "HTTP Error 302: http://127.0.0.1:{PORT}/r9"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
+   "GET /r0 HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
+   "GET /r1 HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
+   "GET /r2 HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
+   "GET /r3 HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
+   "GET /r4 HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
+   "GET /r5 HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
+   "GET /r6 HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
+   "GET /r7 HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
+   "GET /r8 HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
+   "GET /r9 HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "redirect_chain_10": {
+  "actions": [
+   [
+    "HTTP/1.1 302 R\r\nLocation: /r0\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 302 R\r\nLocation: /r1\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 302 R\r\nLocation: /r2\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 302 R\r\nLocation: /r3\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 302 R\r\nLocation: /r4\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 302 R\r\nLocation: /r5\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 302 R\r\nLocation: /r6\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 302 R\r\nLocation: /r7\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 302 R\r\nLocation: /r8\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 302 R\r\nLocation: /r9\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/r9"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
+   "GET /r0 HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
+   "GET /r1 HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
+   "GET /r2 HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
+   "GET /r3 HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
+   "GET /r4 HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
+   "GET /r5 HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
+   "GET /r6 HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
+   "GET /r7 HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
+   "GET /r8 HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
+   "GET /r9 HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "redirect_body_cut": {
+  "actions": [
+   [
+    "HTTP/1.1 302 R\r\nLocation: /y\r\nContent-Length: 50\r\n\r\nab",
+    "close"
+   ],
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "http.client.IncompleteRead",
+   "str": "IncompleteRead(2 bytes read, 48 more expected)"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "redirect_bad_port": {
+  "actions": [
+   [
+    "HTTP/1.1 302 R\r\nLocation: http://127.0.0.1:abc/y\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "http.client.InvalidURL",
+   "str": "nonnumeric port: 'abc'"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "redirect_https": {
+  "actions": [
+   [
+    "HTTP/1.1 302 R\r\nLocation: https://127.0.0.1:{PORT}/y\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error [SSL: WRONG_VERSION_NUMBER] wrong version number (_ssl.c:1000)>"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
+   null
+  ]
+ },
+ "redirect_ctrl": {
+  "actions": [
+   [
+    "HTTP/1.1 302 R\r\nLocation: /a%0D%0Ab\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/a%0D%0Ab"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
+   "GET /a%0D%0Ab HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "redirect_host_ctrl": {
+  "actions": [
+   [
+    "HTTP/1.1 302 R\r\nLocation: http://a%0Ab/\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "http.client.InvalidURL",
+   "str": "URL can't contain control characters. 'a\\nb' (found at least '\\n')"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "redirect_relative_query": {
+  "actions": [
+   [
+    "HTTP/1.1 302 R\r\nLocation: ?q=1\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/x.yaml?q=1"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
+   "GET /x.yaml?q=1 HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "redirect_fragment_only": {
+  "actions": [
+   [
+    "HTTP/1.1 302 R\r\nLocation: #f\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/x.yaml#f"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "redirect_two_locations": {
+  "actions": [
+   [
+    "HTTP/1.1 302 R\r\nLocation: /one\r\nLocation: /two\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/one"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
+   "GET /one HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "url_bad_port": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:abc/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "http.client.InvalidURL",
+   "str": "nonnumeric port: 'abc'"
+  },
+  "requests": []
+ },
+ "url_neg_port": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:-1/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error [Errno -8] Servname not supported for ai_socktype>"
+  },
+  "requests": []
+ },
+ "url_empty_port": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error [Errno 111] Connection refused>"
+  },
+  "requests": []
+ },
+ "url_no_host": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http:///x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error no host given>"
+  },
+  "requests": []
+ },
+ "url_dots": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://a..b/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "UnicodeError",
+   "str": "label empty or too long"
+  },
+  "requests": []
+ },
+ "url_long_label": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.b/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "UnicodeError",
+   "str": "label empty or too long"
+  },
+  "requests": []
+ },
+ "url_long_last": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://b.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "UnicodeError",
+   "str": "label too long"
+  },
+  "requests": []
+ },
+ "url_port0": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:0/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error [Errno 111] Connection refused>"
+  },
+  "requests": []
+ },
+ "url_upper_scheme": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "HTTP://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "HTTP://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "url_no_path": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "http.client.InvalidURL",
+   "str": "nonnumeric port: '{PORT}.yaml'"
+  },
+  "requests": []
+ },
+ "chunk_m5": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n-5\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "ValueError",
+   "str": "read length must be non-negative or -1"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "chunk_m0": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n-0\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "chunk_0_first": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "chunk_ws": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n 1d \r\nid: https://ex.org/r\nname: r\n\r\n0\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "chunk_underscore": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1_d\r\nid: https://ex.org/r\nname: r\n\r\n0\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "chunk_3_then_cut": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nid:",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "http.client.IncompleteRead",
+   "str": "IncompleteRead(3 bytes read)"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "chunk_2": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nid\r\n0\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "chunk_2_bad": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nid\r\nzz\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "http.client.IncompleteRead",
+   "str": "IncompleteRead(2 bytes read)"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "chunk_4_exact_cut": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nid: \r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "http.client.IncompleteRead",
+   "str": "IncompleteRead(0 bytes read)"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "chunk_after_4": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nid: \r\n5\r\nhttp",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "http.client.IncompleteRead",
+   "str": "IncompleteRead(0 bytes read)"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "scheme_foo": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "foo://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error unknown url type: foo>"
+  },
+  "requests": []
+ },
+ "scheme_FILE": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "FILE:///tmp/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error [Errno 2] No such file or directory: '/tmp/x.yaml'>"
+  },
+  "requests": []
+ },
+ "scheme_data": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "data://text/plain,abc.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "ValueError",
+   "str": "not enough values to unpack (expected 2, got 1)"
+  },
+  "requests": []
+ },
+ "scheme_ftp_refused": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "ftp://127.0.0.1:1/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error [Errno 111] Connection refused>"
+  },
+  "requests": []
+ },
+ "redirect_big_port": {
+  "actions": [
+   [
+    "HTTP/1.1 302 R\r\nLocation: http://127.0.0.1:99999999999999999999/y\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error [Errno -8] Servname not supported for ai_socktype>"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "redirect_port_plus": {
+  "actions": [
+   [
+    "HTTP/1.1 302 R\r\nLocation: http://127.0.0.1:+{PORT}/y\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:+{PORT}/y"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
+   "GET /y HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:+{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "redirect_v6_bad": {
+  "actions": [
+   [
+    "HTTP/1.1 302 R\r\nLocation: http://[::1/y\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "ValueError",
+   "str": "Invalid IPv6 URL"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "redirect_v6_bracket_v4": {
+  "actions": [
+   [
+    "HTTP/1.1 302 R\r\nLocation: http://[127.0.0.1]/y\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "ValueError",
+   "str": "An IPv4 address cannot be in brackets"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "redirect_v6_bracket_junk": {
+  "actions": [
+   [
+    "HTTP/1.1 302 R\r\nLocation: http://[zz]/y\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "ValueError",
+   "str": "'zz' does not appear to be an IPv4 or IPv6 address"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "redirect_leading_ws": {
+  "actions": [
+   [
+    "HTTP/1.1 302 R\r\nLocation:  \u0001 /y\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/y"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
+   "GET /y HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "redirect_tab_inside": {
+  "actions": [
+   [
+    "HTTP/1.1 302 R\r\nLocation: /a\tb\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/ab"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
+   "GET /ab HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "redirect_folded": {
+  "actions": [
+   [
+    "HTTP/1.1 302 R\r\nLocation: /a\r\n b\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/a%20b"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
+   "GET /a%20b HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "redirect_chunked_body": {
+  "actions": [
+   [
+    "HTTP/1.1 302 R\r\nLocation: /y\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc",
+    "close"
+   ],
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "http.client.IncompleteRead",
+   "str": "IncompleteRead(3 bytes read)"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "redirect_params": {
+  "actions": [
+   [
+    "HTTP/1.1 302 R\r\nLocation: /a;p/b;q?x#y\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/a;p/b;q?x#y"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
+   "GET /a;p/b;q?x HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "redirect_dotdot_root": {
+  "actions": [
+   [
+    "HTTP/1.1 302 R\r\nLocation: ../../../y/.\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/y/"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
+   "GET /y/ HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "redirect_upper_location": {
+  "actions": [
+   [
+    "HTTP/1.1 302 R\r\nLOCATION: /up\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/up"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
+   "GET /up HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "header_first_continuation": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\n Content-Length: 3\r\nContent-Length: 5\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: h",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "header_colon_first": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\n: x\r\nContent-Length: 5\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: h",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "header_from": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nFrom x\r\nContent-Length: 5\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: h",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "header_from2": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nX: y\r\nFrom x\r\nContent-Length: 5\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: h",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "header_lf_only": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\nContent-Length: 5\n\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: h",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "header_cr_line": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\n\rContent-Length: 5\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "header_te_upper": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nTransfer-Encoding: CHUNKED\r\n\r\n1d\r\nid: https://ex.org/r\nname: r\n\r\n0\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "header_te_ws": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nTransfer-Encoding:  chunked \r\n\r\n1d\r\nid: https://ex.org/r\nname: r\n\r\n0\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "1d\r\nid: https://ex.org/r\nname: r\n\r\n0\r\n\r\n",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "cl_ws_nbsp": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length:  5 \r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: h",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "cl_zero": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "cl_digits_limit": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: {REP 4301 1}\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "cl_digits_4300": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: {REP 4300 1}\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {},
+  "expect": {
+   "ok": false,
+   "type": "http.client.IncompleteRead",
+   "str": "IncompleteRead(25 bytes read, {REP 4297 1}082 more expected)"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "http_proxy": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://example.invalid/x.yaml",
+  "env": {
+   "http_proxy": "http://127.0.0.1:{PORT}"
+  },
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://example.invalid/x.yaml"
+  },
+  "requests": [
+   "GET http://example.invalid/x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: example.invalid\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "http_proxy_upper": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://example.invalid/x.yaml",
+  "env": {
+   "HTTP_PROXY": "http://127.0.0.1:{PORT}"
+  },
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://example.invalid/x.yaml"
+  },
+  "requests": [
+   "GET http://example.invalid/x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: example.invalid\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "http_proxy_creds": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://example.invalid/x.yaml",
+  "env": {
+   "http_proxy": "http://us%40er:pa%3Ass@127.0.0.1:{PORT}"
+  },
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://example.invalid/x.yaml"
+  },
+  "requests": [
+   "GET http://example.invalid/x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: example.invalid\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nProxy-Authorization: Basic dXNAZXI6cGE6c3M=\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "http_proxy_authority": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://example.invalid/x.yaml",
+  "env": {
+   "http_proxy": "127.0.0.1:{PORT}"
+  },
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://example.invalid/x.yaml"
+  },
+  "requests": [
+   "GET http://example.invalid/x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: example.invalid\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "http_proxy_noauth": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://example.invalid/x.yaml",
+  "env": {
+   "http_proxy": "http:/127.0.0.1:{PORT}"
+  },
+  "expect": {
+   "ok": false,
+   "type": "ValueError",
+   "str": "proxy URL with no authority: 'http:/127.0.0.1:{PORT}'"
+  },
+  "requests": []
+ },
+ "http_proxy_bypass": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {
+   "http_proxy": "http://127.0.0.1:1",
+   "no_proxy": "localhost,127.0.0.1"
+  },
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "http_proxy_bypass_suffix": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {
+   "http_proxy": "http://127.0.0.1:1",
+   "no_proxy": ".0.0.1"
+  },
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "http_proxy_bypass_star": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {
+   "http_proxy": "http://127.0.0.1:1",
+   "NO_PROXY": "*"
+  },
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "http_proxy_bypass_cidr": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {
+   "http_proxy": "http://127.0.0.1:1",
+   "no_proxy": "127.0.0.0/8"
+  },
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error [Errno 111] Connection refused>"
+  },
+  "requests": []
+ },
+ "http_proxy_bypass_hostport": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {
+   "http_proxy": "http://127.0.0.1:1",
+   "no_proxy": "127.0.0.1:{PORT}"
+  },
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "http_proxy_lower_empty_wins": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://127.0.0.1:{PORT}/x.yaml",
+  "env": {
+   "HTTP_PROXY": "http://127.0.0.1:1",
+   "http_proxy": ""
+  },
+  "expect": {
+   "ok": true,
+   "text": "id: https://ex.org/r\nname: r\n",
+   "url": "http://127.0.0.1:{PORT}/x.yaml"
+  },
+  "requests": [
+   "GET /x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: 127.0.0.1:{PORT}\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n"
+  ]
+ },
+ "http_proxy_refused": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://example.invalid/x.yaml",
+  "env": {
+   "http_proxy": "http://127.0.0.1:1"
+  },
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error [Errno 111] Connection refused>"
+  },
+  "requests": []
+ },
+ "http_proxy_https_scheme": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nContent-Length: 29\r\n\r\nid: https://ex.org/r\nname: r\n",
+    "close"
+   ]
+  ],
+  "url": "http://example.invalid/x.yaml",
+  "env": {
+   "http_proxy": "https://127.0.0.1:{PORT}"
+  },
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error [SSL: WRONG_VERSION_NUMBER] wrong version number (_ssl.c:1000)>"
+  },
+  "requests": [
+   null
+  ]
+ },
+ "https_proxy_403": {
+  "actions": [
+   [
+    "HTTP/1.1 403 Forbidden \r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "https://example.invalid/x.yaml",
+  "env": {
+   "https_proxy": "http://127.0.0.1:{PORT}"
+  },
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error Tunnel connection failed: 403 Forbidden>"
+  },
+  "requests": [
+   "CONNECT example.invalid:443 HTTP/1.1\r\nHost: example.invalid:443\r\n\r\n"
+  ]
+ },
+ "https_proxy_garbage": {
+  "actions": [
+   [
+    "garbage\r\n",
+    "close"
+   ]
+  ],
+  "url": "https://example.invalid/x.yaml",
+  "env": {
+   "https_proxy": "http://127.0.0.1:{PORT}"
+  },
+  "expect": {
+   "ok": false,
+   "type": "http.client.BadStatusLine",
+   "str": "garbage\r\n"
+  },
+  "requests": [
+   "CONNECT example.invalid:443 HTTP/1.1\r\nHost: example.invalid:443\r\n\r\n"
+  ]
+ },
+ "https_proxy_closed": {
+  "actions": [
+   [
+    "",
+    "close"
+   ]
+  ],
+  "url": "https://example.invalid/x.yaml",
+  "env": {
+   "https_proxy": "http://127.0.0.1:{PORT}"
+  },
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error Remote end closed connection without response>"
+  },
+  "requests": [
+   "CONNECT example.invalid:443 HTTP/1.1\r\nHost: example.invalid:443\r\n\r\n"
+  ]
+ },
+ "https_proxy_long_header": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nX: {REP 70000 a}\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "https://example.invalid/x.yaml",
+  "env": {
+   "https_proxy": "http://127.0.0.1:{PORT}"
+  },
+  "expect": {
+   "ok": false,
+   "type": "http.client.LineTooLong",
+   "str": "got more than 65536 bytes when reading header line"
+  },
+  "requests": [
+   "CONNECT example.invalid:443 HTTP/1.1\r\nHost: example.invalid:443\r\n\r\n"
+  ]
+ },
+ "https_proxy_101_headers": {
+  "actions": [
+   [
+    "HTTP/1.1 200 OK\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\nX: y\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "https://example.invalid/x.yaml",
+  "env": {
+   "https_proxy": "http://127.0.0.1:{PORT}"
+  },
+  "expect": {
+   "ok": false,
+   "type": "http.client.HTTPException",
+   "str": "got more than 100 headers"
+  },
+  "requests": [
+   "CONNECT example.invalid:443 HTTP/1.1\r\nHost: example.invalid:443\r\n\r\n"
+  ]
+ },
+ "https_proxy_200_close": {
+  "actions": [
+   [
+    "HTTP/1.1 200 Connection established\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "https://example.invalid/x.yaml",
+  "env": {
+   "https_proxy": "http://127.0.0.1:{PORT}"
+  },
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error [SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1000)>"
+  },
+  "requests": [
+   "CONNECT example.invalid:443 HTTP/1.1\r\nHost: example.invalid:443\r\n\r\n"
+  ]
+ },
+ "https_proxy_200_plain": {
+  "actions": [
+   [
+    "HTTP/1.1 200 Connection established\r\n\r\nHTTP/1.1 404 Not Found\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "https://example.invalid/x.yaml",
+  "env": {
+   "https_proxy": "http://127.0.0.1:{PORT}"
+  },
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error [SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1000)>"
+  },
+  "requests": [
+   "CONNECT example.invalid:443 HTTP/1.1\r\nHost: example.invalid:443\r\n\r\n"
+  ]
+ },
+ "https_proxy_creds": {
+  "actions": [
+   [
+    "HTTP/1.1 407 Auth\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "https://example.invalid:8443/x.yaml",
+  "env": {
+   "https_proxy": "http://u:p@127.0.0.1:{PORT}"
+  },
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error Tunnel connection failed: 407 Auth>"
+  },
+  "requests": [
+   "CONNECT example.invalid:8443 HTTP/1.1\r\nProxy-Authorization: Basic dTpw\r\nHost: example.invalid:8443\r\n\r\n"
+  ]
+ },
+ "https_proxy_http2": {
+  "actions": [
+   [
+    "HTTP/2 200 OK\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "https://example.invalid/x.yaml",
+  "env": {
+   "https_proxy": "http://127.0.0.1:{PORT}"
+  },
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error [SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1000)>"
+  },
+  "requests": [
+   "CONNECT example.invalid:443 HTTP/1.1\r\nHost: example.invalid:443\r\n\r\n"
+  ]
+ },
+ "https_proxy_continue": {
+  "actions": [
+   [
+    "HTTP/1.1 100 Continue\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "https://example.invalid/x.yaml",
+  "env": {
+   "https_proxy": "http://127.0.0.1:{PORT}"
+  },
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error Tunnel connection failed: 100 Continue>"
+  },
+  "requests": [
+   "CONNECT example.invalid:443 HTTP/1.1\r\nHost: example.invalid:443\r\n\r\n"
+  ]
+ },
+ "https_proxy_bypass": {
+  "actions": [
+   [
+    "",
+    "close"
+   ]
+  ],
+  "url": "https://127.0.0.1:{PORT}/x.yaml",
+  "env": {
+   "https_proxy": "http://127.0.0.1:1",
+   "no_proxy": "127.0.0.1"
+  },
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error [SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1000)>"
+  },
+  "requests": [
+   null
+  ]
+ },
+ "http_proxy_redirect_to_https": {
+  "actions": [
+   [
+    "HTTP/1.1 302 R\r\nLocation: https://example.invalid/y\r\nContent-Length: 0\r\n\r\n",
+    "close"
+   ],
+   [
+    "HTTP/1.1 403 Nope\r\n\r\n",
+    "close"
+   ]
+  ],
+  "url": "http://example.invalid/x.yaml",
+  "env": {
+   "http_proxy": "http://127.0.0.1:{PORT}",
+   "https_proxy": "http://127.0.0.1:{PORT}"
+  },
+  "expect": {
+   "ok": false,
+   "type": "urllib.error.URLError",
+   "str": "<urlopen error Tunnel connection failed: 403 Nope>"
+  },
+  "requests": [
+   "GET http://example.invalid/x.yaml HTTP/1.1\r\nAccept-Encoding: identity\r\nHost: example.invalid\r\nUser-Agent: Python-urllib/3.12\r\nAccept: text/yaml, application/yaml;q=0.9\r\nConnection: close\r\n\r\n",
+   "CONNECT example.invalid:443 HTTP/1.1\r\nHost: example.invalid:443\r\n\r\n"
+  ]
+ }
+}

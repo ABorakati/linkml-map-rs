@@ -14,6 +14,8 @@
 
 // gate:internal — import resolution shared by the schema view crates.
 pub mod imports;
+#[cfg(feature = "remote-imports")]
+mod urllib;
 
 use std::collections::HashMap;
 

@@ -63,7 +63,7 @@ impl imports::ImportLoader for ClosureWalk<'_> {
     }
 
     fn invalid_import(&self, message: String) -> Self::Error {
-        super::metamodel::MetamodelError(message)
+        super::metamodel::MetamodelError::new(message)
     }
 }
 
@@ -73,15 +73,15 @@ fn parse_yaml(text: &str) -> MetamodelResult<Value> {
     // are booleans, unquoted dates are `datetime.date`); serde_yaml_ng follows YAML
     // 1.2 core scalars. Schemas rarely depend on the difference.
     let json: serde_json::Value = serde_yaml_ng::from_str(text)
-        .map_err(|e| super::metamodel::MetamodelError(format!("parsing schema YAML: {e}")))?;
+        .map_err(|e| super::metamodel::MetamodelError::new(format!("parsing schema YAML: {e}")))?;
     serde_json::from_value(json)
-        .map_err(|e| super::metamodel::MetamodelError(format!("parsing schema YAML: {e}")))
+        .map_err(|e| super::metamodel::MetamodelError::new(format!("parsing schema YAML: {e}")))
 }
 
 /// The text of a local schema file, failing with the `OSError` text upstream raises.
 fn read_schema_file(path: &str) -> MetamodelResult<String> {
     std::fs::read_to_string(path)
-        .map_err(|e| super::metamodel::MetamodelError(imports::py_os_error(&e, path)))
+        .map_err(|e| super::metamodel::MetamodelError::new(imports::py_os_error(&e, path)))
 }
 
 /// `YAMLLoader().load(path, target_class=SchemaDefinition)` followed by
@@ -92,7 +92,7 @@ fn load_schema_text(text: &str, source_file: Option<&str>) -> MetamodelResult<Sh
     if let Some(path) = source_file {
         let name = path.rsplit('/').next().unwrap_or(path);
         if let Some(error) = imports::schema_yaml_error(text, name) {
-            return Err(super::metamodel::MetamodelError(error));
+            return Err(super::metamodel::MetamodelError::new(error));
         }
     }
     let value = parse_yaml(text)?;
@@ -114,7 +114,7 @@ impl SchemaView {
     /// `SchemaView(path)`.
     pub fn from_path(path: &Path) -> MetamodelResult<SchemaView> {
         let text = std::fs::read_to_string(path).map_err(|e| {
-            super::metamodel::MetamodelError(format!("reading {}: {e}", path.display()))
+            super::metamodel::MetamodelError::new(format!("reading {}: {e}", path.display()))
         })?;
         SchemaView::from_yaml_str(&text, Some(&path.to_string_lossy()))
     }
@@ -186,7 +186,7 @@ impl SchemaView {
             let ns = self.namespaces().map_err(|e| e.0)?;
             imports::uri_for(ns.iter().map(|(p, r)| (p.as_str(), r.as_str())), s)
         })
-        .map_err(super::metamodel::MetamodelError)
+        .map_err(super::metamodel::MetamodelError::new)
     }
 
     /// `SchemaView.load_import(imp, from_schema)` (schemaview.py L346-389), for local files
@@ -216,14 +216,12 @@ impl SchemaView {
         };
         let (text, source_file) = match imports::schema_source(&sname, base_dir) {
             imports::SchemaSource::File(path) => (read_schema_file(&path)?, path),
-            imports::SchemaSource::Url(url) => match url.strip_prefix("file://") {
-                Some(path) => (read_schema_file(path)?, url),
-                None => {
-                    let fetched =
-                        imports::fetch_url(&url).map_err(super::metamodel::MetamodelError)?;
-                    (fetched.text, fetched.url)
-                }
-            },
+            // `urlopen`, `file:` URLs included (`FileHandler`, which wraps an `OSError` in
+            // `URLError`).
+            imports::SchemaSource::Url(url) => {
+                let fetched = imports::fetch_url(&url)?;
+                (fetched.text, fetched.url)
+            }
             imports::SchemaSource::Data(text) => {
                 return err(imports::inline_data_error(&text));
             }
