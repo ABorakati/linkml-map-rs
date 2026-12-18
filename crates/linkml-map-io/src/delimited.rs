@@ -56,6 +56,8 @@ pub(crate) struct CsvReader {
     delimiter: char,
     state: State,
     field: String,
+    /// Characters in `field`: `field_len`, which the limit counts (not bytes).
+    field_chars: usize,
     fields: Vec<String>,
     /// Characters have been fed since the last [`CsvReader::end_of_line`].
     dirty: bool,
@@ -67,6 +69,7 @@ impl CsvReader {
             delimiter,
             state: State::StartRecord,
             field: String::new(),
+            field_chars: 0,
             fields: Vec::new(),
             dirty: false,
         }
@@ -74,13 +77,15 @@ impl CsvReader {
 
     fn save_field(&mut self) {
         self.fields.push(std::mem::take(&mut self.field));
+        self.field_chars = 0;
     }
 
     fn add_char(&mut self, c: char) -> Result<(), CsvError> {
-        if self.field.len() >= FIELD_SIZE_LIMIT {
+        if self.field_chars >= FIELD_SIZE_LIMIT {
             return Err(CsvError::FieldTooLarge);
         }
         self.field.push(c);
+        self.field_chars += 1;
         Ok(())
     }
 
@@ -203,7 +208,10 @@ impl std::fmt::Display for CsvError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             CsvError::FieldTooLarge => {
-                write!(f, "field larger than field limit ({FIELD_SIZE_LIMIT})")
+                write!(
+                    f,
+                    "_csv.Error: field larger than field limit ({FIELD_SIZE_LIMIT})"
+                )
             }
         }
     }

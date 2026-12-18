@@ -364,7 +364,13 @@ impl SchemaMapper {
             let cd = cn
                 .as_ref()
                 .and_then(|cn| target_classes.borrow().get(cn).cloned())
-                .ok_or_else(|| super::metamodel::MetamodelError(format!("KeyError: {cn:?}")))?;
+                .ok_or_else(|| {
+                    // `str(KeyError(key))` is the key's `repr`.
+                    let key = cn
+                        .as_deref()
+                        .map_or_else(|| "None".to_owned(), crate::pyfmt::py_repr_str);
+                    super::metamodel::MetamodelError(format!("KeyError: {key}"))
+                })?;
             let Node::Obj(cd) = cd else {
                 return err("KeyError");
             };

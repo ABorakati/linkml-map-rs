@@ -5,7 +5,7 @@
 //! in linkml_map.datamodel.transformer_model.
 
 use indexmap::IndexMap;
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde::{Deserialize, Deserializer, Serialize};
 
 mod pydantic;
 mod reference_strings;
@@ -75,23 +75,6 @@ where
             Some(scalar) => Some(vec![scalar]),
         },
     )
-}
-
-/// Serialize `Option<Vec<String>>` as a bare scalar when it holds exactly one
-/// element, otherwise as a list — mirroring the input shape of list-form
-/// `populated_from`.
-fn serialize_seq_or_scalar_option<S>(
-    value: &Option<Vec<String>>,
-    serializer: S,
-) -> Result<S::Ok, S::Error>
-where
-    S: Serializer,
-{
-    match value {
-        Some(v) if v.len() == 1 => serializer.serialize_str(&v[0]),
-        Some(v) => v.serialize(serializer),
-        None => serializer.serialize_none(),
-    }
 }
 
 /// Deserialize `source_schema` / `target_schema`, accepting either a bare
@@ -491,18 +474,15 @@ pub struct CopyDirective {
     pub add: Option<serde_json::Value>,
 }
 
-/// Base class for agents (creator, author, etc).
+/// An agent (creator, author, etc).
 ///
-/// Mirrors Python `Agent`.
+/// Mirrors Python `Union[Person, Organization, Software]`, the members of the abstract `Agent`
+/// the spec's agent fields accept.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "type", rename_all = "PascalCase", deny_unknown_fields)]
 pub enum Agent {
-    #[serde(rename = "Agent")]
-    Agent {
-        id: String,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        name: Option<String>,
-    },
+    // PARITY: no `Agent` member: the abstract base is not in the field's union, so an entry
+    // typed `Agent` fails validation upstream.
     Person {
         id: String,
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -688,7 +668,6 @@ pub struct PermissibleValueDerivation {
     #[serde(
         default,
         deserialize_with = "deserialize_string_or_seq_option",
-        serialize_with = "serialize_seq_or_scalar_option",
         skip_serializing_if = "Option::is_none"
     )]
     pub populated_from: Option<Vec<String>>,
@@ -1227,6 +1206,30 @@ fn expand_list_forms(root: &mut serde_json::Value) {
     }
 }
 
+/// The agent class pydantic validates an untyped `creator` / `author` / `reviewer` entry as.
+///
+/// PARITY: the field is `list[Union[Person, Organization, Software]]` (transformer_model.py
+/// L186-188) and every member is `extra="forbid"` with a `type` literal defaulting to its own
+/// name. Smart-mode union validation keeps the members that accept the entry and, when several
+/// set the same fields, the first of them: an entry with only `id` / `name` is a `Person`, one
+/// with `url` an `Organization`, one with `version` a `Software`. `None` when no member accepts
+/// its fields; the entry is then left as it is, for validation to reject.
+fn agent_type_for_fields(
+    agent: &serde_json::Map<String, serde_json::Value>,
+) -> Option<&'static str> {
+    const MEMBERS: [(&str, [&str; 2]); 3] = [
+        ("Person", ["orcid", "affiliation"]),
+        ("Organization", ["ror_id", "url"]),
+        ("Software", ["version", "repository_url"]),
+    ];
+    MEMBERS.iter().find_map(|(kind, own)| {
+        agent
+            .keys()
+            .all(|k| matches!(k.as_str(), "id" | "name") || own.contains(&k.as_str()))
+            .then_some(*kind)
+    })
+}
+
 /// Normalise a LinkML-map spec JSON value (derived from YAML) in-place.
 ///
 /// Upstream `linkml-map` specs utilize YAML mapping shortcuts that do not map
@@ -1240,7 +1243,8 @@ fn expand_list_forms(root: &mut serde_json::Value) {
 /// - `enum_derivations`: inject `name` from mapping key.
 /// - `permissible_value_derivations` under enum derivations: inject `name` from mapping key.
 /// - `prefixes`: each entry becomes a `KeyVal` map, its `key` the mapping key unless it gives one.
-/// - `creator` / `author` / `reviewer`: inject default agent `type` -> `"Agent"` if missing.
+/// - `creator` / `author` / `reviewer`: an agent without a `type` gets the one pydantic's union
+///   picks for its fields (see [`agent_type_for_fields`]).
 pub fn normalise_spec_json(root: &mut serde_json::Value) {
     expand_list_forms(root);
     if let Some(obj) = root.as_object_mut() {
@@ -1350,7 +1354,7 @@ pub fn normalise_spec_json(root: &mut serde_json::Value) {
             }
         }
 
-        // ── creator / author / reviewer: inject default agent `type` ──────────
+        // ── creator / author / reviewer: the agent type pydantic picks ────────
         for key in &["creator", "author", "reviewer"] {
             if let Some(agents) = obj.get_mut(*key)
                 && let Some(arr) = agents.as_array_mut()
@@ -1358,8 +1362,9 @@ pub fn normalise_spec_json(root: &mut serde_json::Value) {
                 for agent in arr.iter_mut() {
                     if let Some(o) = agent.as_object_mut()
                         && !o.contains_key("type")
+                        && let Some(kind) = agent_type_for_fields(o)
                     {
-                        o.insert("type".into(), serde_json::Value::String("Agent".into()));
+                        o.insert("type".into(), serde_json::Value::String(kind.into()));
                     }
                 }
             }

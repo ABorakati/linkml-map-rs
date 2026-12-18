@@ -473,3 +473,200 @@ fn a_typeof_naming_a_missing_type_raises_where_upstream_reads_it() {
          slot_derivation=years (from age)"
     );
 }
+
+/// `compile`, `derive-schema` and `invert` run the same pre-flight (cli.py L587, L620, L648):
+/// the loader's findings, then the validator's over the spec (derived for `compile`, whose
+/// transformer has the source schema; as loaded for the other two) against `SCHEMA` and,
+/// with no target schema given, the spec's own `target_schema` when that file exists. `slot`
+/// is not one of upstream's `FUNCTIONS`, so calling it is a reference to an unknown slot.
+#[test]
+fn every_command_runs_the_pre_flight() {
+    let spec = "\
+target_schema: target.yaml
+class_derivations:
+  Agent:
+    populated_from: Person
+    sources: [Person]
+    slot_derivations:
+      id: {}
+      label:
+        populated_from: name
+      years:
+        expr: \"{nm} + 1\"
+      extra:
+        expr: \"slot('id')\"
+";
+    let expected = [
+        "$.ClassDerivation: [warning] 1 ClassDerivation(s) use 'sources', which is deprecated: \
+         Agent. Use 'populated_from' instead. 'sources' will be removed in a future version.",
+        "$.target_schema: [warning] 'target_schema' is set to a bare string, which is \
+         deprecated. Use the SchemaReference object form 'target_schema: {name: ...}'. The \
+         string form will be removed in a future version.",
+        "class_derivations[Agent].slot_derivations[years]: [warning] Expression references 'nm' \
+         which is not a slot on the source class",
+        "class_derivations[Agent].slot_derivations[extra]: [error] Slot 'extra' not found on \
+         target class 'Agent'",
+        "class_derivations[Agent].slot_derivations[extra]: [warning] Expression references \
+         'slot' which is not a slot on the source class",
+    ];
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path();
+    // Writes the files `map-data` reads; its own findings are the same.
+    let out = map_data(dir, SCHEMA, spec, false, &[]);
+    assert_eq!(findings(&out), expected, "{}", stderr(&out));
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_linkml-tr-rs"))
+            .args(args)
+            .current_dir(dir)
+            .output()
+            .unwrap()
+    };
+    for args in [
+        &["compile", "-T", "spec.yaml", "-s", "schema.yaml"][..],
+        &["derive-schema", "-T", "spec.yaml", "schema.yaml"][..],
+        &["invert", "-T", "spec.yaml", "schema.yaml"][..],
+    ] {
+        let out = run(args);
+        assert_eq!(findings(&out), expected, "{args:?}: {}", stderr(&out));
+    }
+    // `derive-schema` and `invert` load the schema in the validator: one that cannot be read
+    // is a finding, then the command's own `SchemaView(schema)` fails.
+    let missing = dir.canonicalize().unwrap().join("nope.yaml");
+    let missing = missing.to_str().unwrap();
+    for command in ["derive-schema", "invert"] {
+        let out = run(&[command, "-T", "spec.yaml", "nope.yaml"]);
+        assert_eq!(out.status.code(), Some(1));
+        assert_eq!(
+            findings(&out)[2],
+            format!(
+                "source_schema: [error] Could not load source schema 'nope.yaml': [Errno 2] No \
+                 such file or directory: '{missing}'"
+            )
+        );
+        let last = stderr(&out).lines().last().unwrap_or("").to_owned();
+        assert!(
+            last.ends_with(&format!(
+                "FileNotFoundError: [Errno 2] No such file or directory: '{missing}'"
+            )),
+            "{command}: {last}"
+        );
+    }
+}
+
+/// A source class listing a slot the schema does not define: the validator's
+/// `class_induced_slots` raises upstream's `ValueError` in every command's pre-flight, before
+/// any finding is printed.
+#[test]
+fn a_class_with_an_undefined_slot_fails_every_pre_flight() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/invert/inputs");
+    let spec = root.join("bad__dotted_pf.spec.yaml");
+    let spec = spec.to_str().unwrap();
+    let schema = root.join("bad.yaml");
+    let schema = schema.to_str().unwrap();
+    let data = root.to_str().unwrap();
+    for args in [
+        &["map-data", "-T", spec, "-s", schema, data][..],
+        &["validate-spec", "--source-schema", schema, spec][..],
+        &["derive-schema", "-T", spec, schema][..],
+        &["compile", "-T", spec, "-s", schema][..],
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_linkml-tr-rs"))
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(1), "{args:?}: {}", stderr(&out));
+        assert!(findings(&out).is_empty(), "{args:?}: {}", stderr(&out));
+        assert_eq!(
+            error(&out),
+            "ValueError: No such slot undefined_slot as an attribute of UsesUndefined ancestors \
+             or as a slot definition in the schema",
+            "{args:?}"
+        );
+    }
+}
+
+/// A list of lists in a slot derivation's `sources`: the model's own validator raises
+/// `NotImplementedError` while the spec is loaded, in every command, rather than pydantic's
+/// `ValidationError`.
+#[test]
+fn a_list_of_lists_is_not_implemented_in_every_command() {
+    let spec = "\
+class_derivations:
+  Agent:
+    populated_from: Person
+    slot_derivations:
+      id: {}
+      label:
+        sources: [[name]]
+";
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path();
+    let out = map_data(dir, SCHEMA, spec, false, &[]);
+    let last = |out: &Output| stderr(out).lines().last().unwrap_or("").to_owned();
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(
+        last(&out),
+        "Error: NotImplementedError: List of Lists: [['name']]"
+    );
+    for args in [
+        &["compile", "-T", "spec.yaml", "-s", "schema.yaml"][..],
+        &["derive-schema", "-T", "spec.yaml", "schema.yaml"][..],
+        &["invert", "-T", "spec.yaml", "schema.yaml"][..],
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_linkml-tr-rs"))
+            .args(args)
+            .current_dir(dir)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(1), "{args:?}");
+        assert!(
+            last(&out).ends_with("NotImplementedError: List of Lists: [['name']]")
+                && !last(&out).contains("ValidationError"),
+            "{args:?}: {}",
+            last(&out)
+        );
+    }
+}
+
+/// The short `value_mappings` form with a falsy value (`a: ''`): upstream's normaliser reads
+/// the mapping as already expanded and `_add_pk` raises `TypeError`, in every command.
+#[test]
+fn a_falsy_short_form_mapping_fails_every_command() {
+    let spec = "\
+class_derivations:
+  Agent:
+    populated_from: Person
+    slot_derivations:
+      id: {}
+      label:
+        populated_from: name
+        value_mappings:
+          a: ''
+";
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path();
+    let out = map_data(dir, SCHEMA, spec, false, &[]);
+    let last = |out: &Output| stderr(out).lines().last().unwrap_or("").to_owned();
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(
+        last(&out),
+        "Error: TypeError: 'str' object does not support item assignment"
+    );
+    for args in [
+        &["compile", "-T", "spec.yaml", "-s", "schema.yaml"][..],
+        &["derive-schema", "-T", "spec.yaml", "schema.yaml"][..],
+        &["invert", "-T", "spec.yaml", "schema.yaml"][..],
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_linkml-tr-rs"))
+            .args(args)
+            .current_dir(dir)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(1), "{args:?}");
+        assert!(
+            last(&out).ends_with("TypeError: 'str' object does not support item assignment"),
+            "{args:?}: {}",
+            last(&out)
+        );
+    }
+}

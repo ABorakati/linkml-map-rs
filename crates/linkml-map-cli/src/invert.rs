@@ -14,7 +14,7 @@ use linkml_map_core::{
     datamodel::{TransformationSpecification, normalise_spec_json},
     error::Error,
     inference::{SchemaView, TransformationSpecificationInverter, dump_inverted_spec},
-    validate::expr_refs::extract_expr_attribute_references,
+    validate::{Severity, check_deprecated_fields, expr_refs::extract_expr_attribute_references},
 };
 
 use linkml_map_pipeline::spec_merge::load_and_merge_specs;
@@ -48,18 +48,52 @@ pub fn run_invert(opts: &InvertOptions) -> Result<String, String> {
             None => linkml_map_pipeline::upstream_error_message(&e),
         }
     })?;
-    reject_null_sections(&merged)?;
     let mut obj = serde_json::Value::Object(merged);
+    // `normalize_spec` expands the short key/value forms first, which raises for a falsy
+    // scalar value (`check_keyval_mappings`), as `map-data`'s loader does.
+    linkml_map_core::datamodel::check_keyval_mappings(&obj)?;
+    // `normalize_spec` scans the merged spec first (`tr.spec_messages`) and raises for its
+    // errors (spec_normalizer.py L83-86).
+    let scan = check_deprecated_fields(&obj);
+    let errors: Vec<&str> = scan
+        .iter()
+        .filter(|m| m.severity == Severity::Error)
+        .map(|m| m.message.as_str())
+        .collect();
+    if !errors.is_empty() {
+        return Err(format!(
+            "linkml_map.transformer.errors.SpecificationError: {}",
+            errors.join("; ")
+        ));
+    }
+    if let serde_json::Value::Object(merged) = &obj {
+        reject_null_sections(merged)?;
+    }
     normalise_spec_json(&mut obj);
+    // As `load_transform_specs_scanned`: pydantic's `ValidationError`, unless the
+    // model's own validator raised first (`NotImplementedError: List of Lists`), whose text
+    // serde already carries.
     let spec: TransformationSpecification = serde_json::from_value(obj.clone()).map_err(|e| {
-        let text = linkml_map_core::datamodel::pydantic_validation_error(&obj)
-            .unwrap_or_else(|| e.to_string());
-        format!("pydantic_core._pydantic_core.ValidationError: {text}")
+        match linkml_map_core::datamodel::pydantic_validation_error(&obj) {
+            Some(text) => format!("pydantic_core._pydantic_core.ValidationError: {text}"),
+            None => e.to_string(),
+        }
     })?;
 
-    let source_schemaview =
-        SchemaView::from_path(Path::new(&opts.schema)).map_err(|e| format!("Exception: {e}"))?;
-    preflight_source_classes(&obj, &source_schemaview)?;
+    // `_pre_flight_validate(tr, source_schema=schema)`, before `SchemaView(schema)`. Its
+    // validator induces the slots of every source class the spec reads, which can raise before
+    // any finding is printed (`preflight_source_classes`).
+    let loaded = linkml_map_pipeline::check_schema_readable(Path::new(&opts.schema))
+        .map_err(|e| e.to_string())
+        .and_then(|()| {
+            SchemaView::from_path(Path::new(&opts.schema)).map_err(|e| format!("Exception: {e}"))
+        });
+    if let Ok(source_schemaview) = &loaded {
+        preflight_source_classes(&obj, source_schemaview)?;
+    }
+    crate::validate_spec::pre_flight_validate(&spec, scan, &opts.schema)
+        .map_err(|e| linkml_map_pipeline::upstream_error_message(&e))?;
+    let source_schemaview = loaded?;
     let inverter = if opts.strict {
         TransformationSpecificationInverter::new(&source_schemaview)
     } else {

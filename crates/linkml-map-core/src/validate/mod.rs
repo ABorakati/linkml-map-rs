@@ -70,7 +70,7 @@ use std::fmt;
 use crate::datamodel::{ClassDerivation, SlotDerivation, TransformationSpecification};
 use crate::error::{Error, Result};
 use crate::normalize::join_utils::{find_common_columns, pick_join_key};
-use crate::schema::{SchemaProvider, checked_type_ancestors, coercible_datatype};
+use crate::schema::{SchemaError, SchemaProvider, checked_type_ancestors, coercible_datatype};
 
 use expr_refs::{
     extract_expr_arithmetic_slots, extract_expr_attribute_references, extract_expr_slot_references,
@@ -282,9 +282,13 @@ pub(crate) fn check_class_ancestors(sv: &dyn SchemaProvider, class_name: &str) -
     let mut seen: BTreeSet<String> = BTreeSet::from([class_name.to_owned()]);
     let mut todo = vec![class_name.to_owned()];
     while let Some(name) = todo.pop() {
-        let class = sv
-            .get_class(&name)
-            .map_err(|_| Error::Python(format!("ValueError: No such class: \"{name}\"")))?;
+        let class = sv.get_class(&name).map_err(|e| match e {
+            // A class whose slots cannot be induced: `class_induced_slots`' `ValueError`.
+            SchemaError::Other(message) if message.starts_with("ValueError: No such slot ") => {
+                Error::Python(message)
+            }
+            _ => Error::Python(format!("ValueError: No such class: \"{name}\"")),
+        })?;
         // `rv_set` and `visited` together hold exactly the names pushed so far.
         for parent in class.mixins.into_iter().chain(class.is_a) {
             if seen.insert(parent.clone()) {

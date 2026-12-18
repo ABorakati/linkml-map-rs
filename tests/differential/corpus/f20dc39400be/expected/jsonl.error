@@ -1,0 +1,5 @@
+{
+  "exit_code": 1,
+  "class": "UnicodeDecodeError",
+  "message": "'utf-8' codec can't decode byte 0xff in position 3616: invalid start byte"
+}

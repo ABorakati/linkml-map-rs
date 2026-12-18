@@ -152,17 +152,23 @@ directories, which are merged into one spec as upstream's `_load_specs` does (a 
 be derived twice, and enum, slot and class-default derivations united by name; a file may
 also be a YAML list of partial specs), and `-s/--schema` names the source schema
 (`--specification` and `--source-schema` are kept as aliases). `--emit-spec FILE` writes the
-resolved spec (merged, `--entity` applied, not yet derived) as YAML before the input is read;
-its keys follow pydantic's field order, but a few fields the Rust datamodel does not keep as
-pydantic does can still differ (see `dump_specification_yaml`). `-F/--functions FILE` is
+resolved spec (merged, `--entity` applied, not yet derived) as YAML before the input is read,
+as pydantic dumps it: keys in pydantic's field order, each `creator`/`author`/`reviewer` typed as
+the first of `Person`, `Organization` and `Software` that accepts its fields, `publication_date`
+a date, and a permissible value's `populated_from` a list. `-F/--functions FILE` is
 checked as upstream checks it, but this port cannot import Python modules, so a run that
-names one stops with an error. Bad option values and missing arguments are click's usage
-errors (exit status 2), and `-v`/`-q` go before the subcommand.
+names one stops with an error. Bad option values, missing arguments, unknown options (with
+click's "Did you mean" suggestions) and extra arguments are click's usage errors (exit status 2),
+checked in click's order, and `-v`/`-q` go before the subcommand. As upstream, there is no
+`--version` and no `-h`.
 
 Before anything else, `map-data` runs upstream's pre-flight check over the whole spec (before
 `--entity`): the deprecated-field findings of the loaded spec, a failure of the derived
 specification, and the `validate-spec` checks of the derived specification against the source
-and target schemas go to stderr as `path: [severity] message`. They never stop the run, and
+and target schemas (without `--target-schema`, the spec's own `target_schema`, if it names a
+file there is) go to stderr as `path: [severity] message`. `compile`, `derive-schema` and
+`invert` run it too, as upstream does (`derive-schema` and `invert` check the spec as loaded,
+not derived). They never stop the run, and
 `--strict` does not change them; a schema whose `is_a` or mixin names a class it lacks stops it
 with upstream's `ValueError: No such class: "X"`, and one whose `typeof` chain names a type it
 lacks (a `typeof: string` without the `linkml:types` import) with `ValueError: No such type: "X"`.
@@ -184,7 +190,10 @@ Input is read as upstream reads it. YAML data and transformation specs are YAML 
 `1e3`, `0o7` and `1.0e20` are strings. TSV/CSV rows follow linkml's `TsvLoader`/`CsvLoader`
 (Python `csv` rules: universal newlines, spaces after a delimiter skipped, a byte-order
 mark kept in the first header; empty cells dropped, short rows padded with null), and
-columns whose source range is numeric are read with `int()`, then `float()`.
+columns whose source range is numeric are read with `int()`, then `float()`. A file that
+cannot be read to its end fails as Python's reader does, after the rows read before the
+failure: a `UnicodeDecodeError` (positions within the 8192-byte chunk `open()` was decoding) or
+`_csv.Error: field larger than field limit (131072)`. The chunks already written stay written.
 
 Any input that is neither a `.tsv`/`.csv` file nor a directory is *single-object* input,
 whatever its extension (`.yaml`, `.json`, `.txt`, `.tab`, none): the whole file is one
@@ -346,6 +355,12 @@ and a Hypothesis generator of schemas, specs and awkward data. Divergences are s
 `tests/differential/corpus/<hash>/` cases (with upstream's expected output) that `cargo test -p linkml-map-cli --test
 differential_corpus` replays without Python; known gaps carry an `expected_divergence.md`. The `differential` CI job
 runs it on every PR (time-boxed) and weekly (longer). See [`tests/differential/README.md`](tests/differential/README.md).
+
+**`compile`.** `linkml-tr-rs compile -T SPEC [-T ...] -s SCHEMA [--target python|markdown] [-o FILE]` is
+upstream's `linkml-map compile`: the derived specification rendered with upstream's Jinja2 templates
+(`markdown.j2` is vendored under Apache-2.0, see `crates/linkml-map-cli/src/templates/NOTICE`) through
+MiniJinja. Any other target is upstream's `NotImplementedError: Compiler <target> not implemented`; the
+graphviz and SQL compilers in upstream's `compiler/` package are not reachable from its CLI either.
 
 **`invert`.** `linkml-tr-rs invert [--strict|--no-strict] -T SPEC [-T ...] [-o FILE] SCHEMA` is upstream's
 `linkml-map invert`, byte for byte: [`tests/invert/`](tests/invert) holds upstream's answers (or its exception) for

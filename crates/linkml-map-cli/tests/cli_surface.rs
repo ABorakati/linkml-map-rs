@@ -339,6 +339,106 @@ class_derivations:
     );
 }
 
+/// `--emit-spec` dumps the pydantic model: each `Agent` is the first member of
+/// `Union[Person, Organization, Software]` that accepts its fields (so it gains that `type`),
+/// `publication_date` is a `date` (dumped unquoted), and a permissible value's
+/// `populated_from` is a list.
+#[test]
+fn emit_spec_dumps_agents_dates_and_value_sources_as_pydantic_does() {
+    let f = Fixture::new();
+    f.write(
+        "meta.yaml",
+        "\
+id: spec-meta
+title: Meta
+publication_date: 2024-03-05
+creator:
+  - id: https://orcid.org/0000-0001
+    name: Ann
+    orcid: 0000-0001
+  - id: https://ror.org/x
+    url: https://example.org
+  - id: sw
+    version: \"1.2\"
+  - id: bare
+    name: Bare
+enum_derivations:
+  Colour:
+    populated_from: Color
+    permissible_value_derivations:
+      RED:
+        populated_from: red
+class_derivations:
+  Agent:
+    populated_from: Person
+    slot_derivations:
+      id: {}
+",
+    );
+    let out = f.run(&[
+        "map-data",
+        "-T",
+        "meta.yaml",
+        "-s",
+        "schema.yaml",
+        "--emit-spec",
+        "em.yaml",
+        "-f",
+        "jsonl",
+        "data/Person.tsv",
+    ]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert_eq!(
+        std::fs::read_to_string(f.root().join("em.yaml")).unwrap(),
+        "\
+id: spec-meta
+title: Meta
+publication_date: 2024-03-05
+creator:
+- id: https://orcid.org/0000-0001
+  name: Ann
+  type: Person
+  orcid: 0000-0001
+- id: https://ror.org/x
+  type: Organization
+  url: https://example.org
+- id: sw
+  type: Software
+  version: '1.2'
+- id: bare
+  name: Bare
+  type: Person
+class_derivations:
+- name: Agent
+  populated_from: Person
+  slot_derivations:
+    id:
+      name: id
+enum_derivations:
+  Colour:
+    name: Colour
+    populated_from: Color
+    permissible_value_derivations:
+      RED:
+        name: RED
+        populated_from:
+        - red
+"
+    );
+    // `type: Agent` names no member of the union.
+    f.write(
+        "agent.yaml",
+        "creator:\n  - id: x\n    type: Agent\nclass_derivations: {}\n",
+    );
+    let out = f.run(&["map-data", "-T", "agent.yaml", "-s", "schema.yaml", "data"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        stderr(&out).contains("3 validation errors for TransformationSpecification"),
+        "{}",
+        stderr(&out)
+    );
+}
+
 // ── click's usage errors ─────────────────────────────────────────────────────
 
 #[test]
@@ -436,6 +536,188 @@ fn path_options_are_checked_as_click_does() {
         "SPEC_FILES...",
         "Invalid value for '--emit-spec': File 'd' is a directory.",
     );
+}
+
+/// click's parser runs over the whole command line before any parameter is checked: an
+/// unknown option (with difflib's suggestions) is a usage error in the command's context.
+#[test]
+fn unknown_options_are_clicks_no_such_option() {
+    let f = Fixture::new();
+    for (args, message) in [
+        (
+            vec!["map-data", "--stric", "x"],
+            "No such option '--stric'. (Did you mean one of: '--no-strict', '--strict'?)",
+        ),
+        (
+            vec!["map-data", "--entit", "foo"],
+            "No such option '--entit'. (Did you mean one of: '--entity', '--no-strict', \
+             '--strict'?)",
+        ),
+        (
+            vec!["map-data", "a", "-x", "b", "c"],
+            "No such option '-x'.",
+        ),
+        // Before `--help` and before the extra argument.
+        (
+            vec!["map-data", "x", "--x", "--help"],
+            "No such option '--x'.",
+        ),
+        (vec!["map-data", "a", "b", "--x"], "No such option '--x'."),
+        // Before the `-F` path check.
+        (
+            vec!["map-data", "-F", "nope.py", "--x", "a"],
+            "No such option '--x'.",
+        ),
+    ] {
+        assert_usage_error(&f.run(&args), "map-data", "INPUT_DATA", message);
+    }
+    assert_usage_error(
+        &f.run(&["validate-spec", "a", "--x"]),
+        "validate-spec",
+        "SPEC_FILES...",
+        "No such option '--x'.",
+    );
+    let out = f.run(&["compile", "--x"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(
+        stderr(&out),
+        "Usage: linkml-tr-rs compile [OPTIONS]\nTry 'linkml-tr-rs compile --help' for help.\n\n\
+         Error: No such option '--x'.\n"
+    );
+}
+
+/// Group-level errors: upstream defines no `--version` (cli.py comments out
+/// `click.version_option`) and no `-h`; an unknown command gets difflib's suggestion.
+#[test]
+fn group_errors_are_clicks() {
+    let f = Fixture::new();
+    for (args, message) in [
+        (
+            vec!["--version"],
+            "No such option '--version'. Did you mean '--verbose'?",
+        ),
+        (vec!["-h"], "No such option '-h'."),
+        (vec!["-vx"], "No such option '-x'."),
+        (
+            vec!["map-dat"],
+            "No such command 'map-dat'. Did you mean 'map-data'?",
+        ),
+    ] {
+        let out = f.run(&args);
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        assert_eq!(
+            stderr(&out),
+            format!(
+                "Usage: linkml-tr-rs [OPTIONS] COMMAND [ARGS]...\n\
+                 Try 'linkml-tr-rs --help' for help.\n\nError: {message}\n"
+            )
+        );
+    }
+}
+
+/// `BadOptionUsage` has no context: just the `Error:` line.
+#[test]
+fn option_value_errors_have_no_usage() {
+    let f = Fixture::new();
+    for (args, message) in [
+        (
+            vec!["map-data", "--strict=1", "x"],
+            "Option '--strict' does not take a value.",
+        ),
+        (vec!["map-data", "-s"], "Option '-s' requires an argument."),
+        (vec!["compile", "-o"], "Option '-o' requires an argument."),
+    ] {
+        let out = f.run(&args);
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        assert_eq!(stderr(&out), format!("Error: {message}\n"));
+    }
+}
+
+/// Extra positionals are refused after the parameters are checked.
+#[test]
+fn extra_arguments_are_refused_after_the_checks() {
+    let f = Fixture::new();
+    assert_usage_error(
+        &f.run(&["map-data", "a", "b"]),
+        "map-data",
+        "INPUT_DATA",
+        "Got unexpected extra argument (b)",
+    );
+    assert_usage_error(
+        &f.run(&["map-data", "a", "b", "c"]),
+        "map-data",
+        "INPUT_DATA",
+        "Got unexpected extra arguments (b c)",
+    );
+    assert_usage_error(
+        &f.run(&["map-data", "-F", "nope.py", "a", "b"]),
+        "map-data",
+        "INPUT_DATA",
+        "Invalid value for '-F' / '--functions': File 'nope.py' does not exist.",
+    );
+}
+
+/// A file that cannot be read to its end: the loader's exception ends the run (status 1,
+/// `Error: <Type>: <message>`) after the chunks written before it, as upstream's
+/// `MultiStreamWriter.write_all` closes its files and the interpreter flushes stdout. The
+/// chunk being gathered is lost.
+#[test]
+fn reader_errors_end_the_run_after_the_written_chunks() {
+    let f = Fixture::new();
+    let mut body = b"id\tname\tage\n".to_vec();
+    for i in 0..2000 {
+        body.extend_from_slice(format!("P{i}\tabcdefghij\t{}\n", i % 90).as_bytes());
+    }
+    // In the third 8192-byte chunk `open()` decodes: rows P0..P1091 are read before it.
+    body[20000] = 0xff;
+    std::fs::write(f.root().join("data/Person.tsv"), &body).unwrap();
+    let args = [
+        "map-data",
+        "-T",
+        "specs/b_person.yaml",
+        "-s",
+        "schema.yaml",
+        "-f",
+        "jsonl",
+        "--chunk-size",
+        "100",
+        "data/Person.tsv",
+    ];
+    let error = "Error: UnicodeDecodeError: 'utf-8' codec can't decode byte 0xff in position \
+                 3616: invalid start byte";
+    let out = f.run(&args);
+    assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
+    assert_eq!(last_line(&out), error);
+    let text = stdout(&out);
+    assert_eq!(text.lines().count(), 800);
+    assert_eq!(
+        text.lines().last(),
+        Some(r#"{"id": "P799", "name": "abcdefghij", "years": 79}"#)
+    );
+    let out = f.run(&[&args[..], &["-o", "out.jsonl"]].concat());
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(last_line(&out), error);
+    let written = std::fs::read_to_string(f.root().join("out.jsonl")).unwrap();
+    assert_eq!(written, text);
+
+    // A field over `csv.field_size_limit()`: `_csv.Error` once its line has been read.
+    let mut body = b"id\tname\tage\n".to_vec();
+    for i in 0..250 {
+        let name = if i == 230 {
+            "n".repeat(140_000)
+        } else {
+            "ann".into()
+        };
+        body.extend_from_slice(format!("P{i}\t{name}\t1\n").as_bytes());
+    }
+    std::fs::write(f.root().join("data/Person.tsv"), &body).unwrap();
+    let out = f.run(&args);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(
+        last_line(&out),
+        "Error: _csv.Error: field larger than field limit (131072)"
+    );
+    assert_eq!(stdout(&out).lines().count(), 200);
 }
 
 /// An existing `-F` module: upstream imports it; this port cannot run Python and says so.

@@ -253,6 +253,11 @@ impl Error {
         let text = match self {
             // PARITY: transformer.py `_get_class_derivation` raises `ValueError`.
             Self::NoClassDerivation { .. } => return Some("ValueError".to_owned()),
+            // PARITY: `_synthesize_implicit_joins` and its helpers raise `ValueError`; an
+            // expression the scan cannot parse is the port's own message.
+            Self::JoinSynthesis(msg) if !msg.starts_with("could not parse expression") => {
+                return Some("ValueError".to_owned());
+            }
             Self::ExprEval { cause, .. } => ["eval error: ", "lex error: ", "parse error: "]
                 .iter()
                 .find_map(|prefix| cause.strip_prefix(prefix))

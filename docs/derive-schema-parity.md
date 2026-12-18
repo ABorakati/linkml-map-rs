@@ -71,8 +71,9 @@ The replay test is `crates/linkml-map-cli/tests/derive_schema_upstream_parity.rs
 - `slot_derivation.value: [1, 2]` becomes `1` upstream (same `Any` collapse) and is not
   replicated for `value`, because it affects the engine; not checked here.
 - The CLI takes upstream's positional `SCHEMA` argument and repeatable `-T` (files or directories,
-  merged as upstream's `_load_specs`); `-s/--source-schema` is kept as an alias. `compile` does not
-  exist.
+  merged as upstream's `_load_specs`); `-s/--source-schema` is kept as an alias. As upstream, the
+  pre-flight findings (`_pre_flight_validate`: the loader's deprecated-field findings, then the
+  `validate-spec` checks of the loaded spec against `SCHEMA`) go to stderr first.
 
 ## `invert`
 

@@ -74,9 +74,10 @@ mismatch; so did the general differential run (`tests/differential/run.sh --fuzz
 ## Divergences left
 
 * Error *text* other than the three exception types above differs (Python tracebacks vs one line).
-* The target schema's side of the pre-flight check is not reproduced: upstream loads it when the spec's
-  `target_schema` names a path that exists relative to the working directory, and its `class_induced_slots`
-  failures would end the run.
+* The pre-flight findings are printed as upstream prints them (the loader's deprecated-field findings, then
+  the `validate-spec` checks of the loaded spec against `SCHEMA` and, when the spec's `target_schema` names a
+  path that exists relative to the working directory, that schema), but a `target_schema` URL is not
+  fetched: its warning carries this port's load error, not urllib's.
 * `SchemaView` imports: local files, `file:` URLs, CURIE-mapped imports, `http(s):` URLs and the `linkml:`
   metamodel schemas (vendored from `linkml-runtime` 1.12.1) resolve in upstream's `imports_closure` order,
   with its `FileNotFoundError` / `ValueError` / `urllib.error.HTTPError` text (as for `derive-schema`, whose

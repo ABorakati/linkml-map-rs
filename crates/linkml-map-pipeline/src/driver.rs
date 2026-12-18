@@ -596,7 +596,8 @@ async fn stream_segment(
     let (work_tx, mut work_rx) = mpsc::channel::<(usize, Value)>(input.channel_depth);
     let (res_tx, mut res_rx) = mpsc::channel::<(usize, Result<Value>)>(input.channel_depth);
 
-    // Reader: feeds (row index, row) into the work channel.
+    // Reader: feeds (row index, row) into the work channel. A read error ends the
+    // block's input; it is raised once the rows read before it have been handled.
     let reader_handle = tokio::spawn(async move {
         let mut seq = 0usize;
         while let Some(item) = source_stream.next().await {
@@ -607,13 +608,10 @@ async fn stream_segment(
                     }
                     seq += 1;
                 }
-                Err(e) => {
-                    eprintln!("reader error at row {seq}: {e:#}");
-                    break;
-                }
+                Err(e) => return (seq, Some(e)),
             }
         }
-        seq // total rows read
+        (seq, None) // total rows read
     });
 
     // Dispatcher: hands each row to the blocking pool. In-flight workers are
@@ -760,8 +758,15 @@ async fn stream_segment(
         dispatcher_handle.abort();
         return Err(e);
     }
-    let rows_in = join_task(reader_handle, "reader").await?;
+    let (rows_in, read_error) = join_task(reader_handle, "reader").await?;
     join_task(dispatcher_handle, "dispatcher").await??;
+    // PARITY: the loader's exception (`UnicodeDecodeError`, `_csv.Error`) propagates out of
+    // `_map_data_streaming` after the rows `csv.DictReader` yielded before it were mapped.
+    if let Some(e) = read_error
+        && !closed
+    {
+        return Err(e.context(format!("reading row {rows_in} of {}", seg.file.display())));
+    }
     if !closed {
         let end = match &run {
             Some(run) => lock(run).finish(rows_in),

@@ -606,18 +606,14 @@ impl<'a> MultiStreamWriter<'a> {
         }
         // `chunked(it, 0)` stops before pulling anything.
         let chunk_size = usize::try_from(chunk_size).unwrap_or(usize::MAX);
-        let mut chunk: Vec<Value> = Vec::with_capacity(chunk_size.min(DEFAULT_CHUNK_SIZE));
-        while chunk_size > 0
-            && let Some(item) = stream.next().await
-        {
-            chunk.push(item?);
-            if chunk.len() >= chunk_size {
-                fan_out(&mut writers, &mut sinks, &chunk).await?;
-                chunk.clear();
+        if let Err(e) = write_chunks(chunk_size, &mut stream, &mut writers, &mut sinks).await {
+            // PARITY: `write_all`'s `finally` closes the files it opened, and the interpreter
+            // flushes stdout at exit, so every chunk written before the error stays written
+            // (the chunk being gathered when it arose is lost).
+            for sink in &mut sinks {
+                let _ = sink.flush().await;
             }
-        }
-        if !chunk.is_empty() {
-            fan_out(&mut writers, &mut sinks, &chunk).await?;
+            return Err(e);
         }
 
         // Finalise each writer, then close every sink.
@@ -641,6 +637,32 @@ impl<'a> MultiStreamWriter<'a> {
         }
         Ok(())
     }
+}
+
+/// Pull *stream* in chunks of *chunk_size* (`0`: none) and fan each out to every writer.
+async fn write_chunks<S>(
+    chunk_size: usize,
+    stream: &mut S,
+    writers: &mut [Box<dyn StreamWriter>],
+    sinks: &mut [BufWriter<BoxedSink<'_>>],
+) -> Result<()>
+where
+    S: Stream<Item = Result<Value>> + Unpin,
+{
+    let mut chunk: Vec<Value> = Vec::with_capacity(chunk_size.min(DEFAULT_CHUNK_SIZE));
+    while chunk_size > 0
+        && let Some(item) = stream.next().await
+    {
+        chunk.push(item?);
+        if chunk.len() >= chunk_size {
+            fan_out(writers, sinks, &chunk).await?;
+            chunk.clear();
+        }
+    }
+    if !chunk.is_empty() {
+        fan_out(writers, sinks, &chunk).await?;
+    }
+    Ok(())
 }
 
 async fn fan_out(

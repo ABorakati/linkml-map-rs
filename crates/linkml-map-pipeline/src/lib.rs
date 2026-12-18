@@ -41,7 +41,7 @@ use std::{
 use anyhow::{Context, Result};
 use futures::StreamExt;
 use linkml_map_core::{
-    datamodel::TransformationSpecification,
+    datamodel::{SchemaReference, TransformationSpecification},
     engine::{
         CompiledExprs, ContentIds, LookupIndex, ObjectIndex, ObjectTransformer,
         ResolvedDerivations, SourceSlots, TargetCoercions,
@@ -336,10 +336,19 @@ pub fn upstream_error_message(err: &anyhow::Error) -> String {
     // `derive-schema` and `invert` load the imports closure through the inference `SchemaView`.
     if let Some(metamodel) = root.downcast_ref::<linkml_map_core::inference::MetamodelError>()
         && let Some(class) = linkml_map_core::schema::imports::exception_class(&metamodel.0)
+            .or_else(|| metamodel_builtin_class(&metamodel.0))
     {
         return format!("{class}: {}", metamodel.0);
     }
     root.to_string()
+}
+
+/// The builtin exception whose `str` the metamodel's message reproduces: attribute access
+/// on the wrong object (`'NoneType' object has no attribute 'is_a'`) is an `AttributeError`.
+fn metamodel_builtin_class(message: &str) -> Option<&'static str> {
+    let rest = message.strip_prefix('\'')?;
+    let (_, rest) = rest.split_once("' object has no ")?;
+    rest.contains("attribute '").then_some("AttributeError")
 }
 
 /// Whether any slot derivation of `cd` (nested class derivations included) has a
@@ -1573,6 +1582,7 @@ fn is_numeric_type_name(name: &str) -> bool {
 /// Load a source/target schema through `SchemaViewProvider`, applying any
 /// `source_schema_patches` (FK range augmentation etc.) before indexing.
 fn load_schema(path: &Path, patch: Option<&serde_json::Value>) -> Result<SchemaViewProvider> {
+    check_schema_readable(path)?;
     SchemaViewProvider::load_from_path_with_patch(path, patch)
         .with_context(|| format!("loading schema: {}", path.display()))
 }
@@ -1624,11 +1634,8 @@ pub fn filter_spec_to_entity(
 /// `yaml.dump(..., SafeDumper, sort_keys=False, allow_unicode=True)`. The keys of every
 /// model are in pydantic's field order ([`pydantic_field_order`]).
 ///
-/// PARITY gap: the Rust datamodel does not keep everything pydantic does, so the text still
-/// differs from upstream's for some specs: an `Agent` in `creator` / `author` / `reviewer` is
-/// written with the base class's fields (`type: Agent`, not `Person`), `publication_date` is a
-/// quoted string rather than a date, `mirror_source: true` is dropped, and a permissible value
-/// derivation's `populated_from` list collapses to its one item.
+/// `publication_date` is a `datetime.date` upstream, written unquoted; the datamodel keeps its
+/// text, so a text pydantic reads as a date is written as that date here ([`pydantic_date`]).
 // gate:internal — CLI output, not part of the binding-consumed surface.
 pub fn dump_specification_yaml(spec: &TransformationSpecification) -> String {
     use serde_json::{Map, Value as Json};
@@ -1652,13 +1659,71 @@ pub fn dump_specification_yaml(spec: &TransformationSpecification) -> String {
     let json = serde_json::to_value(spec).unwrap_or(Json::Null);
     let mut json = strip(json).unwrap_or_else(|| Json::Object(Map::new()));
     pydantic_field_order(&mut json, "TransformationSpecification");
+    let mut value = Value::from(&json);
+    if let Value::Map(root) = &mut value
+        && let Some(date) = root.get_mut("publication_date")
+        && let Value::Str(text) = date
+        && let Some(parsed) = pydantic_date(text)
+    {
+        *date = Value::Temporal(parsed);
+    }
     linkml_map_io::pyyaml::dump_yaml(
-        &Value::from(&json),
+        &value,
         linkml_map_io::pyyaml::DumpOptions {
             sort_keys: false,
             ..Default::default()
         },
     )
+}
+
+/// The `datetime.date` pydantic's lax `date` validation makes of `text`: an ISO `YYYY-MM-DD`
+/// date, alone or followed by a time of day that is midnight (`date_from_datetime_inexact`
+/// refuses any other). `None` for text it refuses, which the port keeps as text.
+// PARITY: pydantic-core `date` from `str` (speedate): the date part, then `T`, `t`, `_` or a
+// space, then `HH:MM[:SS[.ffffff]]` and an optional `Z` or `±HH:MM` offset.
+fn pydantic_date(text: &str) -> Option<linkml_map_core::temporal::Temporal> {
+    let bytes = text.as_bytes();
+    let date_part = text.get(..10)?;
+    let is_iso_date = bytes.len() >= 10
+        && date_part.bytes().enumerate().all(|(i, b)| {
+            if i == 4 || i == 7 {
+                b == b'-'
+            } else {
+                b.is_ascii_digit()
+            }
+        });
+    if !is_iso_date {
+        return None;
+    }
+    let date = linkml_map_core::temporal::Temporal::from_yaml_timestamp(date_part).ok()?;
+    let rest = &text[10..];
+    if rest.is_empty() {
+        return Some(date);
+    }
+    let time = rest.strip_prefix(['T', 't', '_', ' '])?;
+    let (clock, offset) = match time.find(['Z', 'z', '+', '-']) {
+        Some(i) => time.split_at(i),
+        None => (time, ""),
+    };
+    let offset_ok = matches!(offset, "" | "Z" | "z")
+        || (offset.len() == 6
+            && offset[1..].bytes().enumerate().all(|(i, b)| {
+                if i == 2 {
+                    b == b':'
+                } else {
+                    b.is_ascii_digit()
+                }
+            }));
+    let midnight = match clock.as_bytes() {
+        [b'0', b'0', b':', b'0', b'0'] => true,
+        [b'0', b'0', b':', b'0', b'0', b':', b'0', b'0', frac @ ..] => match frac {
+            [] => true,
+            [b'.', digits @ ..] => !digits.is_empty() && digits.iter().all(|&d| d == b'0'),
+            _ => false,
+        },
+        _ => false,
+    };
+    (offset_ok && midnight).then_some(date)
 }
 
 /// The fields every element derivation has (`SpecificationComponent`, then `ElementDerivation`),
@@ -1735,6 +1800,9 @@ fn model_fields(
             &[
                 ("prefixes", Holds::Dict("KeyVal")),
                 ("copy_directives", Holds::Dict("CopyDirective")),
+                ("creator", Holds::List("Agent")),
+                ("author", Holds::List("Agent")),
+                ("reviewer", Holds::List("Agent")),
                 ("source_schema", Holds::One("SchemaReference")),
                 ("target_schema", Holds::One("SchemaReference")),
                 ("class_defaults", Holds::Dict("ClassDefault")),
@@ -1910,6 +1978,13 @@ fn model_fields(
             &[],
         ),
         "KeyVal" => (false, &["key", "value"], &[]),
+        "Person" => (false, &["id", "name", "type", "orcid", "affiliation"], &[]),
+        "Organization" => (false, &["id", "name", "type", "ror_id", "url"], &[]),
+        "Software" => (
+            false,
+            &["id", "name", "type", "version", "repository_url"],
+            &[],
+        ),
         "SchemaReference" => (
             false,
             &["name", "version", "schema_uri", "source_file"],
@@ -1932,6 +2007,11 @@ fn pydantic_field_order(value: &mut serde_json::Value, model: &str) {
     use serde_json::{Map, Value as Json};
     let Json::Object(map) = value else {
         return;
+    };
+    // An agent's model is its `type` (`Union[Person, Organization, Software]`).
+    let model = match (model, map.get("type").and_then(Json::as_str)) {
+        ("Agent", Some(kind)) => kind,
+        _ => model,
     };
     let (element, own, nested) = model_fields(model);
     let inherited: &[&str] = if element {
@@ -1966,7 +2046,14 @@ fn pydantic_field_order(value: &mut serde_json::Value, model: &str) {
 }
 
 /// The `OSError` Python's `open(path)` raises, as the last line of its traceback.
-fn py_open_error(e: &std::io::Error, path: &str) -> anyhow::Error {
+// gate:internal — CLI error text, not part of the binding-consumed surface.
+pub fn py_open_error(e: &std::io::Error, path: &str) -> anyhow::Error {
+    let (class, text) = py_os_error(e, path);
+    anyhow::anyhow!("{class}: {text}")
+}
+
+/// The class and `str()` of the `OSError` Python's `open(path)` raises.
+fn py_os_error(e: &std::io::Error, path: &str) -> (&'static str, String) {
     let class = match e.kind() {
         std::io::ErrorKind::NotFound => "FileNotFoundError",
         std::io::ErrorKind::PermissionDenied => "PermissionError",
@@ -1976,10 +2063,33 @@ fn py_open_error(e: &std::io::Error, path: &str) -> anyhow::Error {
     let errno = e.raw_os_error().unwrap_or(0);
     let text = e.to_string();
     let reason = text.split(" (os error").next().unwrap_or(&text);
-    anyhow::anyhow!(
-        "{class}: [Errno {errno}] {reason}: {}",
-        linkml_map_core::pyfmt::py_repr_str(path)
+    (
+        class,
+        format!(
+            "[Errno {errno}] {reason}: {}",
+            linkml_map_core::pyfmt::py_repr_str(path)
+        ),
     )
+}
+
+/// The `OSError` of `SchemaView(path)` for a schema file that cannot be read: linkml_runtime
+/// opens it by its absolute path (`os.path.abspath`), so that is the path it names.
+fn schema_os_error(path: &Path) -> Option<(&'static str, String)> {
+    let e = std::fs::read(path).err()?;
+    let abs = linkml_map_core::schema::imports::abspath(&path.to_string_lossy());
+    Some(py_os_error(&e, &abs))
+}
+
+/// [`schema_os_error`] as the error that ends the command.
+///
+/// # Errors
+/// The schema file cannot be read.
+// gate:internal — CLI error text, not part of the binding-consumed surface.
+pub fn check_schema_readable(path: &Path) -> Result<()> {
+    match schema_os_error(path) {
+        Some((class, text)) => Err(anyhow::anyhow!("{class}: {text}")),
+        None => Ok(()),
+    }
 }
 
 /// Load and normalise a transformation spec YAML (map → list for class_derivations), as
@@ -2022,7 +2132,11 @@ pub fn load_transform_specs_with(
 /// [`load_transform_specs_with`], also returning the findings of the deprecated-field scan
 /// that upstream's loader keeps as `Transformer.spec_messages` for the CLI pre-flight. They
 /// are computed from the merged, not yet normalised, spec, as upstream's are.
-fn load_transform_specs_scanned(
+///
+/// # Errors
+/// As [`load_transform_specs_with`].
+// gate:internal — CLI pre-flight, not part of the binding-consumed surface.
+pub fn load_transform_specs_scanned(
     paths: &[impl AsRef<str>],
     rust_extensions: bool,
 ) -> Result<(TransformationSpecification, Vec<ValidationMessage>)> {
@@ -2078,6 +2192,136 @@ fn spec_from_merged_json(
     Ok((spec, messages))
 }
 
+/// `SchemaView(path)` as upstream's CLI builds it before it loads the specs: the schema file
+/// itself is read, its imports only later.
+///
+/// # Errors
+/// The schema file cannot be read or parsed; an import that cannot be loaded is not an error
+/// here.
+// gate:internal — CLI step ordering, not part of the binding-consumed surface.
+pub fn check_schema_file(path: &Path) -> Result<()> {
+    match load_schema(path, None) {
+        Err(e)
+            if !e
+                .chain()
+                .any(|c| c.is::<linkml_map_schemaview::ImportError>()) =>
+        {
+            Err(e).with_context(|| format!("loading source schema {}", path.display()))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// `cli.py::compile` (L584-588) once the source schema is open: `_load_specs`, the pre-flight
+/// check against that schema ([`pre_flight_validate`], findings to stderr), then
+/// `tr.derived_specification`, which is what is compiled. Returns it with the source schema,
+/// `source_schema_patches` applied as `Transformer._apply_source_schema_patches` applies them
+/// to the same `SchemaView`.
+///
+/// # Errors
+/// A spec that cannot be loaded, a schema whose imports cannot be loaded, what pre-flight
+/// raises, and a derived specification that cannot be built (raised here, as the property is
+/// read again after pre-flight only reported it).
+// gate:internal — CLI `compile`, not part of the binding-consumed surface.
+pub fn load_derived_specification(
+    spec_paths: &[String],
+    schema_path: &Path,
+) -> Result<(TransformationSpecification, SchemaViewProvider)> {
+    let label = spec_paths.join(", ");
+    let (spec, messages) = load_transform_specs_scanned(spec_paths, false)
+        .with_context(|| format!("loading spec {label}"))?;
+    let source = load_schema(schema_path, spec.source_schema_patches.as_ref())
+        .with_context(|| format!("loading source schema {}", schema_path.display()))?;
+    pre_flight_validate(&spec, messages, &source, None)?;
+    let derived = linkml_map_core::normalize::derived_specification(&spec, &source)?;
+    Ok((derived, source))
+}
+
+/// `validator._resolve_schema_path`: an explicit path wins; else the spec's
+/// `source_file` (or `name`) as a path relative to the spec's directory, as given, or a
+/// URL. Identifier-style names are not auto-resolved.
+fn resolve_schema_path(
+    spec_value: Option<&SchemaReference>,
+    explicit: Option<&str>,
+    base_path: Option<&Path>,
+) -> Option<(String, bool)> {
+    if let Some(explicit) = explicit {
+        return Some((explicit.to_owned(), true));
+    }
+    let locator = spec_value?.path().filter(|l| !l.is_empty())?;
+    if let Some(base) = base_path {
+        let candidate = base.join(locator);
+        if candidate.exists() {
+            return Some((candidate.to_string_lossy().into_owned(), false));
+        }
+    }
+    if Path::new(locator).exists() || locator.contains("://") {
+        return Some((locator.to_owned(), false));
+    }
+    None
+}
+
+/// `validator._resolve_schemaview`: load the schema, recording a failure as an error
+/// (explicit path) or a warning (auto-detected), labelled `label`.
+///
+/// # Errors
+/// An [`ImportError`](linkml_map_schemaview::ImportError), which upstream raises later,
+/// outside the `try`: `SchemaView(path)` reads only the root file, and the imports are loaded
+/// the first time the closure is read.
+// gate:internal — CLI pre-flight and `validate-spec`, not part of the binding-consumed surface.
+pub fn resolve_schemaview(
+    spec_value: Option<&SchemaReference>,
+    explicit: Option<&str>,
+    base_path: Option<&Path>,
+    label: &str,
+    messages: &mut Vec<ValidationMessage>,
+) -> Result<Option<SchemaViewProvider>> {
+    let Some((path, explicit_provided)) = resolve_schema_path(spec_value, explicit, base_path)
+    else {
+        return Ok(None);
+    };
+    // PARITY: the message is `str(exc)`; for a file that cannot be read, the `OSError`'s.
+    if !path.contains("://")
+        && let Some((_, text)) = schema_os_error(Path::new(&path))
+    {
+        messages.push(ValidationMessage::new(
+            if explicit_provided {
+                Severity::Error
+            } else {
+                Severity::Warning
+            },
+            label,
+            format!(
+                "Could not load {} '{path}': {text}",
+                label.replace('_', " ")
+            ),
+        ));
+        return Ok(None);
+    }
+    match SchemaViewProvider::load_from_path(Path::new(&path)) {
+        Ok(sv) => Ok(Some(sv)),
+        Err(exc)
+            if exc
+                .downcast_ref::<linkml_map_schemaview::ImportError>()
+                .is_some() =>
+        {
+            Err(exc)
+        }
+        Err(exc) => {
+            messages.push(ValidationMessage::new(
+                if explicit_provided {
+                    Severity::Error
+                } else {
+                    Severity::Warning
+                },
+                label,
+                format!("Could not load {} '{path}': {exc}", label.replace('_', " ")),
+            ));
+            Ok(None)
+        }
+    }
+}
+
 /// Upstream's `cli.py::_pre_flight_validate` (L253-308) for `map-data`: print every finding
 /// of the static spec checks to stderr, as `path: [severity] message`.
 ///
@@ -2113,12 +2357,22 @@ fn pre_flight_validate(
         }
         Err(err) => return Err(err.into()),
     };
-    messages.extend(validate_spec_semantics(
-        derived.as_ref().unwrap_or(spec),
-        Some(source),
-        target,
-        false,
-    )?);
+    let spec = derived.as_ref().unwrap_or(spec);
+    // PARITY: with no `target_schemaview` (no `--target-schema`), `validate_spec_semantics`
+    // resolves the spec's own `target_schema` (relative to the working directory: no
+    // `spec_base_path`); one it cannot load is a warning.
+    let auto_target = match target {
+        Some(_) => None,
+        None => resolve_schemaview(
+            spec.target_schema.as_ref(),
+            None,
+            None,
+            "target_schema",
+            &mut messages,
+        )?,
+    };
+    let target = target.or(auto_target.as_ref().map(|p| p as &dyn SchemaProvider));
+    messages.extend(validate_spec_semantics(spec, Some(source), target, false)?);
     for message in &messages {
         eprintln!("{message}");
     }

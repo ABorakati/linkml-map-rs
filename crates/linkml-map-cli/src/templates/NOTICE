@@ -1,0 +1,5 @@
+markdown.j2 is copied unchanged from linkml-map v0.6.0
+(src/linkml_map/compiler/templates/markdown.j2, https://github.com/linkml/linkml-map),
+Copyright the linkml-map authors, licensed under the Apache License, Version 2.0
+(http://www.apache.org/licenses/LICENSE-2.0). `linkml-tr-rs compile --target markdown`
+renders it with MiniJinja.

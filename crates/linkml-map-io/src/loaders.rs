@@ -25,7 +25,7 @@ use linkml_map_core::value::Value;
 use tokio::fs::File;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 
-use crate::delimited::{CsvReader, DictReader, NewlineTranslator};
+use crate::delimited::{CsvError, CsvReader, DictReader, NewlineTranslator};
 use crate::format::Format;
 use crate::yaml_load::safe_load;
 
@@ -117,12 +117,20 @@ pub async fn load_all_with_numeric_hints(
 // ─── CSV / TSV ───────────────────────────────────────────────────────────────
 
 /// Bytes read from the file per round trip.
-const CHUNK_BYTES: usize = 64 * 1024;
+const READ_BYTES: usize = 64 * 1024;
+
+/// `TextIOWrapper._CHUNK_SIZE`: `open(source)` decodes the file 8192 bytes at a time, and a
+/// `UnicodeDecodeError` reports its position within the bytes of that one `decode` call.
+const DECODE_CHUNK: usize = 8192;
 
 /// Streaming state for [`delimited_stream`].
 struct DelimitedState {
     path: std::path::PathBuf,
     file: Option<File>,
+    /// Bytes read from the file and not yet decoded.
+    raw: Vec<u8>,
+    /// The file has no more bytes.
+    file_done: bool,
     /// Undecoded bytes: the tail of the previous chunk that ends mid-character.
     pending: Vec<u8>,
     newlines: NewlineTranslator,
@@ -130,35 +138,54 @@ struct DelimitedState {
     dict: DictReader,
     ready: VecDeque<Value>,
     done: bool,
+    /// The error that ends the stream once the rows queued before it are yielded.
+    failed: Option<anyhow::Error>,
+    /// A `_csv.Error` raised part-way through a line: it is raised once the rest of that line
+    /// has been decoded, as `csv.reader` parses only whole lines.
+    csv_error: Option<CsvError>,
 }
 
 impl DelimitedState {
-    /// Read and parse one more chunk, queueing any finished rows.
-    async fn fill(&mut self) -> Result<()> {
+    /// The next chunk `TextIOWrapper` decodes: 8192 bytes, fewer at the end of the file, and
+    /// then none.
+    async fn next_chunk(&mut self) -> Result<Vec<u8>> {
         if self.file.is_none() {
             let file = File::open(&self.path)
                 .await
                 .with_context(|| format!("failed to open {:?}", self.path))?;
             self.file = Some(file);
         }
-        let Some(file) = self.file.as_mut() else {
-            return Ok(());
-        };
-        let mut chunk = vec![0u8; CHUNK_BYTES];
-        let n = file.read(&mut chunk).await?;
-        let at_eof = n == 0;
-        self.pending.extend_from_slice(&chunk[..n]);
+        while self.raw.len() < DECODE_CHUNK && !self.file_done {
+            let Some(file) = self.file.as_mut() else {
+                break;
+            };
+            let mut buf = vec![0u8; READ_BYTES];
+            let n = file.read(&mut buf).await?;
+            self.file_done = n == 0;
+            self.raw.extend_from_slice(&buf[..n]);
+        }
+        let take = self.raw.len().min(DECODE_CHUNK);
+        Ok(self.raw.drain(..take).collect())
+    }
+
+    /// Decode and parse one more chunk, queueing any finished rows. An error ends the stream:
+    /// the rows queued before it are still yielded, as `csv.DictReader` yielded them before
+    /// the exception.
+    async fn fill(&mut self) -> Result<()> {
+        let chunk = self.next_chunk().await?;
+        let at_eof = chunk.is_empty();
+        self.pending.extend_from_slice(&chunk);
 
         // `open(source)` decodes strictly; a multi-byte character may straddle
         // two chunks.
         let valid = match std::str::from_utf8(&self.pending) {
             Ok(text) => text.len(),
             Err(e) if e.error_len().is_none() && !at_eof => e.valid_up_to(),
-            Err(e) => anyhow::bail!(
-                "{:?}: UnicodeDecodeError: invalid utf-8 sequence at byte {}",
-                self.path,
-                e.valid_up_to()
-            ),
+            // PARITY: the whole `decode` call fails, so none of this chunk's text is read.
+            Err(e) => {
+                return Err(anyhow::anyhow!(unicode_decode_error(&self.pending, e)))
+                    .with_context(|| format!("reading {:?}", self.path));
+            }
         };
         let mut text = String::with_capacity(valid + 1);
         let decoded = std::str::from_utf8(&self.pending[..valid])?;
@@ -168,13 +195,31 @@ impl DelimitedState {
             self.newlines.finish(&mut text);
         }
 
+        // Whether the line the `_csv.Error` arose on has been read to its end.
+        let mut line_read = false;
         for c in text.chars() {
-            self.reader.feed(c)?;
+            if self.csv_error.is_none()
+                && let Err(e) = self.reader.feed(c)
+            {
+                self.csv_error = Some(e);
+            }
+            if self.csv_error.is_some() {
+                if c == '\n' {
+                    line_read = true;
+                    break;
+                }
+                continue;
+            }
             if c == '\n'
                 && let Some(record) = self.reader.end_of_line()
             {
                 self.ready.extend(self.dict.push_record(record));
             }
+        }
+        if (line_read || at_eof)
+            && let Some(e) = self.csv_error.take()
+        {
+            return Err(anyhow::Error::from(e)).with_context(|| format!("reading {:?}", self.path));
         }
         if at_eof {
             if let Some(record) = self.reader.finish() {
@@ -184,6 +229,25 @@ impl DelimitedState {
         }
         Ok(())
     }
+}
+
+/// CPython's `UnicodeDecodeError` text for the bytes of one failed `decode` call: the
+/// offending byte or bytes (positions within `input`) and the UTF-8 decoder's reason.
+fn unicode_decode_error(input: &[u8], e: std::str::Utf8Error) -> String {
+    let start = e.valid_up_to();
+    let (len, reason) = match e.error_len() {
+        None => (input.len() - start, "unexpected end of data"),
+        // A byte that cannot begin a character: a continuation byte, an overlong lead
+        // (`0xc0`, `0xc1`) or a lead beyond U+10FFFF (`0xf5`..).
+        Some(1) if matches!(input[start], 0x80..=0xc1 | 0xf5..=0xff) => (1, "invalid start byte"),
+        Some(n) => (n, "invalid continuation byte"),
+    };
+    let what = if len == 1 {
+        format!("byte 0x{:02x} in position {start}", input[start])
+    } else {
+        format!("bytes in position {start}-{}", start + len - 1)
+    };
+    format!("UnicodeDecodeError: 'utf-8' codec can't decode {what}: {reason}")
 }
 
 /// Stream the rows of a CSV/TSV file exactly as upstream's `TsvLoader` /
@@ -200,26 +264,32 @@ fn delimited_stream(
     let state = DelimitedState {
         path,
         file: None,
+        raw: Vec::new(),
+        file_done: false,
         pending: Vec::new(),
         newlines: NewlineTranslator::default(),
         reader: CsvReader::new(delimiter),
         dict: DictReader::new(Some(numeric_hints)),
         ready: VecDeque::new(),
         done: false,
+        failed: None,
+        csv_error: None,
     };
     stream::unfold(state, |mut state| async move {
         loop {
             if let Some(row) = state.ready.pop_front() {
                 return Some((Ok(row), state));
             }
+            if let Some(e) = state.failed.take() {
+                return Some((Err(e), state));
+            }
             if state.done {
                 return None;
             }
             if let Err(e) = state.fill().await {
-                // The error ends the stream: nothing further can be read.
+                // The error ends the stream once the rows read before it are yielded.
                 state.done = true;
-                state.ready.clear();
-                return Some((Err(e), state));
+                state.failed = Some(e);
             }
         }
     })
@@ -393,5 +463,187 @@ mod tests {
         };
         assert_eq!(row["note"], Value::Str("x ".into()));
         assert!(row.contains_key("\u{feff}id"));
+    }
+
+    /// `id\tname` then rows `0\tabcdefghij` .. `1999\tabcdefghij`: 33 397 bytes.
+    fn numbered_rows() -> Vec<u8> {
+        let mut body = b"id\tname\n".to_vec();
+        for i in 0..2000 {
+            body.extend_from_slice(format!("{i}\tabcdefghij\n").as_bytes());
+        }
+        body
+    }
+
+    /// The rows streamed before the error, and the error's root cause.
+    async fn read_until_error(bytes: &[u8]) -> (usize, Option<String>) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("t.tsv");
+        std::fs::write(&path, bytes).unwrap();
+        let mut stream = load_stream(&path, Format::Tsv).await.unwrap();
+        let mut rows = 0;
+        while let Some(item) = stream.next().await {
+            match item {
+                Ok(_) => rows += 1,
+                Err(e) => {
+                    assert!(stream.next().await.is_none(), "the error ends the stream");
+                    return (rows, Some(e.root_cause().to_string()));
+                }
+            }
+        }
+        (rows, None)
+    }
+
+    /// Each expectation is what `csv.DictReader(open(path))` yields and raises (upstream's
+    /// `TsvLoader`): `TextIOWrapper` decodes 8192 bytes at a time, positions are within one
+    /// `decode` call (the undecoded tail of the previous chunk first), and the rows are those
+    /// of the lines read before the failing chunk.
+    #[tokio::test]
+    async fn decode_errors_are_pythons_after_the_rows_before_them() {
+        let start_byte = |at: usize| {
+            format!(
+                "UnicodeDecodeError: 'utf-8' codec can't decode byte 0xff in position {at}: invalid start byte"
+            )
+        };
+        // (bytes to patch, rows read, error)
+        type DecodeCase = (Vec<(usize, u8)>, usize, String);
+        let cases: Vec<DecodeCase> = vec![
+            (vec![(10, 0xff)], 0, start_byte(10)),
+            (vec![(8191, 0xff)], 0, start_byte(8191)),
+            (vec![(8192, 0xff)], 552, start_byte(0)),
+            (vec![(9000, 0xff)], 552, start_byte(808)),
+            (vec![(20000, 0xff)], 1092, start_byte(3616)),
+            (vec![(30000, 0xff)], 1604, start_byte(5424)),
+            // A character straddling a chunk boundary is carried into the next call.
+            (
+                vec![(8191, 0xe2), (8192, 0x41)],
+                552,
+                "UnicodeDecodeError: 'utf-8' codec can't decode byte 0xe2 in position 0: \
+                 invalid continuation byte"
+                    .into(),
+            ),
+            (
+                vec![(8190, 0xe2), (8191, 0x82), (8192, 0x41)],
+                552,
+                "UnicodeDecodeError: 'utf-8' codec can't decode bytes in position 0-1: \
+                 invalid continuation byte"
+                    .into(),
+            ),
+            (
+                vec![(100, 0xe0), (101, 0x80)],
+                0,
+                "UnicodeDecodeError: 'utf-8' codec can't decode byte 0xe0 in position 100: \
+                 invalid continuation byte"
+                    .into(),
+            ),
+            (
+                vec![(100, 0xf0), (101, 0x9f), (102, 0x41)],
+                0,
+                "UnicodeDecodeError: 'utf-8' codec can't decode bytes in position 100-101: \
+                 invalid continuation byte"
+                    .into(),
+            ),
+            (
+                vec![(100, 0xc0)],
+                0,
+                "UnicodeDecodeError: 'utf-8' codec can't decode byte 0xc0 in position 100: \
+                 invalid start byte"
+                    .into(),
+            ),
+        ];
+        for (patches, rows, message) in cases {
+            let mut bytes = numbered_rows();
+            for &(at, byte) in &patches {
+                bytes[at] = byte;
+            }
+            assert_eq!(
+                read_until_error(&bytes).await,
+                (rows, Some(message)),
+                "{patches:?}"
+            );
+        }
+        // A character cut off by the end of the file: the final `decode(b"", final=True)`.
+        let mut bytes = numbered_rows();
+        bytes.extend_from_slice(b"\xe2\x82");
+        assert_eq!(
+            read_until_error(&bytes).await,
+            (
+                2000,
+                Some(
+                    "UnicodeDecodeError: 'utf-8' codec can't decode bytes in position 0-1: \
+                     unexpected end of data"
+                        .into()
+                )
+            )
+        );
+    }
+
+    /// `_csv.Error` is raised on the line it arises on, once that whole line has been read:
+    /// a decode error later on the same line comes first. The limit counts characters.
+    #[tokio::test]
+    async fn field_limit_errors_are_pythons_after_the_rows_before_them() {
+        let too_large = "_csv.Error: field larger than field limit (131072)".to_owned();
+        let rows_with = |row5: Vec<u8>| {
+            let mut bytes = b"id\tname\n".to_vec();
+            for i in 0..10 {
+                if i == 5 {
+                    bytes.extend_from_slice(&row5);
+                } else {
+                    bytes.extend_from_slice(format!("{i}\tabc\n").as_bytes());
+                }
+            }
+            bytes
+        };
+        let field = |text: &str| [b"5\t".as_slice(), text.as_bytes(), b"\n"].concat();
+        assert_eq!(
+            read_until_error(&rows_with(field(&"x".repeat(140_000)))).await,
+            (5, Some(too_large.clone()))
+        );
+        // 70 000 two-byte characters: 140 000 bytes, within the limit.
+        assert_eq!(
+            read_until_error(&rows_with(field(&"\u{e9}".repeat(70_000)))).await,
+            (10, None)
+        );
+        assert_eq!(
+            read_until_error(&rows_with(field(&"\u{e9}".repeat(131_073)))).await,
+            (5, Some(too_large.clone()))
+        );
+        let mut bad_tail = b"5\t".to_vec();
+        bad_tail.extend_from_slice(&[b'x'; 140_000]);
+        bad_tail.extend_from_slice(b"\xff\n");
+        let (rows, error) = read_until_error(&rows_with(bad_tail)).await;
+        assert_eq!(rows, 5);
+        assert!(error.unwrap().starts_with("UnicodeDecodeError: "));
+        // The last line, with no newline: raised at the end of the file.
+        let mut last = b"id\tname\n1\tabc\n2\t".to_vec();
+        last.extend_from_slice(&[b'y'; 140_000]);
+        assert_eq!(read_until_error(&last).await, (1, Some(too_large)));
+    }
+
+    #[test]
+    fn unicode_decode_error_text() {
+        let err = |bytes: &[u8]| {
+            let e = std::str::from_utf8(bytes).unwrap_err();
+            unicode_decode_error(bytes, e)
+        };
+        assert_eq!(
+            err(b"ab\x80"),
+            "UnicodeDecodeError: 'utf-8' codec can't decode byte 0x80 in position 2: invalid \
+             start byte"
+        );
+        assert_eq!(
+            err(b"\xf5\x80"),
+            "UnicodeDecodeError: 'utf-8' codec can't decode byte 0xf5 in position 0: invalid \
+             start byte"
+        );
+        assert_eq!(
+            err(b"\xed\xa0\x80"),
+            "UnicodeDecodeError: 'utf-8' codec can't decode byte 0xed in position 0: invalid \
+             continuation byte"
+        );
+        assert_eq!(
+            err(b"a\xf0\x9f\x98"),
+            "UnicodeDecodeError: 'utf-8' codec can't decode bytes in position 1-3: unexpected \
+             end of data"
+        );
     }
 }

@@ -16,19 +16,17 @@
 use std::io::Write;
 use std::path::Path;
 
-use linkml_map_core::datamodel::{
-    SchemaReference, TransformationSpecification, normalise_spec_json,
-};
+use linkml_map_core::datamodel::{TransformationSpecification, normalise_spec_json};
 use linkml_map_core::schema::SchemaProvider;
 use linkml_map_core::validate::{
     Severity, ValidationMessage, check_deprecated_fields, validate_spec_semantics,
 };
-use linkml_map_pipeline::dump_specification_yaml;
 use linkml_map_pipeline::spec_merge::{
     SpecMergeError, class_derivation_names, load_and_merge_specs, py_path_str, py_type_name,
     resolve_spec_paths,
 };
-use linkml_map_schemaview::{ImportError, SchemaViewProvider};
+use linkml_map_pipeline::{dump_specification_yaml, resolve_schemaview};
+use linkml_map_schemaview::ImportError;
 use serde_json::{Map, Value as Json};
 
 /// The `validate-spec` options (upstream's click options).
@@ -228,6 +226,33 @@ pub fn validate_spec_value(
     Ok(messages)
 }
 
+/// `cli._pre_flight_validate(tr, source_schema=schema)` for `derive-schema` and `invert`: the
+/// loader's deprecated-field findings (`tr.spec_messages`), then the semantic checks of the
+/// loaded spec against the schema at `source_schema`, each printed to stderr. It does not
+/// gate. With no `source_schemaview` on the transformer, the spec is not derived and the
+/// schema is loaded from its path, so one that cannot be loaded is a finding.
+///
+/// # Errors
+/// As [`semantic_messages`].
+// gate:internal — CLI pre-flight, not part of the binding-consumed surface.
+pub fn pre_flight_validate(
+    spec: &TransformationSpecification,
+    mut messages: Vec<ValidationMessage>,
+    source_schema: &str,
+) -> anyhow::Result<()> {
+    messages.extend(semantic_messages(
+        spec,
+        Some(source_schema),
+        None,
+        false,
+        None,
+    )?);
+    for message in &messages {
+        eprintln!("{message}");
+    }
+    Ok(())
+}
+
 /// `validator.validate_spec_semantics`'s schema resolution around the typed check.
 ///
 /// # Errors
@@ -253,7 +278,6 @@ fn semantic_messages(
         source_schema,
         base_path,
         "source_schema",
-        SchemaViewProvider::load_from_path,
         &mut messages,
     )?;
     let target = resolve_schemaview(
@@ -261,7 +285,6 @@ fn semantic_messages(
         target_schema,
         base_path,
         "target_schema",
-        SchemaViewProvider::load_from_path,
         &mut messages,
     )?;
     messages.extend(validate_spec_semantics(
@@ -273,34 +296,6 @@ fn semantic_messages(
     Ok(messages)
 }
 
-/// `validator._resolve_schema_path`: an explicit path wins; else the spec's
-/// `source_file` (or `name`) as a path relative to the spec's directory, as given, or a
-/// URL. Identifier-style names are not auto-resolved.
-fn resolve_schema_path(
-    spec_value: Option<&SchemaReference>,
-    explicit: Option<&str>,
-    base_path: Option<&Path>,
-) -> Option<(String, bool)> {
-    if let Some(explicit) = explicit {
-        return Some((explicit.to_owned(), true));
-    }
-    let locator = spec_value?.path().filter(|l| !l.is_empty())?;
-    if let Some(base) = base_path {
-        let candidate = base.join(locator);
-        if candidate.exists() {
-            return Some((candidate.to_string_lossy().into_owned(), false));
-        }
-    }
-    if Path::new(locator).exists() || locator.contains("://") {
-        return Some((locator.to_owned(), false));
-    }
-    None
-}
-
-/// `validator._resolve_schemaview`: load the schema, recording a failure as an error
-/// (explicit path) or a warning (auto-detected).
-///
-/// # Errors
 /// The text of an exception upstream lets escape: the last line of its traceback for an
 /// [`ImportError`] (`FileNotFoundError: ...`, `urllib.error.HTTPError: ...`), the error chain
 /// otherwise.
@@ -308,38 +303,6 @@ fn escaped_error(e: &anyhow::Error) -> String {
     match e.root_cause().downcast_ref::<ImportError>() {
         Some(import) => import.py_line(),
         None => format!("{e:#}"),
-    }
-}
-
-/// An [`ImportError`], which upstream raises later, outside the `try` (see
-/// [`semantic_messages`]).
-fn resolve_schemaview(
-    spec_value: Option<&SchemaReference>,
-    explicit: Option<&str>,
-    base_path: Option<&Path>,
-    label: &str,
-    load: impl FnOnce(&Path) -> anyhow::Result<SchemaViewProvider>,
-    messages: &mut Vec<ValidationMessage>,
-) -> anyhow::Result<Option<SchemaViewProvider>> {
-    let Some((path, explicit_provided)) = resolve_schema_path(spec_value, explicit, base_path)
-    else {
-        return Ok(None);
-    };
-    match load(Path::new(&path)) {
-        Ok(sv) => Ok(Some(sv)),
-        Err(exc) if exc.downcast_ref::<ImportError>().is_some() => Err(exc),
-        Err(exc) => {
-            messages.push(ValidationMessage::new(
-                if explicit_provided {
-                    Severity::Error
-                } else {
-                    Severity::Warning
-                },
-                label,
-                format!("Could not load {} '{path}': {exc}", label.replace('_', " ")),
-            ));
-            Ok(None)
-        }
     }
 }
 

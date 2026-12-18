@@ -9,25 +9,28 @@
 //!   against their source/target schemas (no transform is run); upstream's `validate-spec`.
 
 mod click_params;
+mod click_parser;
 
 use std::path::PathBuf;
 
 use anyhow::Result;
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use click_params::{Check, Param};
+use linkml_map_cli::compile::{CompileOptions, run_compile};
 use linkml_map_cli::invert::{InvertOptions, run_invert};
 use linkml_map_cli::validate_spec::{ValidateSpecOptions, run_validate_spec};
 use linkml_map_cli::{MapDataConfig, parse_format_str, run_map_data_config_with_options};
 use linkml_map_core::inference::SchemaMapper;
 use linkml_map_io::WriteOptions;
-use linkml_map_pipeline::load_transform_specs_with;
+use linkml_map_pipeline::load_transform_specs_scanned;
 
 // ── Top-level CLI ─────────────────────────────────────────────────────────────
 
 #[derive(Parser, Debug)]
+// PARITY: upstream's group has no `--version` (cli.py L57 comments out `click.version_option`),
+// so it is an unknown option (see `click_parser`).
 #[command(
     name = "linkml-tr-rs",
-    version = "0.1.0",
     about = "LinkML transformation engine (Rust port of linkml-tr)",
     long_about = None,
 )]
@@ -97,6 +100,8 @@ enum Commands {
     MapData(MapDataArgs),
     /// Derive a target schema from a transformation spec.
     DeriveSchema(DeriveSchemaArgs),
+    /// Compiles a schema to another representation (upstream `linkml-map compile`).
+    Compile(CompileArgs),
     /// Invert a transformation specification (upstream `linkml-map invert`).
     Invert(InvertArgs),
     /// Validate transformation specification YAML files.
@@ -307,6 +312,33 @@ struct DeriveSchemaArgs {
     /// Output file. Defaults to stdout.
     #[arg(short = 'o', long = "output", value_name = "OUT_YAML")]
     output: Option<String>,
+}
+
+// ── compile ───────────────────────────────────────────────────────────────────
+
+#[derive(Parser, Debug)]
+#[command(args_override_self = true)]
+struct CompileArgs {
+    /// Output file. Defaults to stdout.
+    #[arg(short = 'o', long = "output", value_name = "OUTPUT")]
+    output: Option<String>,
+
+    /// Path to transformer specification file or directory. Can be repeated.
+    #[arg(
+        short = 'T',
+        long = "transformer-specification",
+        value_name = "SPEC",
+        action = clap::ArgAction::Append
+    )]
+    spec: Vec<String>,
+
+    /// Path to source schema.
+    #[arg(short = 's', long = "schema", value_name = "SCHEMA")]
+    schema: Option<String>,
+
+    /// Target representation: `python` (the default) or `markdown`.
+    #[arg(long = "target", value_name = "TARGET", default_value = "python")]
+    target: String,
 }
 
 // ── invert ────────────────────────────────────────────────────────────────────
@@ -562,12 +594,43 @@ async fn dispatch_map_data(args: MapDataArgs) -> Result<()> {
     Ok(())
 }
 
+/// `compile`: upstream `cli.py::compile` (L555-590). `dump_output(text, None, output)` writes
+/// the text as it is, to stdout when no (or an empty) output path is given.
+fn dispatch_compile(args: CompileArgs) -> Result<()> {
+    let text = run_compile(&CompileOptions {
+        spec_files: args.spec,
+        schema: args.schema,
+        target: args.target,
+    })?;
+    write_output(args.output.as_deref(), &text)
+}
+
+/// `dump_output`'s last step: `sys.stdout.write(text)` without a file path, else
+/// `open(file_path, "w")` and write.
+fn write_output(output: Option<&str>, text: &str) -> Result<()> {
+    match output.filter(|p| !p.is_empty()) {
+        None => {
+            use std::io::Write as _;
+            let mut stdout = std::io::stdout().lock();
+            stdout.write_all(text.as_bytes())?;
+            stdout.flush()?;
+        }
+        Some(path) => {
+            std::fs::write(path, text).map_err(|e| linkml_map_pipeline::py_open_error(&e, path))?
+        }
+    }
+    Ok(())
+}
+
 /// `derive-schema`: upstream `cli.py::derive_schema` (L593-624).
 fn dispatch_derive_schema(args: DeriveSchemaArgs) -> Result<()> {
-    // `_load_specs`, then `SchemaView(schema)`: a spec that cannot be loaded fails first.
-    let spec = load_transform_specs_with(&args.spec, false)?;
+    // `_load_specs`, `_pre_flight_validate`, then `SchemaView(schema)`: a spec that cannot be
+    // loaded fails first.
+    let (spec, messages) = load_transform_specs_scanned(&args.spec, false)?;
     // `check_click_params` has refused a run without a schema.
     let schema = args.schema.or(args.schema_option).unwrap_or_default();
+    linkml_map_cli::validate_spec::pre_flight_validate(&spec, messages, &schema)?;
+    linkml_map_pipeline::check_schema_readable(std::path::Path::new(&schema))?;
     // PARITY: cli.py `derive_schema` builds `SchemaMapper` over a plain
     // `SchemaView(schema)`; `source_schema_patches` are not applied to it.
     let mut mapper = SchemaMapper::from_path(std::path::Path::new(&schema))?;
@@ -661,9 +724,29 @@ fn check_click_params(matches: &clap::ArgMatches) {
 
 #[tokio::main]
 async fn main() {
-    let matches = Cli::command().get_matches();
+    // PARITY: click parses the whole command line (unknown options, a missing option value)
+    // before it checks any parameter, and refuses extra positionals after those checks.
+    let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    let lossy: Vec<String> = args
+        .iter()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    let parsed = click_parser::parse(&Cli::command(), &lossy).unwrap_or_else(|e| {
+        eprintln!("{}", e.text());
+        std::process::exit(2);
+    });
+    let kept = args
+        .into_iter()
+        .enumerate()
+        .filter(|(i, _)| !parsed.drop.contains(i))
+        .map(|(_, a)| a);
+    let matches = Cli::command().get_matches_from(kept);
     let cli = Cli::from_arg_matches(&matches).unwrap_or_else(|e| e.exit());
     check_click_params(&matches);
+    if let Some(extra) = parsed.extra {
+        eprintln!("{}", extra.text());
+        std::process::exit(2);
+    }
 
     // Install the logger and apply the verbosity flags before dispatch.
     let filter = resolve_log_level(cli.verbose, cli.quiet);
@@ -675,6 +758,7 @@ async fn main() {
 
     let result = match cli.command {
         Commands::MapData(args) => dispatch_map_data(args).await,
+        Commands::Compile(args) => dispatch_compile(args),
         Commands::DeriveSchema(args) => dispatch_derive_schema(args),
         Commands::Invert(args) => dispatch_invert(args),
         Commands::Validate(args) => dispatch_validate(args),

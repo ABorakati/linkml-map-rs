@@ -36,7 +36,10 @@ use crate::expr::{Ast, FUNCTION_NAMES, INJECTED_EVAL_NAMES, expression_asts};
 /// `True`/`False`/`None` never reach here as bare names (this crate's parser
 /// lexes them as literals, not `Ast::Name`) but are included for parity.
 fn is_safe_name(name: &str) -> bool {
-    FUNCTION_NAMES.contains(&name)
+    // PARITY: `FUNCTIONS` lacks the names simpleeval and the evaluator add on their own
+    // (`slot`, and the `list`/`tuple`/`dict`/`set` constructors), so upstream reports them
+    // as references to unknown slots.
+    (FUNCTION_NAMES.contains(&name) && !matches!(name, "slot" | "list" | "tuple" | "dict" | "set"))
         || INJECTED_EVAL_NAMES.contains(&name)
         || matches!(name, "True" | "False" | "None" | "NULL")
 }

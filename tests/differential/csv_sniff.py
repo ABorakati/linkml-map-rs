@@ -190,7 +190,7 @@ def run_one(args):
         out["sniff"] = {"quote": s[0], "escape": s[1], "newline": s[2], "comment": s[3], "skip": s[4], "header": s[5],
                         "names": [c["name"] for c in s[6]]}
     except Exception as e:  # noqa: BLE001
-        out["sniff"] = {"error": type(e).__name__ + ": " + str(e).split("\n")[0]}
+        out["sniff"] = {"error": type(e).__name__ + ": " + str(e).split("\n")[0].replace(path, "<PATH>")}
     try:
         cur = con.execute(f"SELECT * FROM read_csv_auto(?, all_varchar=true, delim=E'{d}', null_padding=true)", [path])
         out["names"] = [x[0] for x in cur.description]

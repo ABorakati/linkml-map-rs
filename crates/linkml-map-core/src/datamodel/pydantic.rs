@@ -201,10 +201,8 @@ fn validate(ty: &Ty, input: &Json, shaping: bool, loc: &mut Vec<Loc>, errors: &m
                 fail("enum", format!("Input should be {}", expected_list(values)));
             }
         }
-        // `normalise_spec_json` gives an agent without a `type` the type `Agent`, for the
-        // datamodel's own deserialiser; pydantic sees no `type` there, and takes the default.
         Ty::Literal(value) => {
-            if !matches!(input.as_str(), Some(s) if s == *value || s == "Agent") {
+            if input.as_str() != Some(*value) {
                 fail(
                     "literal_error",
                     format!("Input should be {}", crate::pyfmt::py_repr_str(value)),

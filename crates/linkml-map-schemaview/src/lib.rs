@@ -1062,6 +1062,16 @@ impl SchemaViewProvider {
                 .position(|name| *name == view.name)
                 .unwrap_or(usize::MAX)
         });
+        // PARITY: `class_induced_slots` raises for the first slot of `class_slots` with neither a
+        // definition nor an attribute (`induced_slot`); the backend's view of it has no
+        // definition to read.
+        if let Some(undefined) = views.iter().find(|sv| sv.definitions().is_empty()) {
+            return Err(SchemaError::Other(format!(
+                "ValueError: No such slot {} as an attribute of {class_name} ancestors or as a \
+                 slot definition in the schema",
+                undefined.name
+            )));
+        }
         let slots: Vec<SlotDef> = views.iter().map(|sv| self.slot_view_to_def(sv)).collect();
         let mut slot_index = FastMap::with_capacity_and_hasher(slots.len(), Default::default());
         for (i, slot) in slots.iter().enumerate() {

@@ -24,6 +24,8 @@ serde_json = { workspace = true }
 log = { workspace = true }
 # Only for reading Parquet/DuckDB output back in the `columnar` tests.
 linkml-map-duckdb = { path = "../linkml-map-duckdb", optional = true }
+minijinja = { version = "3.1", features = ["serde", "preserve_order"] }
+minijinja-contrib = { version = "3.1", features = ["pycompat"] }
 
 [dev-dependencies]
 serde_yaml_ng = { workspace = true }
