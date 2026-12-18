@@ -1,0 +1,10 @@
+id: https://example.org/notypes-src
+name: notypes_src
+default_range: string
+classes:
+  A:
+    attributes:
+      x:
+        range: integer
+      q:
+        range: float

@@ -261,3 +261,13 @@ Details in [`invert-parity.md`](invert-parity.md).
 
 - PyYAML cannot round-trip U+0085, and misreads a double-quoted scalar folded across lines with `\` at a line end.
 - `text-unidecode`'s Artistic/GPL licence prevents vendoring its tables into an Apache-2.0 port of `slugify`.
+- **`hbreader` fetches remote schema imports without verifying TLS certificates** (security-relevant):
+  `hbopen` calls `urlopen(req, context=ssl._create_unverified_context())`, so `SchemaView` accepts an
+  `https:` import from any certificate, and a network attacker can substitute the schema. The Rust port verifies
+  certificates instead (a deliberate divergence, `linkml_map_core::schema::imports::fetch_url`).
+- `hbopen` passes a URL through `quote(url, '/:')`, so a remote import with a query (`?x=1`), a fragment or a
+  percent-escape (`%20` becomes `%2520`) requests a different path from the one written. Reproduced in the port.
+- `SchemaView.type_ancestors` raises `ValueError: No such type: "X"` when a `typeof` chain names a type the imports
+  closure lacks (a schema without `linkml:types` declaring `typeof: string`), which `linkml-map`'s `coercible_datatype`,
+  numeric-column detection and `validate-spec`'s `_slot_is_string_typed` let escape. Not reproduced yet (corpus case
+  `17c2c9da1d2f`).

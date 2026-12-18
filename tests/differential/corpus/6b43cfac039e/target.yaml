@@ -1,0 +1,12 @@
+id: https://example.org/notypes-tgt
+name: notypes_tgt
+default_range: string
+classes:
+  B:
+    attributes:
+      y:
+        range: integer
+      z:
+        range: string
+      w:
+        range: float

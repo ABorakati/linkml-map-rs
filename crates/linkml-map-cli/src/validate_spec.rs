@@ -114,7 +114,7 @@ fn validate_spec_individual(
             Ok(m) => m,
             Err(e) => {
                 // Upstream lets the exception (unreadable file, YAML error) escape.
-                let _ = writeln!(err, "Error: {e:#}");
+                let _ = writeln!(err, "Error: {}", escaped_error(&e));
                 return 1;
             }
         };
@@ -293,6 +293,16 @@ fn resolve_schema_path(
 /// (explicit path) or a warning (auto-detected).
 ///
 /// # Errors
+/// The text of an exception upstream lets escape: the last line of its traceback for an
+/// [`ImportError`] (`FileNotFoundError: ...`, `urllib.error.HTTPError: ...`), the error chain
+/// otherwise.
+fn escaped_error(e: &anyhow::Error) -> String {
+    match e.root_cause().downcast_ref::<ImportError>() {
+        Some(import) => import.py_line(),
+        None => format!("{e:#}"),
+    }
+}
+
 /// An [`ImportError`], which upstream raises later, outside the `try` (see
 /// [`semantic_messages`]).
 fn resolve_schemaview(
@@ -365,7 +375,7 @@ fn validate_spec_merged(
         Ok(m) => m,
         Err(e) => {
             // Upstream lets the exception (an import that cannot be loaded) escape.
-            let _ = writeln!(err, "Error: {e:#}");
+            let _ = writeln!(err, "Error: {}", escaped_error(&e));
             return 1;
         }
     };

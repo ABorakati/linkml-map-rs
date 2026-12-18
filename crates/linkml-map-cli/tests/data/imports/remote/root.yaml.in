@@ -1,0 +1,9 @@
+id: https://example.org/remote-root
+name: remote_root
+prefixes:
+  linkml: https://w3id.org/linkml/
+  rem: {base}/sub/
+default_range: string
+imports:
+  - linkml:types
+  - {import}

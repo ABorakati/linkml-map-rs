@@ -183,7 +183,8 @@ impl SchemaViewProvider {
     ///
     /// Local imports resolve as upstream's `SchemaView` resolves them: relative to the
     /// importing schema's file, with `.yaml` appended, CURIEs expanded through the schemas'
-    /// prefixes (see [`imports`]). `linkml:` imports are not read; remote ones fail.
+    /// prefixes (see [`imports`]); `linkml:` imports read the vendored metamodel schemas, and
+    /// `http(s):` ones are fetched.
     pub fn load_from_path(path: &Path) -> anyhow::Result<Self> {
         Self::load_from_path_with_patch(path, None)
     }
@@ -273,6 +274,7 @@ impl SchemaViewProvider {
 
 /// A schema definition as loaded, before `default_curi_maps` and builtin imports are merged in,
 /// with the declaration order the backend's hash maps lose.
+#[derive(Clone)]
 struct LoadedSchema {
     schema: linkml_meta::SchemaDefinition,
     /// Its `prefixes` keys in declaration order (`SchemaDefinition.prefixes` is a `HashMap`).
@@ -418,22 +420,21 @@ fn own_prefixes(schema: &linkml_meta::SchemaDefinition, order: &[String]) -> Vec
 
 // ── builtin prefix resolution (default_curi_maps + builtin `linkml:` imports) ────
 //
-// The vendored `linkml_schemaview` backend never reads `default_curi_maps`, and it cannot load
-// the builtin `linkml:` schemas (`linkml:types` etc.). Its `converter_from_schemas`
-// (identifier.rs) only registers prefixes declared inline under `schema.prefixes`, plus a
-// hardcoded `rdfs`/`rdf`/`dcterms` fallback, so `add_schema` fails with
-// `CurieError(NotFound("schema"))` on a `slot_uri: schema:...` whose prefix only
-// `default_curi_maps: [semweb_context]` or `imports: [linkml:types]` supplies (see
+// The vendored `linkml_schemaview` backend never reads `default_curi_maps`, and it does not
+// resolve imports. Its `converter_from_schemas` (identifier.rs) only registers prefixes declared
+// inline under `schema.prefixes`, plus a hardcoded `rdfs`/`rdf`/`dcterms` fallback, so
+// `add_schema` fails with `CurieError(NotFound("schema"))` on a `slot_uri: schema:...` whose
+// prefix only `default_curi_maps: [semweb_context]` or `imports: [linkml:types]` supplies (see
 // `tests/golden/flattening`).
 //
-// Upstream needs neither to load a schema; it reads them in `SchemaView.namespaces()`
-// (`utils/schemaview.py` L610-625), which `expand_curie` uses: the root schema's
-// `default_curi_maps` through `Namespaces.add_prefixmap` (which adds a prefix only
-// `elif k not in self`), then the `prefixes` of every schema in `schema_map`, the shipped
-// `types.yaml` included, each replacing an earlier binding. `imports::resolve` rebuilds that
-// mapping, and also hands the backend every prefix any loaded schema declares or brings in, so
-// that indexing succeeds. `linkml_map_core::schema::imports` holds the builtin contributions
-// (`builtin_curi_map`, `builtin_import_prefixes`).
+// Upstream reads them in `SchemaView.namespaces()` (`utils/schemaview.py` L610-625), which
+// `expand_curie` uses: the root schema's `default_curi_maps` through `Namespaces.add_prefixmap`
+// (which adds a prefix only `elif k not in self`), then the `prefixes` of every schema in
+// `schema_map`, the shipped `types.yaml` included, each replacing an earlier binding.
+// `imports::resolve` loads the closure (the `linkml:` schemas from the vendored copies), rebuilds
+// that mapping, and also hands the backend every prefix any loaded schema declares or brings in,
+// so that indexing succeeds. `linkml_map_core::schema::imports::builtin_curi_map` holds the
+// `default_curi_maps` contribution.
 
 fn normalise_python_compatible_metaslots(value: &mut serde_json::Value, in_examples: bool) {
     match value {
@@ -759,38 +760,21 @@ impl SchemaViewProvider {
         names
     }
 
-    /// Collect all type names across all loaded schemas, and the types of `linkml:types` when
-    /// a schema imports a builtin `linkml:` schema.
+    /// The type names of the merged imports closure.
     ///
     /// PARITY: `SchemaView.all_types()` is `_get_dict(TYPES, imports=True)` over the imports
-    /// closure, and every builtin `linkml:` schema (`linkml:types`, `linkml:meta`, ...) is
-    /// `linkml:types` or imports it. The backend does not load builtin imports, so their types
-    /// are added by name; without such an import, `string` is no type (upstream `map_object`
-    /// then looks a class derivation up for it).
+    /// closure, so the builtin types are types exactly when the closure holds `linkml:types`
+    /// (every other builtin `linkml:` schema imports it), read from its `types.yaml`. Without
+    /// it, `string` is no type (upstream `map_object` then looks a class derivation up for it).
     fn all_type_names_internal(&self) -> Vec<String> {
         let mut names = Vec::new();
-        let mut imports_builtin_types = false;
         self.sv.with_schema_definitions(|schemas| {
             for schema in schemas.values() {
                 if let Some(types) = &schema.types {
-                    for name in types.keys() {
-                        names.push(name.clone());
-                    }
+                    names.extend(types.keys().cloned());
                 }
-                imports_builtin_types |= schema
-                    .imports
-                    .iter()
-                    .flatten()
-                    .any(|import| is_builtin_linkml_import(import));
             }
         });
-        if imports_builtin_types {
-            for name in linkml_map_core::schema::LINKML_BUILTIN_TYPES {
-                if !names.iter().any(|n| n == name) {
-                    names.push(name.to_owned());
-                }
-            }
-        }
         names
     }
 
@@ -840,13 +824,10 @@ impl SchemaViewProvider {
         } else if is_type {
             RangeKind::Type(range_name.to_owned())
         } else {
-            // Well-known built-in scalar types from linkml:types that won't be in
-            // the schema definitions when the import isn't loaded.
-            if is_builtin_type(range_name) {
-                RangeKind::Type(range_name.to_owned())
-            } else {
-                RangeKind::None
-            }
+            // PARITY: a builtin name such as `integer` is a type only when the imports closure
+            // holds `linkml:types` (`range in sv.all_types()` upstream); without it, it is
+            // nothing, so values of the slot are neither coerced nor read as numbers.
+            RangeKind::None
         }
     }
 
@@ -1294,57 +1275,6 @@ impl SchemaProvider for SchemaViewProvider {
 }
 
 // ── Built-in type recognition ─────────────────────────────────────────────────
-
-/// Whether `import` names one of the schemas `linkml_runtime` ships under the `linkml:` prefix
-/// (`linkml_model/model/schema/*.yaml`), each of which is `linkml:types` or imports it.
-fn is_builtin_linkml_import(import: &str) -> bool {
-    import.strip_prefix("linkml:").is_some_and(|name| {
-        matches!(
-            name,
-            "types"
-                | "annotations"
-                | "array"
-                | "datasets"
-                | "extensions"
-                | "mappings"
-                | "meta"
-                | "units"
-                | "validation"
-        )
-    })
-}
-
-/// Returns `true` for well-known LinkML built-in scalar type names that appear
-/// in `linkml:types` but may not be loaded when imports aren't resolved.
-fn is_builtin_type(name: &str) -> bool {
-    matches!(
-        name,
-        "string"
-            | "integer"
-            | "boolean"
-            | "float"
-            | "double"
-            | "decimal"
-            | "time"
-            | "date"
-            | "datetime"
-            | "date_or_datetime"
-            | "uriorcurie"
-            | "curie"
-            | "uri"
-            | "ncname"
-            | "objectidentifier"
-            | "nodeidentifier"
-            | "jsonpointer"
-            | "jsonpath"
-            | "sparqlpath"
-            | "int"
-            | "Bool"
-            | "Curie"
-            | "Uri"
-            | "Uriorcurie"
-    )
-}
 
 // ── Tests ──────────────────────────────────────────────────────────────────────
 

@@ -1,0 +1,9 @@
+id: https://example.org/spec
+class_derivations:
+  Agent:
+    populated_from: Person
+    slot_derivations:
+      label:
+        populated_from: name
+      cm:
+        populated_from: close_mappings

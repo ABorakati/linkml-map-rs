@@ -48,11 +48,21 @@ The replay test is `crates/linkml-map-cli/tests/derive_schema_upstream_parity.rs
 
 ## Remaining divergences
 
-- `linkml:*` imports are empty stand-in schemas carrying only `linkml:types`' prefixes (upstream loads
-  the bundled metamodel files; `linkml:types` has no classes, slots or enums, so this only matters for
-  `linkml:meta` and friends). Remote (`http(s):`) imports are not fetched and fail with an error.
-  Relative file, `file:` URL and CURIE-mapped imports resolve as `SchemaView.imports_closure` does
-  (`crates/linkml-map-core/src/schema/imports.rs`, shared with `map-data` and `validate-spec`).
+- Imports resolve as `SchemaView.imports_closure` does (`crates/linkml-map-core/src/schema/imports.rs`,
+  shared with `map-data` and `validate-spec`): relative files, `file:` URLs, CURIE-mapped imports,
+  `http(s):` URLs (fetched as `hbreader` fetches them) and the `linkml:` metamodel schemas, which are
+  vendored from `linkml-runtime` 1.12.1 (`crates/linkml-map-core/src/schema/linkml_model/`), so a
+  metamodel class or slot can be `populated_from` and is copied as upstream copies it. Remaining:
+  - `https:` certificates are verified; `hbreader` uses an unverified SSL context, so upstream also
+    accepts a self-signed or mismatched certificate. A failed fetch's `URLError` reason (other than a
+    refused connection or an unknown host) and PyYAML's error text for an import `hbreader` takes
+    for inline data are worded differently.
+  - An `importmap` is not supported: no `linkml-map` 0.6.0 code path passes one to `SchemaView`
+    (`cli/cli.py` L379, L494, L575, L622, L650; `transformer/transformer.py` L225-262;
+    `session.py`; `utils/multi_file_transformer.py` L176), so only the default
+    `{"linkml:": SCHEMA_DIRECTORY}` applies.
+  - Invalid imports are rejected with upstream's `ValueError: <import> is not a valid URI or CURIE`
+    by an approximation of `URIorCURIE.is_valid` (`schema::imports::is_uri_or_curie`).
 - Schemas are parsed as YAML 1.2 (`serde_yaml_ng`); PyYAML's 1.1 scalars (`yes`/`no`, unquoted
   dates) can differ.
 - Unknown fields in a spec are ignored; pydantic rejects them (`extra_forbidden`), so upstream

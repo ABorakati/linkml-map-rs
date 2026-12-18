@@ -1,0 +1,2 @@
+spec_inv.yaml:
+  class_derivations[Agent].slot_derivations[sl]: [error] Source slot 'slot_uri' (populated_from) not found on source class

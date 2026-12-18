@@ -1,0 +1,125 @@
+name: s-derived
+id: https://ex.org/s-derived
+imports:
+- linkml:meta
+prefixes:
+  linkml:
+    prefix_prefix: linkml
+    prefix_reference: https://w3id.org/linkml/
+  ex:
+    prefix_prefix: ex
+    prefix_reference: https://ex.org/
+default_prefix: https://ex.org/s-derived/
+default_range: string
+classes:
+  Agent:
+    name: Agent
+    attributes:
+      name:
+        name: name
+        description: the unique name of the element within the context of the schema.  Name
+          is combined with the default prefix to form the globally unique subject
+          of the target class.
+        in_subset:
+        - SpecificationSubset
+        - OwlProfile
+        - MinimalSubset
+        - BasicSubset
+        - RelationalModelProfile
+        - ObjectOrientedProfile
+        see_also:
+        - https://en.wikipedia.org/wiki/Data_element_name
+        - https://linkml.io/linkml/faq/modeling.html#why-are-my-class-names-translated-to-camelcase
+        aliases:
+        - short name
+        - unique name
+        exact_mappings:
+        - schema:name
+        rank: 1
+        domain: element
+        slot_uri: rdfs:label
+        identifier: true
+      description:
+        name: description
+        range: integer
+      age:
+        name: age
+        range: integer
+      slot_uri:
+        name: slot_uri
+        description: URI of the class that provides a semantic interpretation of the
+          slot in a linked data context. The URI may come from any namespace and may
+          be shared between schemas.
+        comments:
+        - Assigning slot_uris can provide additional hooks for interoperation, indicating
+          a common conceptual model
+        - To use a URI or CURIE as a range, create a class with the URI or CURIE as
+          the class_uri
+        in_subset:
+        - SpecificationSubset
+        - BasicSubset
+        see_also:
+        - linkml:definition_uri
+        - https://linkml.io/linkml/schemas/uris-and-mappings.html
+        aliases:
+        - public ID
+        rank: 2
+        domain: slot_definition
+        ifabsent: slot_curie
+        range: uriorcurie
+    tree_root: true
+  Elem:
+    name: Elem
+    description: A named element in the model
+    in_subset:
+    - BasicSubset
+    see_also:
+    - https://en.wikipedia.org/wiki/Data_element
+    aliases:
+    - data element
+    - object
+    abstract: true
+    attributes:
+      name:
+        name: name
+        description: the unique name of the element within the context of the schema.  Name
+          is combined with the default prefix to form the globally unique subject
+          of the target class.
+        in_subset:
+        - SpecificationSubset
+        - OwlProfile
+        - MinimalSubset
+        - BasicSubset
+        - RelationalModelProfile
+        - ObjectOrientedProfile
+        see_also:
+        - https://en.wikipedia.org/wiki/Data_element_name
+        - https://linkml.io/linkml/faq/modeling.html#why-are-my-class-names-translated-to-camelcase
+        aliases:
+        - short name
+        - unique name
+        exact_mappings:
+        - schema:name
+        rank: 1
+        domain: element
+        slot_uri: rdfs:label
+        identifier: true
+      aliases:
+        name: aliases
+        description: Alternate names/labels for the element. These do not alter the
+          semantics of the schema, but may be useful to support search and alignment.
+        comments:
+        - not be confused with the metaslot alias.
+        in_subset:
+        - BasicSubset
+        aliases:
+        - synonyms
+        - alternate names
+        - alternative labels
+        - designations
+        exact_mappings:
+        - schema:alternateName
+        domain: element
+        slot_uri: skos:altLabel
+        range: string
+        multivalued: true

@@ -1,0 +1,8 @@
+id: https://ex.org/s
+name: s
+default_range: string
+classes:
+  A:
+    attributes:
+      x:
+        range: integer

@@ -22,6 +22,14 @@ num-bigint = { workspace = true }
 num-complex = { workspace = true }
 num-integer = { workspace = true }
 num-traits = { workspace = true }
+# `http(s):` schema imports (`schema::imports::fetch_url`), as upstream's `hbreader` fetches them.
+# Already in the lockfile (DuckDB's build script uses it); no gzip, as `urllib` asks for none.
+ureq = { version = "3.6", default-features = false, features = ["rustls"], optional = true }
+
+[features]
+default = ["remote-imports"]
+# Fetch `http(s):` imports of a schema over the network; without it they fail with an error.
+remote-imports = ["dep:ureq"]
 
 [dev-dependencies]
 proptest = { workspace = true }

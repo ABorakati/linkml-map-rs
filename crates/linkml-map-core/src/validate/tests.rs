@@ -302,8 +302,11 @@ fn is_a_unresolved_skipped_without_target_schema() {
 
 /// `Measurement{id, subject_id, method}` ⋈ `Reading{id, subject_id, score}` on
 /// the shared non-id `subject_id` (pick_join_key resolvable).
+/// Upstream's `JOINABLE_SCHEMA`, which imports `linkml:types` (the types this module uses).
 fn joinable_schema() -> InMemorySchema {
     InMemorySchemaBuilder::new()
+        .add_type("string")
+        .add_type("integer")
         .add_class(class("Measurement"))
         .add_slot("Measurement", slot("id", true, false))
         .add_slot("Measurement", slot("subject_id", false, false))

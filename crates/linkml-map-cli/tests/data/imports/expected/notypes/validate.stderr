@@ -1,0 +1,2 @@
+spec_range.yaml:
+  class_derivations[B].slot_derivations[y]: [warning] range 'string' is not a type, class or enum in the source or target schema

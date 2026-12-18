@@ -15,14 +15,16 @@
 //! patch is applied before the walk (`Transformer._apply_source_schema_patches` runs before
 //! anything reads the closure).
 //!
-//! `linkml:` imports stay stand-ins: `linkml:types` carries the prefixes of the shipped
-//! `types.yaml`, and every other builtin schema imports it; their types are added by name
-//! elsewhere (`SchemaViewProvider::all_type_names_internal`).
+//! A `linkml:` import is read from the copy of `linkml_runtime`'s metamodel schemas this port
+//! vendors (`linkml_map_core::schema::imports::builtin_schema_text`), as upstream reads its own
+//! installed copy, and goes through the same closure walk and merge as any other import.
+
+use std::sync::OnceLock;
 
 use linkml_map_core::schema::imports::{
     BUILTIN_LINKML_SCHEMAS, ImportLoader, MappedImport, SchemaSource, builtin_curi_map,
-    builtin_import_prefixes, dirname, imports_closure, is_absolute_path, map_import, py_os_error,
-    schema_source, uri_for,
+    builtin_schema_text, dirname, exception_class, fetch_url, imports_closure, inline_data_error,
+    is_absolute_path, map_import, missing_builtin_error, py_os_error, schema_source, uri_for,
 };
 
 use crate::{LoadedSchema, SlotOrder, load_schema_definition_from_str, own_prefixes, push_new};
@@ -38,23 +40,14 @@ use crate::{LoadedSchema, SlotOrder, load_schema_definition_from_str, own_prefix
 pub struct ImportError(pub String);
 
 impl ImportError {
-    /// The last line of upstream's traceback: `Type: message` for the `OSError` an
-    /// unreadable import raises (`[Errno 2] ...` is a `FileNotFoundError`), the bare
-    /// message otherwise.
+    /// The last line of upstream's traceback: `Type: message` when the message is one whose
+    /// exception class is known (`exception_class`: the `OSError` of an unreadable import,
+    /// `urllib`'s errors for a remote one, a `ValueError`), the bare message otherwise.
     pub fn py_line(&self) -> String {
-        let class = match self
-            .0
-            .strip_prefix("[Errno ")
-            .and_then(|m| m.split_once(']'))
-        {
-            Some(("2", _)) => "FileNotFoundError",
-            Some(("13", _)) => "PermissionError",
-            Some(("21", _)) => "IsADirectoryError",
-            Some(("20", _)) => "NotADirectoryError",
-            Some(_) => "OSError",
-            None => return self.0.clone(),
-        };
-        format!("{class}: {}", self.0)
+        match exception_class(&self.0) {
+            Some(class) => format!("{class}: {}", self.0),
+            None => self.0.clone(),
+        }
     }
 }
 
@@ -131,7 +124,7 @@ impl Loader {
     /// `SchemaView.load_import(imp, from_schema)` (schemaview.py L346-389).
     fn load_import(&mut self, imp: &str, from_key: &str) -> Result<Entry, ImportError> {
         let sname = match self.map_import(imp)? {
-            MappedImport::Builtin(name) => return builtin_stand_in(&name),
+            MappedImport::Builtin(name) => return builtin_schema(&name),
             MappedImport::Location(sname) => sname,
         };
         let from_source = self
@@ -142,30 +135,29 @@ impl Loader {
             Some(source_file) if !is_absolute_path(&sname) => Some(dirname(source_file)),
             _ => None,
         };
-        let (path, source_file) = match schema_source(&sname, base_dir) {
-            SchemaSource::File(path) => (path.clone(), path),
+        let (text, location) = match schema_source(&sname, base_dir) {
+            SchemaSource::File(path) => {
+                let text = std::fs::read_to_string(&path)
+                    .map_err(|e| ImportError(py_os_error(&e, &path)))?;
+                (text, path)
+            }
             SchemaSource::Url(url) => match url.strip_prefix("file://") {
                 // `urlopen` reads a `file:` URL from the local file system.
-                Some(path) => (path.to_owned(), url),
-                // PARITY (divergence): upstream fetches the schema over the network; this
-                // port does not.
+                Some(path) => {
+                    let text = std::fs::read_to_string(path)
+                        .map_err(|e| ImportError(py_os_error(&e, path)))?;
+                    (text, url)
+                }
                 None => {
-                    return Err(ImportError(format!(
-                        "cannot load import {imp} from {url}: remote imports are not supported"
-                    )));
+                    let fetched = fetch_url(&url).map_err(ImportError)?;
+                    (fetched.text, fetched.url)
                 }
             },
-            SchemaSource::Data(text) => {
-                // `hbreader` parses such a string as the YAML document itself.
-                return Err(ImportError(format!(
-                    "import {imp}: {text:?} is not a schema"
-                )));
-            }
+            SchemaSource::Data(text) => return Err(ImportError(inline_data_error(&text))),
         };
-        let text =
-            std::fs::read_to_string(&path).map_err(|e| ImportError(py_os_error(&e, &path)))?;
         let loaded = load_schema_definition_from_str(&text)
-            .map_err(|e| ImportError(format!("loading import {imp} from {path}: {e}")))?;
+            .map_err(|e| ImportError(format!("loading import {imp} from {location}: {e}")))?;
+        let source_file = location;
         Ok(Entry {
             loaded,
             source_file: Some(source_file),
@@ -214,40 +206,38 @@ impl ImportLoader for Loader {
             .and_then(|e| e.loaded.schema.imports.clone())
             .unwrap_or_default()
     }
+
+    fn invalid_import(&self, message: String) -> ImportError {
+        ImportError(message)
+    }
 }
 
 /// A builtin `linkml:` schema, which upstream reads from `linkml_runtime`'s own copy.
-fn builtin_stand_in(name: &str) -> Result<Entry, ImportError> {
-    if !BUILTIN_LINKML_SCHEMAS.contains(&name) {
-        return Err(ImportError(format!(
-            "[Errno 2] No such file or directory: '<linkml_runtime>/linkml_model/model/schema/{name}.yaml'"
-        )));
-    }
-    let prefixes: serde_json::Map<String, serde_json::Value> =
-        builtin_import_prefixes(&format!("linkml:{name}"))
-            .unwrap_or_default()
-            .iter()
-            .map(|(p, r)| {
-                (
-                    (*p).to_owned(),
-                    serde_json::json!({"prefix_prefix": p, "prefix_reference": r}),
-                )
-            })
-            .collect();
-    let mut doc = serde_json::json!({
-        "id": format!("https://w3id.org/linkml/{name}"),
-        "name": name,
-        "prefixes": prefixes,
+///
+/// Each one is parsed at most once per process, the first time a schema imports it: most
+/// schemas import only `linkml:types` (7 KB), and only those importing `linkml:meta` pay for
+/// its 100 KB.
+///
+/// Upstream's `source_file` for it is the file's path in the installed package; it is only
+/// read to resolve the schema's own imports, which are all `linkml:` CURIEs, so `None` here
+/// resolves them the same way.
+fn builtin_schema(name: &str) -> Result<Entry, ImportError> {
+    static PARSED: [OnceLock<Result<LoadedSchema, String>>; BUILTIN_LINKML_SCHEMAS.len()] =
+        [const { OnceLock::new() }; BUILTIN_LINKML_SCHEMAS.len()];
+    let Some(index) = BUILTIN_LINKML_SCHEMAS.iter().position(|n| *n == name) else {
+        return Err(ImportError(missing_builtin_error(name)));
+    };
+    let parsed = PARSED[index].get_or_init(|| {
+        let text = builtin_schema_text(name).unwrap_or_default();
+        load_schema_definition_from_str(text).map_err(|e| format!("linkml:{name}: {e}"))
     });
-    if name != "types" {
-        doc["imports"] = serde_json::json!(["linkml:types"]);
+    match parsed {
+        Ok(loaded) => Ok(Entry {
+            loaded: loaded.clone(),
+            source_file: None,
+        }),
+        Err(e) => Err(ImportError(e.clone())),
     }
-    let loaded = load_schema_definition_from_str(&doc.to_string())
-        .map_err(|e| ImportError(format!("linkml:{name}: {e}")))?;
-    Ok(Entry {
-        loaded,
-        source_file: None,
-    })
 }
 
 /// The root schema and its imports closure, merged.
@@ -339,11 +329,6 @@ fn merge(loader: &Loader, closure: &[String], namespaces: Vec<(String, String)>)
         }
         for map_name in s.default_curi_maps.iter().flatten() {
             for (p, r) in builtin_curi_map(map_name).unwrap_or_default() {
-                add(p, r);
-            }
-        }
-        for import in s.imports.iter().flatten() {
-            for (p, r) in builtin_import_prefixes(import).unwrap_or_default() {
                 add(p, r);
             }
         }

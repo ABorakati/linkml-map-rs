@@ -61,6 +61,10 @@ impl imports::ImportLoader for ClosureWalk<'_> {
             .map(|l| l.borrow().iter().map(Node::py_str).collect())
             .unwrap_or_default()
     }
+
+    fn invalid_import(&self, message: String) -> Self::Error {
+        super::metamodel::MetamodelError(message)
+    }
 }
 
 /// Parse YAML text with the loader upstream uses for schemas.
@@ -72,6 +76,12 @@ fn parse_yaml(text: &str) -> MetamodelResult<Value> {
         .map_err(|e| super::metamodel::MetamodelError(format!("parsing schema YAML: {e}")))?;
     serde_json::from_value(json)
         .map_err(|e| super::metamodel::MetamodelError(format!("parsing schema YAML: {e}")))
+}
+
+/// The text of a local schema file, failing with the `OSError` text upstream raises.
+fn read_schema_file(path: &str) -> MetamodelResult<String> {
+    std::fs::read_to_string(path)
+        .map_err(|e| super::metamodel::MetamodelError(imports::py_os_error(&e, path)))
 }
 
 /// `YAMLLoader().load(path, target_class=SchemaDefinition)` followed by
@@ -180,29 +190,13 @@ impl SchemaView {
     ) -> MetamodelResult<Shared<Object>> {
         let sname = match self.map_import(imp)? {
             imports::MappedImport::Builtin(name) => {
-                // PARITY (divergence): upstream loads `linkml_runtime`'s bundled copy of the
-                // metamodel schema. Only `linkml:types` is common in practice and it has no
-                // classes, slots or enums, so an empty schema of that name (with its prefixes)
-                // is equivalent for everything SchemaMapper reads.
-                if !imports::BUILTIN_LINKML_SCHEMAS.contains(&name.as_str()) {
-                    return err(format!(
-                        "[Errno 2] No such file or directory: '<linkml_runtime>/linkml_model/model/schema/{name}.yaml'"
-                    ));
-                }
-                let prefixes: IndexMap<String, Node> =
-                    imports::builtin_import_prefixes(&format!("linkml:{name}"))
-                        .unwrap_or_default()
-                        .iter()
-                        .map(|(p, r)| ((*p).to_owned(), Node::str(*r)))
-                        .collect();
-                return Ok(Rc::new(RefCell::new(Object::new(
-                    "SchemaDefinition",
-                    vec![
-                        ("id", Node::str(format!("https://w3id.org/linkml/{name}"))),
-                        ("name", Node::str(name)),
-                        ("prefixes", Node::dict(prefixes)),
-                    ],
-                )?)));
+                // `SCHEMA_DIRECTORY/<name>.yaml`: the metamodel schema `linkml_runtime` ships,
+                // vendored here. Its own imports are all `linkml:` CURIEs, so the `source_file`
+                // upstream records (the file's path in the installed package) is never read.
+                let Some(text) = imports::builtin_schema_text(&name) else {
+                    return err(imports::missing_builtin_error(&name));
+                };
+                return load_schema_text(text, None);
             }
             imports::MappedImport::Location(sname) => sname,
         };
@@ -212,22 +206,20 @@ impl SchemaView {
             }
             _ => None,
         };
-        let (path, source_file) = match imports::schema_source(&sname, base_dir) {
-            imports::SchemaSource::File(path) => (path.clone(), path),
+        let (text, source_file) = match imports::schema_source(&sname, base_dir) {
+            imports::SchemaSource::File(path) => (read_schema_file(&path)?, path),
             imports::SchemaSource::Url(url) => match url.strip_prefix("file://") {
-                Some(path) => (path.to_owned(), url),
+                Some(path) => (read_schema_file(path)?, url),
                 None => {
-                    return err(format!(
-                        "cannot resolve import {imp} ({url}): remote imports are not supported"
-                    ));
+                    let fetched =
+                        imports::fetch_url(&url).map_err(super::metamodel::MetamodelError)?;
+                    (fetched.text, fetched.url)
                 }
             },
             imports::SchemaSource::Data(text) => {
-                return err(format!("import {imp}: {text:?} is not a schema"));
+                return err(imports::inline_data_error(&text));
             }
         };
-        let text = std::fs::read_to_string(&path)
-            .map_err(|e| super::metamodel::MetamodelError(imports::py_os_error(&e, &path)))?;
         load_schema_text(&text, Some(&source_file))
     }
 

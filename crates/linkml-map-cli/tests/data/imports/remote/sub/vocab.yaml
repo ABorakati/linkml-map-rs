@@ -1,0 +1,7 @@
+id: https://example.org/remote-vocab
+name: remote_vocab
+enums:
+  Colour:
+    permissible_values:
+      red: {}
+      blue: {}

@@ -1,0 +1,17 @@
+id: https://example.org/meta-target
+name: meta_target
+prefixes:
+  linkml: https://w3id.org/linkml/
+default_range: string
+imports:
+- linkml:meta
+classes:
+  Agent:
+    attributes:
+      label: {}
+      d:
+        range: integer
+      em:
+        multivalued: true
+      older:
+        range: float

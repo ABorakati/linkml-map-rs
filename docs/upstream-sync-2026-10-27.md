@@ -386,8 +386,11 @@ Remaining, not modelled:
   paths (`org_id.name`, through the `ObjectIndex`) are resolved.
 - A nested derivation with a different `populated_from` and no join spec raises upstream
   (`no implicit join could be synthesized`); Rust derives it from the parent row.
-- A target schema without `imports: linkml:types` has no `integer` etc. upstream, so nothing is
-  coerced; the schemaview backend treats builtin type names as types regardless.
+- ~~A target schema without `imports: linkml:types` has no `integer` etc. upstream, so nothing is
+  coerced; the schemaview backend treats builtin type names as types regardless.~~ Closed (port/meta):
+  the builtin types come from the vendored `types.yaml` through the imports closure only, so without
+  the import nothing coerces, no CSV column is numeric, and `validate-spec` reports `range: string`
+  as unknown (`crates/linkml-map-cli/tests/metamodel_imports_cli.rs`).
 - Rows of a joined TSV/CSV table: upstream's `LookupIndex` parses *every* digit-bearing string cell
   with `int()` then `float()` (`_parse_numeric`); Rust coerces only columns whose schema range is
   numeric.

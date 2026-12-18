@@ -1,0 +1,25 @@
+name: remote_root-derived
+id: https://example.org/remote-root-derived
+imports:
+- linkml:types
+- {base}/sub/person
+prefixes:
+  linkml:
+    prefix_prefix: linkml
+    prefix_reference: https://w3id.org/linkml/
+  rem:
+    prefix_prefix: rem
+    prefix_reference: {base}/sub/
+default_prefix: https://example.org/remote-root-derived/
+default_range: string
+classes:
+  Agent:
+    name: Agent
+    attributes:
+      id:
+        name: id
+        identifier: true
+      colour:
+        name: colour
+        range: Colour
+    tree_root: true

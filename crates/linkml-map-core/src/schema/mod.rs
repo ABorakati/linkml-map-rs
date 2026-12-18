@@ -773,31 +773,6 @@ impl SchemaProvider for InMemorySchema {
     }
 }
 
-/// The types defined by `linkml:types`, in its declaration order. Every builtin `linkml:` schema
-/// imports it, so `SchemaView.all_types()` lists them for a schema that imports any of those.
-// gate:internal — provider helper, not part of the binding-consumed surface.
-pub const LINKML_BUILTIN_TYPES: [&str; 19] = [
-    "string",
-    "integer",
-    "boolean",
-    "float",
-    "double",
-    "decimal",
-    "time",
-    "date",
-    "datetime",
-    "date_or_datetime",
-    "uriorcurie",
-    "curie",
-    "uri",
-    "ncname",
-    "objectidentifier",
-    "nodeidentifier",
-    "jsonpointer",
-    "jsonpath",
-    "sparqlpath",
-];
-
 /// The built-in datatypes a range can be coerced to.
 const COERCIBLE_TYPES: [&str; 5] = ["integer", "float", "decimal", "string", "boolean"];
 
@@ -812,10 +787,9 @@ const COERCIBLE_TYPES: [&str; 5] = ["integer", "float", "decimal", "string", "bo
 // binding-consumed.
 pub fn coercible_datatype(sv: &dyn SchemaProvider, range: Option<&str>) -> Option<&'static str> {
     let range = range?;
-    // PARITY: Python tests `range_name in sv.all_types()`. Providers that do not
-    // load the `linkml:types` import (the schemaview backend) don't list the
-    // built-in types, so the coercible built-ins are accepted by name too.
-    if !COERCIBLE_TYPES.contains(&range) && !sv.has_type(range) {
+    // PARITY: `range_name not in sv.all_types()`: the built-in types are types only when the
+    // schema's imports closure holds `linkml:types`, so without that import nothing coerces.
+    if !sv.has_type(range) {
         return None;
     }
     sv.type_ancestors(range)

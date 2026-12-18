@@ -1,0 +1,1 @@
+urllib.error.HTTPError: HTTP Error 404: {base}/sub/nothere.yaml

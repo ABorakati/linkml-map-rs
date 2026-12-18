@@ -1,0 +1,24 @@
+id: https://example.org/meta-user
+name: meta_user
+prefixes:
+  linkml: https://w3id.org/linkml/
+  ex: https://example.org/
+default_prefix: ex
+default_range: string
+imports:
+- linkml:meta
+classes:
+  Person:
+    tree_root: true
+    slots:
+    - name
+    - description
+    attributes:
+      age:
+        range: integer
+  Other:
+    attributes:
+      close-mappings: {}
+slots:
+  description:
+    range: integer

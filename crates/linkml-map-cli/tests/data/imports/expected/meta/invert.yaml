@@ -1,0 +1,22 @@
+class_derivations:
+- name: Person
+  populated_from: Agent
+  slot_derivations:
+    name:
+      name: name
+      populated_from: label
+    description:
+      name: description
+      populated_from: d
+    slot_uri:
+      name: slot_uri
+      populated_from: sl
+- name: class_definition
+  populated_from: E
+  slot_derivations:
+    name:
+      name: name
+      populated_from: n
+    is_a:
+      name: is_a
+      populated_from: isa

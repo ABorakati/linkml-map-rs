@@ -77,9 +77,11 @@ mismatch; so did the general differential run (`tests/differential/run.sh --fuzz
 * The target schema's side of the pre-flight check is not reproduced: upstream loads it when the spec's
   `target_schema` names a path that exists relative to the working directory, and its `class_induced_slots`
   failures would end the run.
-* `SchemaView` imports: local files, `file:` URLs, CURIE-mapped imports and the `linkml:` metamodel imports
-  resolve in upstream's `imports_closure` order, with its `FileNotFoundError` / `ValueError` text (as for
-  `derive-schema`); remote (`http(s):`) imports are not fetched, and an `importmap` is not supported.
+* `SchemaView` imports: local files, `file:` URLs, CURIE-mapped imports, `http(s):` URLs and the `linkml:`
+  metamodel schemas (vendored from `linkml-runtime` 1.12.1) resolve in upstream's `imports_closure` order,
+  with its `FileNotFoundError` / `ValueError` / `urllib.error.HTTPError` text (as for `derive-schema`, whose
+  notes list what remains: `https:` certificates are verified, and no `importmap` is supported because no
+  `linkml-map` code path passes one).
 * Schemas are read as YAML 1.2 (`derive-schema` shares this).
 * `str.isalnum()` vs Rust `char::is_alphanumeric` for the `\w` test on exotic combining marks.
 * The inverter is not exposed to Python: upstream's `linkml_map/__init__.py` exports only `ObjectTransformer` and

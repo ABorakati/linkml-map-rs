@@ -1,0 +1,22 @@
+id: https://example.org/src_common
+name: src_common
+prefixes:
+  linkml: https://w3id.org/linkml/
+  ex: https://example.org/src_common/
+default_prefix: ex
+imports: []
+enums:
+  Kind:
+    permissible_values:
+      A: {}
+      B: {}
+  Status:
+    permissible_values:
+      A: {}
+      B: {}
+types:
+  MyStr:
+    typeof: string
+    description: a string type
+  MyInt:
+    typeof: integer

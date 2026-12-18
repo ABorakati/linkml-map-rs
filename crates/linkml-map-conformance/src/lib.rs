@@ -235,7 +235,7 @@ fn collect_yaml_files(dir: &Path) -> Vec<PathBuf> {
 /// tolerant in-memory fallback existed only for schemas whose standard CURIE maps
 /// (`default_curi_maps: [semweb_context]`) / builtin `linkml:` imports the
 /// backend couldn't resolve, and `linkml-map-schemaview` now resolves those
-/// before `add_schema` (see `resolve_default_curi_maps`). Schemas that still fail
+/// before `add_schema` (it loads the `linkml:` schemas from vendored copies). Schemas that still fail
 /// to load for other reasons (e.g. the biolink metamodel) yield an `Err`, which
 /// the caller turns into a documented SKIP — same as before.
 fn load_source_schema(hint_path: &Path) -> anyhow::Result<SchemaViewProvider> {

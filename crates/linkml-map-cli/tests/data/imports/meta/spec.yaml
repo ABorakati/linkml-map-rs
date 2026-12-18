@@ -1,0 +1,12 @@
+class_derivations:
+  Agent:
+    populated_from: Person
+    slot_derivations:
+      label:
+        populated_from: name
+      d:
+        populated_from: description
+      em:
+        populated_from: exact_mappings
+      a:
+        expr: "{age} + 1"

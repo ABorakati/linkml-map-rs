@@ -1,0 +1,13 @@
+class_derivations:
+  Agent:
+    populated_from: Person
+    slot_derivations:
+      name: {}
+      description: {}
+      age: {}
+      slot_uri: {}
+  Elem:
+    populated_from: element
+    slot_derivations:
+      name: {}
+      aliases: {}

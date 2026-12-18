@@ -14,6 +14,8 @@ directory leaves a reference as its bare identifier.
 ``imports`` (outside ``ALL_FEATS``) splits the source schema, and sometimes the target schema, over local files the root schema
 ``imports`` (beside it, or under ``lib/`` with a second level of import), with decoy definitions in the imported files that the
 importing schema's own must override (``SchemaView._get_dict``: later schemas in ``imports_closure`` win, the root last).
+Its root schemas import ``linkml:types``, or ``linkml:meta`` (the metamodel's classes and slots join the closure), or no
+schema imports a builtin ``linkml:`` schema (``integer`` and the rest are then no types).
 
 ``entity`` sometimes passes ``--entity NAME``: a derivation's name, a source class name (which ``--entity`` does not match:
 it compares ``name`` only) or a name nothing has.
@@ -816,6 +818,9 @@ def worlds(draw, feats=ALL_FEATS):
             "moved": [c.name for c in classes if draw(st.booleans())],
             "decoy": draw(st.booleans()),
             "target": has_target and draw(st.booleans()),
+            # which builtin `linkml:` schema the root schemas import: `meta` brings the metamodel's classes, slots
+            # (some clash with generated names) and a second `tree_root` class; `none` leaves `integer` etc. no type
+            "builtin": draw(st.sampled_from(["types", "types", "meta", "none"])),
         }
     if "entity" in feats and draw(st.sampled_from([False, False, True])):
         # `_filter_spec_to_entity` keeps the derivations named NAME (cli.py L311-330)
@@ -908,6 +913,19 @@ def split_imports(root: dict, name: str, w: World, moved: list[str]) -> dict[str
     common["imports"] = [base_name]
     root["imports"] = [*root["imports"], f"lib/{common_name}"]
     return {f"lib/{common_name}.yaml": common, f"lib/{base_name}.yaml": base}
+
+
+def set_builtin_import(builtin: str, roots: list[dict | None], imported: list[dict]) -> None:
+    """``imports``' ``builtin`` knob: the root schemas import ``linkml:meta`` instead of ``linkml:types``, or no schema
+    imports a builtin ``linkml:`` schema at all."""
+    if builtin == "meta":
+        for doc in roots:
+            if doc is not None:
+                doc["imports"] = ["linkml:meta" if i == "linkml:types" else i for i in doc.get("imports", [])]
+    elif builtin == "none":
+        for doc in [*roots, *imported]:
+            if doc is not None and "imports" in doc:
+                doc["imports"] = [i for i in doc["imports"] if i != "linkml:types"]
 
 
 def _tslot_attr(t: TSlot) -> dict:
@@ -1056,6 +1074,8 @@ def write_world(w: World, root: Path) -> H.Case:
         extra.update(split_imports(src, "src", w, w.imports["moved"]))
         if tgt is not None and w.imports["target"]:
             extra.update(split_imports(tgt, "tgt", w, list(tgt.get("classes", {}))[1:]))
+    if w.imports:
+        set_builtin_import(w.imports.get("builtin", "types"), [src, tgt], list(extra.values()))
     for rel, doc in extra.items():
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
         (root / rel).write_text(_dump(doc))

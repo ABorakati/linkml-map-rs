@@ -1098,6 +1098,7 @@ dependencies = [
  "tokio",
  "unicode-normalization",
  "unicode_names2",
+ "ureq",
  "uuid",
 ]
 

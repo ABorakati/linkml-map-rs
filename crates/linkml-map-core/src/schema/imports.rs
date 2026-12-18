@@ -1,11 +1,16 @@
 //! How `linkml_runtime.SchemaView` resolves a schema's `imports` (`utils/schemaview.py`
 //! `imports_closure`, `_load_closure_import` and `load_import`, `utils/context_utils.py`
-//! `map_import`, and `hbreader.hbopen`, which locates the file), shared by the
+//! `map_import`, and `hbreader.hbopen`, which locates and fetches the file), shared by the
 //! `SchemaProvider` of `linkml-map-schemaview` and [`crate::inference::SchemaView`].
 //!
-//! Each caller keeps its own `schema_map`; this module holds the walk over it and the
-//! path arithmetic, so the two cannot drift apart. Line numbers are those of the
-//! `linkml_runtime` the frozen upstream lock installs.
+//! Each caller keeps its own `schema_map`; this module holds the walk over it, the path
+//! arithmetic, the metamodel schemas `linkml_runtime` ships ([`builtin_schema_text`]) and the
+//! fetch of a remote import ([`fetch_url`]), so the two cannot drift apart. Line numbers are
+//! those of the `linkml_runtime` (1.12.1) the frozen upstream lock installs.
+//!
+//! An `importmap` is not supported: no `linkml-map` 0.6.0 code path passes one to `SchemaView`
+//! (`cli/cli.py` L379, L494, L575, L622, L650; `transformer/transformer.py` L225-262), so the
+//! default `{"linkml:": SCHEMA_DIRECTORY}` is the only one.
 
 use std::collections::{HashSet, VecDeque};
 
@@ -41,19 +46,35 @@ pub fn builtin_curi_map(name: &str) -> Option<&'static [(&'static str, &'static 
     }
 }
 
-/// Return the prefixes of a builtin `linkml:` schema, which this port does not
-/// read, or `None` for anything we don't bundle.
+/// The text of a builtin `linkml:` schema: `linkml_runtime`'s own copy, which upstream reads
+/// from `SCHEMA_DIRECTORY/<name>.yaml` (the default importmap `{"linkml:": SCHEMA_DIRECTORY}`,
+/// `utils/schemaview.py` `_resolved_importmap`). The files are vendored, unchanged, from the
+/// `linkml-runtime` the frozen upstream lock installs; see `linkml_model/README.md`.
 ///
-/// Only `linkml:types` is bundled — it is the sole builtin import the repo's
-/// fixtures use, and (as in real Python) it is imported to make `xsd:`/`schema:`
-/// resolvable. Its prefixes mirror `linkml_runtime`'s
-/// `linkml_model/model/schema/types.yaml` `prefixes:` block, verbatim.
+/// `None` for a name `linkml_runtime` does not ship.
 // gate:internal — import resolution helper.
-pub fn builtin_import_prefixes(import: &str) -> Option<&'static [(&'static str, &'static str)]> {
-    match import {
-        "linkml:types" => Some(LINKML_TYPES_PREFIXES),
-        _ => None,
-    }
+pub fn builtin_schema_text(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "annotations" => include_str!("linkml_model/annotations.yaml"),
+        "array" => include_str!("linkml_model/array.yaml"),
+        "datasets" => include_str!("linkml_model/datasets.yaml"),
+        "extensions" => include_str!("linkml_model/extensions.yaml"),
+        "mappings" => include_str!("linkml_model/mappings.yaml"),
+        "meta" => include_str!("linkml_model/meta.yaml"),
+        "types" => include_str!("linkml_model/types.yaml"),
+        "units" => include_str!("linkml_model/units.yaml"),
+        "validation" => include_str!("linkml_model/validation.yaml"),
+        _ => return None,
+    })
+}
+
+/// `FileNotFoundError` for a `linkml:` import `linkml_runtime` does not ship. Upstream names
+/// the absolute path in its installed package, which this port cannot know.
+// gate:internal — import resolution helper.
+pub fn missing_builtin_error(name: &str) -> String {
+    format!(
+        "[Errno 2] No such file or directory: '<linkml_runtime>/linkml_model/model/schema/{name}.yaml'"
+    )
 }
 
 /// The `semweb_context` prefix map, copied from `prefixcommons`
@@ -75,17 +96,6 @@ const SEMWEB_CONTEXT: &[(&str, &str)] = &[
     ("void", "http://rdfs.org/ns/void#"),
     ("xsd", "http://www.w3.org/2001/XMLSchema#"),
     ("oboInOwl", "http://www.geneontology.org/formats/oboInOwl#"),
-];
-
-/// The `prefixes:` block of LinkML's builtin `types` schema, copied from
-/// `linkml_runtime`'s `linkml_model/model/schema/types.yaml`. Importing
-/// `linkml:types` is how a schema makes `schema:`/`xsd:` resolvable without
-/// listing them inline.
-const LINKML_TYPES_PREFIXES: &[(&str, &str)] = &[
-    ("linkml", "https://w3id.org/linkml/"),
-    ("xsd", "http://www.w3.org/2001/XMLSchema#"),
-    ("shex", "http://www.w3.org/ns/shex#"),
-    ("schema", "http://schema.org/"),
 ];
 
 /// `is_absolute_path` (schemaview.py L218-236) on a POSIX system.
@@ -298,6 +308,46 @@ pub fn py_os_error(e: &std::io::Error, path: &str) -> String {
     }
 }
 
+/// The class of the Python exception whose `str()` is `message`, for the messages loading an
+/// imports closure produces here: an `OSError` subclass for `[Errno N] ...` (CPython picks it by
+/// `errno`), `urllib`'s `HTTPError` and `URLError` for a failed fetch, `ValueError` for a CURIE
+/// `Namespaces.uri_for` cannot expand and an import `YAMLLoader` cannot build a schema from.
+/// `None` for any other message.
+// gate:internal — import resolution helper.
+pub fn exception_class(message: &str) -> Option<&'static str> {
+    if let Some((errno, _)) = message
+        .strip_prefix("[Errno ")
+        .and_then(|m| m.split_once(']'))
+    {
+        return Some(match errno {
+            "2" => "FileNotFoundError",
+            "13" => "PermissionError",
+            "21" => "IsADirectoryError",
+            "20" => "NotADirectoryError",
+            _ => "OSError",
+        });
+    }
+    if message.starts_with("HTTP Error ") {
+        return Some("urllib.error.HTTPError");
+    }
+    if message.starts_with("<urlopen error ") {
+        return Some("urllib.error.URLError");
+    }
+    if message.starts_with("could not determine a constructor for the tag ") {
+        return Some("yaml.constructor.ConstructorError");
+    }
+    let value_error = [
+        "Unknown CURIE prefix: ",
+        "Not a valid CURIE: ",
+        "Unexpected type ",
+    ]
+    .iter()
+    .any(|p| message.starts_with(p))
+        || message.starts_with("Result is not an instance of BaseModel or YAMLRoot")
+        || message.ends_with(" is not a valid URI or CURIE");
+    value_error.then_some("ValueError")
+}
+
 /// `load_import`'s `load_schema_wrap(sname + ".yaml", base_dir=...)`, located as
 /// `hbreader.hbopen` would (`detect_type`, then the URL or file-name branch).
 // gate:internal — import resolution helper.
@@ -357,6 +407,170 @@ fn url_join(base: &str, relative: &str) -> String {
     format!("{head}{}", segments.join("/"))
 }
 
+/// What loading a [`SchemaSource::Data`] import raises: `hbreader` hands the string itself to
+/// `YAMLLoader` as the document.
+///
+/// Such a string reaches the loader only when `import` is a valid `URIorCURIE` (see
+/// [`is_uri_or_curie`]), which leaves a `'`; `<import>.yaml` then reads as a plain scalar
+/// (`ValueError: Unexpected type <text>`, `loaders/loader_root.py` `_construct_target_class`),
+/// an empty document after a leading `#` (`Loader.load`'s `ValueError: Result is not an
+/// instance of BaseModel or YAMLRoot: <class 'NoneType'>`), or a YAML error (a quoted scalar,
+/// alias, anchor or tag), whose text is PyYAML's and differs here.
+// gate:internal — import resolution helper.
+pub fn inline_data_error(text: &str) -> String {
+    match serde_yaml_ng::from_str::<serde_yaml_ng::Value>(text) {
+        Ok(serde_yaml_ng::Value::String(s)) => format!("Unexpected type {s}"),
+        Ok(serde_yaml_ng::Value::Null) => {
+            "Result is not an instance of BaseModel or YAMLRoot: <class 'NoneType'>".to_owned()
+        }
+        Ok(serde_yaml_ng::Value::Tagged(tagged)) => format!(
+            "could not determine a constructor for the tag \"{}\"",
+            tagged.tag
+        ),
+        // Unreachable for a valid `URIorCURIE`, which has no `: ` to start a mapping.
+        Ok(other) => format!("Unexpected type {other:?}"),
+        // PARITY (divergence): PyYAML's scanner and parser messages are not reproduced.
+        Err(e) => format!("while parsing {text:?}: {e}"),
+    }
+}
+
+/// `URIorCURIE.is_valid` (`utils/metamodelcore.py` L111-121), approximately: an RFC 3986 URI
+/// reference or a CURIE, which `SchemaDefinition.__post_init__` requires of every import. Only
+/// ASCII letters, digits, `-._~:/?#[]@!$&'()*+,;=` and `%` followed by two hex digits may
+/// appear, at most one `#`, and `[`/`]` only in an IP-literal host (`://[`).
+// gate:internal — import resolution helper.
+pub fn is_uri_or_curie(s: &str) -> bool {
+    let bytes = s.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b == b'%' {
+            let hex = |j: usize| bytes.get(j).is_some_and(u8::is_ascii_hexdigit);
+            if !(hex(i + 1) && hex(i + 2)) {
+                return false;
+            }
+            i += 3;
+            continue;
+        }
+        if !(b.is_ascii_alphanumeric() || b"-._~:/?#[]@!$&'()*+,;=".contains(&b)) {
+            return false;
+        }
+        i += 1;
+    }
+    s.matches('#').count() <= 1 && (!s.contains(['[', ']']) || s.contains("://["))
+}
+
+/// `urllib.parse.quote(url, '/:')`, which `hbopen` applies to a URL before requesting it:
+/// every byte but ASCII letters, digits, `_.-~/:` is percent-encoded, `%` and `#` included.
+// gate:internal — import resolution helper.
+pub fn url_quote(url: &str) -> String {
+    let mut out = String::with_capacity(url.len());
+    for b in url.bytes() {
+        if b.is_ascii_alphanumeric() || b"_.-~/:".contains(&b) {
+            out.push(char::from(b));
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+/// A schema `hbopen` fetched: its text, and `response.url` (the URL after redirects), which
+/// becomes its `source_file`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+// gate:internal — import resolution helper.
+pub struct Fetched {
+    pub text: String,
+    pub url: String,
+}
+
+/// The `Accept` header `YAMLLoader.load_as_dict` asks `hbreader` to send.
+#[cfg(feature = "remote-imports")]
+const YAML_ACCEPT: &str = "text/yaml, application/yaml;q=0.9";
+
+/// `hbopen(url)`'s URL branch (`hbreader/__init__.py` L177-196): `Request(quote(url, '/:'))`
+/// with the YAML `Accept` header, `urlopen` (proxies from the environment, redirects followed),
+/// and the body decoded as UTF-8.
+///
+/// PARITY (divergence): `hbreader` opens `https:` URLs with `ssl._create_unverified_context()`,
+/// so upstream accepts any certificate; this port verifies certificates (against the bundled
+/// Mozilla roots) and fails where they do not verify.
+///
+/// # Errors
+/// `urllib`'s text: `HTTP Error <code>: <url>` (`HTTPError`, whose `msg` `hbreader` replaces
+/// with the URL) for a status outside 200-299, `<urlopen error <reason>>` (`URLError`) when no
+/// response arrives; `[Errno 111] Connection refused` and `[Errno -2] Name or service not
+/// known` are spelt as CPython spells them on Linux.
+// gate:internal — import resolution helper.
+#[cfg(feature = "remote-imports")]
+pub fn fetch_url(url: &str) -> Result<Fetched, String> {
+    use ureq::ResponseExt;
+    let quoted = url_quote(url);
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .build()
+        .into();
+    let mut response = agent
+        .get(&quoted)
+        .header("Accept", YAML_ACCEPT)
+        .call()
+        .map_err(|e| format!("<urlopen error {}>", url_error_reason(&e)))?;
+    let final_url = response.get_uri().to_string();
+    let status = response.status().as_u16();
+    if !(200..300).contains(&status) {
+        return Err(format!("HTTP Error {status}: {final_url}"));
+    }
+    let bytes = response
+        .body_mut()
+        .with_config()
+        .limit(u64::MAX)
+        .read_to_vec()
+        .map_err(|e| format!("<urlopen error {}>", url_error_reason(&e)))?;
+    // `_auto_decode`: UTF-8 unless a BOM says otherwise (`json.detect_encoding`).
+    let text = String::from_utf8(bytes).map_err(|e| e.to_string())?;
+    let text = match text.strip_prefix('\u{feff}') {
+        Some(rest) => rest.to_owned(),
+        None => text,
+    };
+    Ok(Fetched {
+        text,
+        url: final_url,
+    })
+}
+
+/// Without the `remote-imports` feature, an `http(s):` import cannot be read.
+///
+/// # Errors
+/// Always.
+// gate:internal — import resolution helper.
+#[cfg(not(feature = "remote-imports"))]
+pub fn fetch_url(url: &str) -> Result<Fetched, String> {
+    Err(format!(
+        "cannot fetch {url}: this build has no `remote-imports` feature"
+    ))
+}
+
+/// `URLError.reason` for a request that got no response: an `OSError`'s `str()`.
+#[cfg(feature = "remote-imports")]
+fn url_error_reason(e: &ureq::Error) -> String {
+    match e {
+        ureq::Error::Io(io) => match io.raw_os_error() {
+            Some(code) => {
+                let text = std::io::Error::from_raw_os_error(code).to_string();
+                let text = text
+                    .strip_suffix(&format!(" (os error {code})"))
+                    .unwrap_or(&text)
+                    .to_owned();
+                format!("[Errno {code}] {text}")
+            }
+            None => io.to_string(),
+        },
+        // `socket.gaierror(EAI_NONAME)`.
+        ureq::Error::HostNotFound => "[Errno -2] Name or service not known".to_owned(),
+        other => other.to_string(),
+    }
+}
+
 /// The `schema_map` an import walk reads and fills (`SchemaView.schema_map`).
 // gate:internal — import resolution helper.
 pub trait ImportLoader {
@@ -375,6 +589,8 @@ pub trait ImportLoader {
     ) -> Result<(), Self::Error>;
     /// `self.schema_map[sn].imports`, in order.
     fn imports(&self, key: &str) -> Vec<String>;
+    /// The error for an import that is not a valid `URIorCURIE`, whose text is `message`.
+    fn invalid_import(&self, message: String) -> Self::Error;
 }
 
 /// `SchemaView.imports_closure(imports=True)` (schemaview.py L480-589) up to, not including,
@@ -387,7 +603,9 @@ pub trait ImportLoader {
 /// keeping the first.
 ///
 /// # Errors
-/// The first [`ImportLoader::load`] error; the keys loaded before it stay in the map.
+/// The first [`ImportLoader::load`] error, or an import of a schema reached that is not a valid
+/// `URIorCURIE` (upstream's `ValueError` when that schema is built); the keys loaded before it
+/// stay in the map.
 // gate:internal — import resolution helper.
 pub fn imports_closure<L: ImportLoader>(
     root: &str,
@@ -402,7 +620,13 @@ pub fn imports_closure<L: ImportLoader>(
             loader.load(&sn, raw_import.as_deref(), importer.as_deref())?;
         }
         if !visited.contains(&sn) {
-            for import in loader.imports(&sn) {
+            let imports = loader.imports(&sn);
+            // Building the `SchemaDefinition` validated every import of it, before any of them
+            // was loaded.
+            if let Some(bad) = imports.iter().find(|i| !is_uri_or_curie(i)) {
+                return Err(loader.invalid_import(format!("{bad} is not a valid URI or CURIE")));
+            }
+            for import in imports {
                 // no self imports
                 if import == sn {
                     continue;
@@ -541,6 +765,9 @@ mod tests {
         }
         fn imports(&self, key: &str) -> Vec<String> {
             self.0.get(key).cloned().unwrap_or_default()
+        }
+        fn invalid_import(&self, message: String) -> String {
+            message
         }
     }
 

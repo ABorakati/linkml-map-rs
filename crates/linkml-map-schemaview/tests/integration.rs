@@ -137,8 +137,9 @@ fn file_asset_induced_slots_contains_id() {
     let names: Vec<&str> = slots.iter().map(|s| s.name.as_str()).collect();
     assert!(names.contains(&"id"), "expected 'id' slot, got {names:?}");
     let id_slot = slots.iter().find(|s| s.name == "id").unwrap();
-    // range: string  →  RangeKind::Type("string")
-    assert_eq!(id_slot.range, RangeKind::Type("string".into()));
+    // PARITY: the schema imports no `linkml:types`, so `string` is no type, class or enum
+    // (`SchemaView.all_types()` is empty).
+    assert_eq!(id_slot.range, RangeKind::None);
     assert!(!id_slot.multivalued);
 }
 
@@ -253,13 +254,15 @@ fn inline_identifier_slot_none_for_address() {
 fn inline_induced_slot_range_types() {
     let p = load_inline();
 
+    // PARITY: INLINE_SCHEMA imports no `linkml:types`, so its builtin ranges name no type;
+    // `inline_with_types_import_ranges_are_types` imports it.
     let label = p.induced_slot("label", "Container").unwrap();
-    assert_eq!(label.range, RangeKind::Type("string".into()));
+    assert_eq!(label.range, RangeKind::None);
     assert!(label.required);
     assert!(!label.multivalued);
 
     let count = p.induced_slot("count", "Container").unwrap();
-    assert_eq!(count.range, RangeKind::Type("integer".into()));
+    assert_eq!(count.range, RangeKind::None);
     assert!(!count.multivalued);
 
     let tags = p.induced_slot("tags", "Container").unwrap();
@@ -270,6 +273,21 @@ fn inline_induced_slot_range_types() {
 
     let address = p.induced_slot("address", "Container").unwrap();
     assert_eq!(address.range, RangeKind::Class("Address".into()));
+}
+
+#[test]
+fn inline_with_types_import_ranges_are_types() {
+    let yaml = INLINE_SCHEMA.replacen(
+        "default_prefix: ex\n",
+        "default_prefix: ex\nimports:\n  - linkml:types\n",
+        1,
+    );
+    let p = SchemaViewProvider::from_yaml_str(&yaml).unwrap();
+    let label = p.induced_slot("label", "Container").unwrap();
+    assert_eq!(label.range, RangeKind::Type("string".into()));
+    let count = p.induced_slot("count", "Container").unwrap();
+    assert_eq!(count.range, RangeKind::Type("integer".into()));
+    assert!(p.has_type("sparqlpath"));
 }
 
 #[test]

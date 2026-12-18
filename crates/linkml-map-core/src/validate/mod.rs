@@ -57,7 +57,7 @@ use std::fmt;
 
 use crate::datamodel::{ClassDerivation, SlotDerivation, TransformationSpecification};
 use crate::normalize::join_utils::{find_common_columns, pick_join_key};
-use crate::schema::{LINKML_BUILTIN_TYPES, SchemaProvider, coercible_datatype};
+use crate::schema::{SchemaProvider, coercible_datatype};
 
 use expr_refs::{extract_expr_attribute_references, extract_expr_slot_references};
 
@@ -211,9 +211,6 @@ fn collect_known_ranges(
         known.extend(sv.all_type_names());
         known.extend(sv.all_class_names());
         known.extend(sv.all_enum_names());
-        // PARITY: Python's `all_types()` includes the `linkml:types` import;
-        // providers that don't load it still accept its built-in names.
-        known.extend(LINKML_BUILTIN_TYPES.iter().map(|t| (*t).to_owned()));
     }
     known
 }

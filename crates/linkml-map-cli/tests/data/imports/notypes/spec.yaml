@@ -1,0 +1,8 @@
+class_derivations:
+  B:
+    populated_from: A
+    slot_derivations:
+      y:
+        populated_from: x
+      z:
+        expr: "{x} + '1'"

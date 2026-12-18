@@ -143,20 +143,10 @@ fn preflight_source_classes(spec: &Value, sv: &SchemaView) -> Result<(), String>
 }
 
 /// The Python exception a failure of the first `all_classes()` call surfaces as: loading the
-/// imports closure raises `OSError` subclasses (`[Errno N] ...`) for unreadable files, and
-/// `ValueError` otherwise.
+/// imports closure raises `OSError` subclasses (`[Errno N] ...`) for unreadable files, `urllib`'s
+/// errors for a remote import it cannot fetch, and `ValueError` otherwise.
 fn exception_type(message: &str) -> &'static str {
-    match message
-        .strip_prefix("[Errno ")
-        .and_then(|m| m.split_once(']'))
-    {
-        Some(("2", _)) => "FileNotFoundError",
-        Some(("13", _)) => "PermissionError",
-        Some(("21", _)) => "IsADirectoryError",
-        Some(("20", _)) => "NotADirectoryError",
-        Some(_) => "OSError",
-        None => "ValueError",
-    }
+    linkml_map_core::schema::imports::exception_class(message).unwrap_or("ValueError")
 }
 
 fn induced_slot_names(sv: &SchemaView, class: &str) -> Result<BTreeSet<String>, String> {

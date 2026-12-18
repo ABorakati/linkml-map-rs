@@ -1,0 +1,15 @@
+id: https://example.org/remote-person
+name: remote_person
+prefixes:
+  linkml: https://w3id.org/linkml/
+imports:
+  - linkml:types
+  - vocab
+classes:
+  Person:
+    tree_root: true
+    attributes:
+      id:
+        identifier: true
+      colour:
+        range: Colour
