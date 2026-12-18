@@ -3,7 +3,7 @@
 - `yaml`: match
 - `json`: match
 - `jsonl`: match
-- `tsv`: both_error (message match: differs)
-- `csv`: both_error (message match: differs)
+- `tsv`: both_error (message match: same)
+- `csv`: both_error (message match: same)
 
 Single-object input: a list of lists is returned unchanged.

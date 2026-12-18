@@ -16,6 +16,8 @@ use crate::pynum::complex::Complex64;
 use crate::pynum::{self, BigInt, IntRef};
 pub use crate::temporal::Temporal;
 pub use json::{parse_json, parse_json_bytes};
+mod json_error;
+pub use json_error::json_decode_error;
 
 mod containers;
 use crate::pyset::PySet;

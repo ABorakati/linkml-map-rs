@@ -67,7 +67,7 @@ fn map(spec: TransformationSpecification, row: serde_json::Value) -> Result<Valu
     let schema = person();
     ObjectTransformer::new(spec, Some(&schema), None)
         .map_object(&Value::from(&row), Some("Person"))
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.cause_line())
 }
 
 fn label(spec: TransformationSpecification, row: serde_json::Value) -> Option<Value> {

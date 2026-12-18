@@ -122,13 +122,23 @@ def run_rust(args: list[str], timeout: int = TIMEOUT) -> Run:
 
 
 def rust_error_message(err: str) -> str:
-    """The anyhow error chain (``Error: a`` + ``Caused by: 0: b``) flattened to ``a: b``; click's ``Error: msg`` also works."""
+    """The anyhow error chain (``Error: a`` + ``Caused by: 0: b``) flattened to ``a: b``; click's ``Error: msg`` also works.
+
+    A message that spans several lines (a DuckDB error with its ``LINE 1:`` pointer, an asteval ``NameError`` with
+    its caret line) keeps every line up to ``Caused by:``, as ``str(exc)`` does on the upstream side.
+    """
     lines = [ln.rstrip() for ln in err.splitlines()]
     msg, causes = "", []
     for i, ln in enumerate(lines):
         if ln.startswith("Error:"):
-            msg = ln[len("Error:"):].strip()
-            for c in lines[i + 1:]:
+            body = [ln[len("Error:"):].strip()]
+            rest = lines[i + 1:]
+            end = rest.index("Caused by:") if "Caused by:" in rest else len(rest)
+            body += rest[:end]
+            while len(body) > 1 and not body[-1].strip():
+                body.pop()
+            msg = "\n".join(body)
+            for c in rest[end:]:
                 m = re.match(r"^\s+\d+:\s*(.*)$", c)
                 if m:
                     causes.append(m.group(1))
@@ -197,9 +207,25 @@ _WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]{2,}")
 _STOP = {"error", "the", "for", "not", "with", "and", "row", "class", "slot", "from", "derivation", "value", "got"}
 
 
+_PY_CLASS = re.compile(r"^(?:[A-Za-z_]\w*\.)*([A-Z]\w*(?:Error|Exception|Warning|Exit|Interrupt)): ")
+
+
+def rust_py_message(up: Run, rs: Run) -> str:
+    """The Rust message with its ``Type: `` prefix dropped when ``Type`` is upstream's exception class.
+
+    The Rust CLI ends with ``Error: Type: str(exc)``, the last line of upstream's traceback; ``up.exc_msg`` is
+    ``str(exc)``. A prefix naming another class is kept, so the messages then differ.
+    """
+    msg = rs.exc_msg or rs.err
+    m = _PY_CLASS.match(msg)
+    if m and m.group(1) == up.exc_class:
+        return msg[m.end():]
+    return msg
+
+
 def msg_level(up: Run, rs: Run) -> str:
     """Grade error-message similarity: ``same`` / ``overlap`` (shared salient words) / ``differs``."""
-    a, b = norm_msg(up.exc_msg), norm_msg(rs.exc_msg or rs.err)
+    a, b = norm_msg(up.exc_msg), norm_msg(rust_py_message(up, rs))
     if a and a == b:
         return "same"
     wa = {w.lower() for w in _WORD.findall(a)} - _STOP

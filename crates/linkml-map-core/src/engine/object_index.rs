@@ -509,7 +509,9 @@ pub fn dynamic_object_error(sp: &dyn SchemaProvider, obj: &Value, class: &str) -
     for (k, v) in m {
         let Ok(slot) = sp.induced_slot(k, class) else {
             if sp.get_class(class).is_err() {
-                return Some(format!("ValueError: Class: \"{class}\" not found"));
+                // PARITY: `get_class(strict=True)` (linkml_runtime 1.12.1 `schemaview.py`
+                // L869-871).
+                return Some(format!("ValueError: No such class: \"{class}\""));
             }
             // PARITY: `dynamic_object.py` L38, `sv.induced_slot(k, target)`: a top-level slot
             // the class does not use (or a name `slot_name_mappings()` leads to) still

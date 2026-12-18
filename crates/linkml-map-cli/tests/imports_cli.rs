@@ -137,6 +137,16 @@ fn map_data_fails_on_a_missing_import() {
     let spec = ["-T", "spec_id.yaml", "-s", "missing_import.yaml"];
     assert_missing_import(&[&["map-data"][..], &spec, &["person_id.yaml"]].concat());
     assert_missing_import(&[&["map-data"][..], &spec, &["Person.csv"]].concat());
+    // The run ends with the last line of upstream's traceback.
+    for input in ["person_id.yaml", "Person.csv"] {
+        let stderr =
+            String::from_utf8(run(&[&["map-data"][..], &spec, &[input]].concat()).stderr).unwrap();
+        assert_eq!(
+            stderr.lines().last(),
+            Some(format!("Error: FileNotFoundError: {}", missing_import_error()).as_str()),
+            "{stderr}"
+        );
+    }
 }
 
 #[test]

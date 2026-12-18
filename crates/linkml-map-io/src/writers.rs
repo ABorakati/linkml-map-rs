@@ -52,10 +52,11 @@ pub const DEFAULT_CHUNK_SIZE: usize = 1000;
 /// `more_itertools.chunked` raises for a negative `--chunk-size`.  PARITY:
 /// `Modules/itertoolsmodule.c::islice_new` reads `-1` as a failed conversion
 /// ("Stop argument") and rejects any other negative stop as `stop < -1` ("Indices").
+/// Both are `ValueError`s; the text is `Type: message` as Python prints it.
 const ISLICE_STOP_ERROR: &str =
-    "Stop argument for islice() must be None or an integer: 0 <= x <= sys.maxsize.";
+    "ValueError: Stop argument for islice() must be None or an integer: 0 <= x <= sys.maxsize.";
 const ISLICE_INDICES_ERROR: &str =
-    "Indices for islice() must be None or an integer: 0 <= x <= sys.maxsize.";
+    "ValueError: Indices for islice() must be None or an integer: 0 <= x <= sys.maxsize.";
 
 // ─── Options ─────────────────────────────────────────────────────────────────
 
@@ -705,6 +706,20 @@ pub fn dump_output(data: &Value, format: Format) -> Result<String> {
     })
 }
 
+/// `flatten_dict.flatten`'s refusal of a record that is not a mapping.
+// PARITY: flatten_dict.py `flatten` L66-71 (the upstream typo `flattenalbe` included).
+fn not_flattenable(record: &Value) -> anyhow::Error {
+    let class = match record {
+        Value::Decimal(_) => "decimal.Decimal".to_owned(),
+        Value::Temporal(t) => format!("datetime.{}", t.type_name()),
+        other => other.python_type_name().to_owned(),
+    };
+    anyhow::anyhow!(
+        "ValueError: argument type <class '{class}'> is not in the flattenalbe types \
+         (<class 'collections.abc.Mapping'>,)"
+    )
+}
+
 fn dump_delimited(data: &Value, separator: &str) -> Result<String> {
     let records: Vec<&Value> = match data {
         Value::List(items) => items.iter().collect(),
@@ -712,7 +727,7 @@ fn dump_delimited(data: &Value, separator: &str) -> Result<String> {
     };
     let rows = records
         .into_iter()
-        .map(|r| flatten(r, "__").with_context(|| format!("cannot flatten {r:?}")))
+        .map(|r| flatten(r, "__").ok_or_else(|| not_flattenable(r)))
         .collect::<Result<Vec<_>>>()?;
     if rows.is_empty() {
         return Ok(String::new());

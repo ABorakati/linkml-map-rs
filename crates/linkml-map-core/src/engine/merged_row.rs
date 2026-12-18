@@ -221,11 +221,13 @@ fn collect_joins<'a>(
 
 /// `_raise_ambiguous_column`: a read of a column both the parent and the nested
 /// source have.
+///
+/// Every caller but the expression bindings passes the class and slot derivation being
+/// derived, which is the context the slot loop's `_slot_error_context` would add, so
+/// this is a plain error that [`Error::with_slot_context`] turns into that
+/// `TransformationError`.
 pub(super) fn ambiguous_column_error(column: &str) -> Error {
-    Error::Python(format!(
-        "TransformationError: Column {column:?} is ambiguous \u{2014} it exists in both the parent \
-         and nested source tables. Use dot notation (e.g., 'TableName.{column}') to disambiguate."
-    ))
+    Error::Python(crate::expr::eval::ambiguous_column_message(column))
 }
 
 impl ObjectTransformer<'_> {

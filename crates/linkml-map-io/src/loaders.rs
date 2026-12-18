@@ -395,11 +395,25 @@ pub async fn load_stream_single_object(
         Err(LoadError::Value(msg)) => anyhow::bail!("{path:?}: {msg}"),
         Err(LoadError::Yaml(yaml_error)) => {
             linkml_map_core::value::parse_json(&text).map_err(|json_error| {
-                anyhow::anyhow!("{path:?}: {yaml_error}; as JSON: {json_error}")
+                // PARITY: cli.py `_map_data_single` L391-398 — the `json.loads` failure is what
+                // ends the run (`JSONDecodeError`), read from `open()`'s universal newlines.
+                match linkml_map_core::value::json_decode_error(&universal_newlines(&text)) {
+                    Some(message) => anyhow::anyhow!("JSONDecodeError: {message}"),
+                    None => anyhow::anyhow!("{path:?}: {yaml_error}; as JSON: {json_error}"),
+                }
             })?
         }
     };
     Ok(stream::iter([Ok(value)]).boxed())
+}
+
+/// Text as `open()` in text mode hands it over: `\r\n` and a lone `\r` become `\n`.
+fn universal_newlines(text: &str) -> std::borrow::Cow<'_, str> {
+    if text.contains('\r') {
+        text.replace("\r\n", "\n").replace('\r', "\n").into()
+    } else {
+        text.into()
+    }
 }
 
 /// Collect [`load_stream_single_object`].

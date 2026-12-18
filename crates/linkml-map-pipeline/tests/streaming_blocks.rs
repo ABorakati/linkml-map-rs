@@ -234,6 +234,7 @@ impl Case {
             unrestricted_eval: false,
             rust_extensions: run.rust_extensions,
             write_options: Default::default(),
+            entity: None,
         };
         let stats = run_pipeline_with_options(config, run.continue_on_error).await?;
         let text = std::fs::read_to_string(&out).unwrap_or_default();
@@ -836,7 +837,7 @@ async fn jsonl_file_input_is_not_a_streaming_source() {
     };
     let err = case.run_on(&file, &spec, &run).await.unwrap_err();
     assert!(
-        format!("{err:#}").contains("as JSON: trailing characters at line 2 column 1"),
+        format!("{err:#}").contains("JSONDecodeError: Extra data: line 2 column 1 (char 13)"),
         "{err:#}"
     );
     let run = Run {
@@ -1442,7 +1443,7 @@ async fn continue_on_error_spans_blocks() {
         .await
         .unwrap_err();
     assert!(
-        format!("{err:#}").contains("2 of 7 rows failed to transform"),
+        format!("{err:#}").contains("2 transformation error(s)"),
         "{err:#}"
     );
     let text = std::fs::read_to_string(case.tmp.path().join("out.jsonl")).unwrap();

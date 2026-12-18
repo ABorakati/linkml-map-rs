@@ -103,6 +103,7 @@ fn continue_on_error_config(
         strict: false,
         unrestricted_eval: false,
         rust_extensions: false,
+        entity: None,
         input: input.to_string_lossy().into_owned(),
     }
 }
@@ -149,6 +150,7 @@ async fn test_map_data_measurements_001_golden() {
         strict: false,
         unrestricted_eval: false,
         rust_extensions: false,
+        entity: None,
     };
 
     // ── Run ───────────────────────────────────────────────────────────────────
@@ -246,6 +248,7 @@ async fn test_map_data_measurements_001_yaml_output_shape() {
         strict: false,
         unrestricted_eval: false,
         rust_extensions: false,
+        entity: None,
     };
 
     let stats = run_map_data_config(cfg)
@@ -317,6 +320,7 @@ async fn test_map_data_measurements_002_two_rows() {
         strict: false,
         unrestricted_eval: false,
         rust_extensions: false,
+        entity: None,
     };
 
     let stats = run_map_data_config(cfg)
@@ -346,7 +350,7 @@ async fn test_continue_on_error_writes_later_valid_row_and_returns_error() {
     .await
     .expect_err("a completed run with a failed row must be non-zero");
     assert!(
-        format!("{err:#}").contains("1 of 2 rows failed to transform"),
+        format!("{err:#}").contains("1 transformation error(s)"),
         "unexpected error: {err:#}"
     );
 
@@ -421,7 +425,7 @@ async fn test_jsonl_fast_path_fails_fast_unless_continuing() {
         .await
         .expect_err("a completed run with a failed row must be non-zero");
     assert!(
-        format!("{err:#}").contains("1 of 2 rows failed to transform"),
+        format!("{err:#}").contains("1 transformation error(s)"),
         "unexpected error: {err:#}"
     );
     let rows = load_all(&continued, Format::Jsonl)
@@ -483,6 +487,7 @@ async fn test_map_data_stdout_with_explicit_format() {
         strict: false,
         unrestricted_eval: false,
         rust_extensions: false,
+        entity: None,
     };
 
     let result = linkml_map_cli::run_map_data_config(cfg).await;
@@ -533,6 +538,7 @@ async fn test_map_data_stdout_without_format_defaults_to_yaml() {
         strict: false,
         unrestricted_eval: false,
         rust_extensions: false,
+        entity: None,
     };
 
     let result = linkml_map_cli::run_map_data_config(cfg).await;
@@ -862,4 +868,45 @@ async fn test_map_data_personinfo_restricted_fails() {
         format!("{err:#}").contains("'NoneType' object is not iterable"),
         "{err:#}"
     );
+}
+
+/// PARITY: cli.py `_map_data_streaming` starts its error count at the number of
+/// identifier problems `_require_identifiers` reported (L507) and ends a completed run
+/// with `\n{n} transformation error(s)` and exit 1 when it is not zero (L548-552). A
+/// spec made only of constants-only blocks reaches that check like any other.
+#[tokio::test]
+async fn constants_only_run_counts_identifier_problems() {
+    let tmp = tempdir().expect("tempdir");
+    let (schema, _, _) = write_continue_on_error_fixture(tmp.path());
+    // `Meta` is no source class, so the block reads no table.
+    let target = tmp.path().join("target.yaml");
+    std::fs::write(
+        &target,
+        "id: https://example.org/meta\nname: meta\nprefixes:\n  linkml: https://w3id.org/linkml/\n\
+         imports:\n  - linkml:types\ndefault_range: string\nclasses:\n  Meta:\n    \
+         attributes:\n      id: {identifier: true}\n      version: {}\n",
+    )
+    .expect("writing target schema");
+    let spec = tmp.path().join("constants.yaml");
+    std::fs::write(
+        &spec,
+        "class_derivations:\n  Meta:\n    slot_derivations:\n      version: {value: '1'}\n",
+    )
+    .expect("writing spec");
+    let data = tmp.path().join("data");
+    std::fs::create_dir_all(&data).expect("data dir");
+    std::fs::write(data.join("Person.tsv"), "id\tage\np1\t3\n").expect("writing table");
+    let output = tmp.path().join("out.json");
+    let mut config = continue_on_error_config(&schema, &spec, &data, &output);
+    config.source_class = None;
+    config.target_schema = Some(target.to_string_lossy().into_owned());
+
+    let err = run_map_data_config_with_options(config, true)
+        .await
+        .expect_err("an identifier problem fails the run");
+    assert_eq!(err.to_string(), "1 transformation error(s)", "{err:#}");
+    let rows = load_all(&output, Format::Json)
+        .await
+        .expect("the constant block is still written");
+    assert_eq!(rows.len(), 1);
 }

@@ -138,6 +138,9 @@ pub struct PipelineConfig {
     /// one record per line, and `.jsonl` tables in a directory. Default `false`: input,
     /// spec and output are read and written as upstream does.
     pub rust_extensions: bool,
+    /// Upstream `--entity`: keep only the class derivations with this name (see
+    /// [`filter_spec_to_entity`]). `None` or empty runs every derivation.
+    pub entity: Option<String>,
 }
 
 impl PipelineConfig {
@@ -165,6 +168,7 @@ impl PipelineConfig {
             strict: false,
             unrestricted_eval: false,
             rust_extensions: false,
+            entity: None,
         }
     }
 }
@@ -262,6 +266,40 @@ impl std::fmt::Display for DerivedSpecFailure {
 }
 
 impl std::error::Error for DerivedSpecFailure {}
+
+/// A `--continue-on-error` run that reported this many errors (row errors and
+/// identifier problems) on stderr as they happened, and so ends with a non-zero
+/// status: upstream's `click.echo(f"\n{error_count} transformation error(s)")` and
+/// `SystemExit(1)`. Its `Display` is that line, without the blank line before it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TransformationErrorCount(pub usize);
+
+impl std::fmt::Display for TransformationErrorCount {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} transformation error(s)", self.0)
+    }
+}
+
+impl std::error::Error for TransformationErrorCount {}
+
+/// The last line of the traceback upstream prints for `err`: `Type: str(exc)` of
+/// the innermost error, without the Rust context prefixes (`compiling plan: ...`,
+/// `writing output to -: ...`).
+///
+/// A [`linkml_map_core::error::Error`] or [`linkml_map_schemaview::ImportError`]
+/// gives its `py_line`; any other error its text, which carries the `Type: ` prefix
+/// when it mirrors a Python exception.
+// gate:internal — CLI error reporting, not part of the binding-consumed surface.
+pub fn upstream_error_message(err: &anyhow::Error) -> String {
+    let root = err.root_cause();
+    if let Some(core) = root.downcast_ref::<linkml_map_core::error::Error>() {
+        return core.py_line();
+    }
+    if let Some(import) = root.downcast_ref::<linkml_map_schemaview::ImportError>() {
+        return import.py_line();
+    }
+    root.to_string()
+}
 
 /// Whether any slot derivation of `cd` (nested class derivations included) has a
 /// dotted `expr:` or `populated_from:`.
@@ -367,6 +405,7 @@ impl CompiledPlan {
             source_class_hint,
             false,
             false,
+            None,
         )
     }
 
@@ -387,12 +426,14 @@ impl CompiledPlan {
             source_class_hint,
             false,
             true,
+            None,
         )
     }
 
     /// [`Self::load`]; with `lazy`, a failure of the derived specification is kept for
     /// [`Self::check_derived_specification`] instead of failing the load; with
     /// `rust_extensions`, the spec is loaded and run with the port's own extensions.
+    /// `entity` is the CLI's `--entity` (see [`filter_spec_to_entity`]).
     fn load_with(
         spec_path: &Path,
         schema_path: &Path,
@@ -400,6 +441,7 @@ impl CompiledPlan {
         source_class_hint: Option<&str>,
         lazy: bool,
         rust_extensions: bool,
+        entity: Option<&str>,
     ) -> Result<Self> {
         // Load + normalise the transformation spec first so we can extract
         // source_schema_patches before loading the source schema.
@@ -414,6 +456,14 @@ impl CompiledPlan {
                 .with_context(|| format!("loading source schema {}", schema_path.display()))?,
         );
 
+        // PARITY: cli.py `_map_data_single` / `_map_data_streaming` (L378-385, L493-500) run
+        // `_filter_spec_to_entity` once the source, spec and target schema are loaded, and it
+        // resets `_derived_specification`, so everything after it (the derived spec, the
+        // identifier check, `map_object` and `transform_spec`) sees only the kept derivations.
+        // The filter is applied here, before the derived spec is built; a name that matches
+        // nothing is raised after the target schema has loaded, as upstream does.
+        let entity_error = filter_spec_to_entity(&mut spec, entity).err();
+
         // PARITY: `Transformer.derived_specification` (transformer.py L316-338) runs
         // `induce_missing_values`, whose range inference raises `ValueError` for a slot
         // derivation whose `populated_from` names no slot of its block's source class, then
@@ -427,7 +477,9 @@ impl CompiledPlan {
         // or directory input, engine.py L138) or when `map_object` looks a derivation up
         // (single-object input, object_transformer.py L398-430), so a lazy plan keeps the failure
         // for the pipeline to raise there.
-        let derived_spec_error =
+        let derived_spec_error = if entity_error.is_some() {
+            None
+        } else {
             match linkml_map_core::normalize::check_induced_ranges(&spec, source_provider.as_ref())
                 .map_err(anyhow::Error::from)
                 .and_then(|()| {
@@ -443,9 +495,10 @@ impl CompiledPlan {
                     })
                 }) {
                 Ok(()) => None,
-                Err(e) if lazy => Some(format!("{e:#}")),
+                Err(e) if lazy => Some(upstream_error_message(&e)),
                 Err(e) => return Err(e),
-            };
+            }
+        };
 
         // Load the target schema when one was given. Upstream leaves
         // `target_schemaview` as None otherwise; it does not fall back to the
@@ -457,6 +510,9 @@ impl CompiledPlan {
                 })?))
             })
             .transpose()?;
+        if let Some(message) = entity_error {
+            anyhow::bail!(message);
+        }
 
         // Content-id synthesis needs the target schema, so it is built once here
         // and only when a target is present.
@@ -1053,6 +1109,7 @@ pub async fn run_pipeline_with_options(
         config.source_class.as_deref(),
         true,
         config.rust_extensions,
+        config.entity.as_deref(),
     )
     .context("compiling plan")?;
     plan.set_strict(config.strict);
@@ -1184,8 +1241,7 @@ pub async fn run_pipeline_with_options(
     } else {
         ConstantBlocks::default()
     };
-    let (constants_ok, constants_failed, constants_attempted) =
-        (constants.emitted(), constants.failed, constants.attempted());
+    let (constants_ok, constants_failed) = (constants.emitted(), constants.failed);
 
     // A spec made only of constants-only blocks reads nothing: no source file is
     // opened or format-detected.
@@ -1201,11 +1257,10 @@ pub async fn run_pipeline_with_options(
         write_stream_to_output(&config.out_path, out_format, &write_options, stream)
             .await
             .with_context(|| format!("writing output to {}", config.out_path))?;
-        if constants_failed > 0 {
-            anyhow::bail!(
-                "{constants_failed} of {constants_attempted} rows failed to transform \
-                 (see stderr for details)"
-            );
+        // PARITY: cli.py L507 starts the error count at the identifier problems
+        // reported, and L548-552 fails a completed run on any.
+        if constants_failed + identifier_errors > 0 {
+            return Err(TransformationErrorCount(constants_failed + identifier_errors).into());
         }
         let elapsed = start.elapsed();
         return Ok(PipelineStats {
@@ -1278,18 +1333,12 @@ pub async fn run_pipeline_with_options(
 
     // Constant objects are not input rows, so they must not mask failed rows.
     let rows_failed = rows_in.saturating_sub(rows_out) + constants_failed;
-    if rows_failed > 0 {
-        anyhow::bail!(
-            "{rows_failed} of {} rows failed to transform (see stderr for details)",
-            rows_in + constants_attempted
-        );
+    // PARITY: cli.py `_map_data_streaming` L548-552 — the identifier problems reported up
+    // front and every row error reported as it happened make one count.
+    if rows_failed + identifier_errors > 0 {
+        return Err(TransformationErrorCount(rows_failed + identifier_errors).into());
     }
     let rows_out = rows_out + constants_ok;
-
-    // The identifier problems reported up front count toward the exit status.
-    if identifier_errors > 0 {
-        anyhow::bail!("{identifier_errors} transformation error(s)");
-    }
 
     let elapsed = start.elapsed();
     let rows_per_sec = if elapsed.as_secs_f64() > 0.0 {
@@ -1421,6 +1470,46 @@ fn load_schema(path: &Path, patch: Option<&serde_json::Value>) -> Result<SchemaV
 
 // ── Transform spec loader (mirrors linkml-map-conformance) ────────────────────
 
+/// Restrict `spec.class_derivations` to those named `entity`: upstream's
+/// `cli._filter_spec_to_entity`. A no-op when `entity` is `None` or empty.
+///
+/// Only a derivation's `name` is compared, never its `populated_from`; every
+/// derivation with that name is kept (a list-form spec may repeat a name). Templates
+/// (`is_a` / `mixins` parents), constant blocks, joins and nested derivations get no
+/// special treatment: a kept derivation whose parent was dropped no longer inherits
+/// from it, as upstream.
+///
+/// # Errors
+/// When nothing matches, upstream's `click.ClickException` text:
+/// `--entity 'X' did not match any class_derivation. Available: A, B` (`(none)` when
+/// the spec has no class derivation); the spec is then left unchanged.
+// PARITY: cli.py `_filter_spec_to_entity` (L311-330).
+pub fn filter_spec_to_entity(
+    spec: &mut TransformationSpecification,
+    entity: Option<&str>,
+) -> std::result::Result<(), String> {
+    let Some(entity) = entity.filter(|e| !e.is_empty()) else {
+        return Ok(());
+    };
+    let derivations = spec.class_derivations.as_deref().unwrap_or_default();
+    if !derivations.iter().any(|cd| cd.name == entity) {
+        let names: Vec<&str> = derivations.iter().map(|cd| cd.name.as_str()).collect();
+        let names = if names.is_empty() {
+            "(none)".to_owned()
+        } else {
+            names.join(", ")
+        };
+        return Err(format!(
+            "--entity {} did not match any class_derivation. Available: {names}",
+            linkml_map_core::pyfmt::py_repr_str(entity)
+        ));
+    }
+    if let Some(derivations) = spec.class_derivations.as_mut() {
+        derivations.retain(|cd| cd.name == entity);
+    }
+    Ok(())
+}
+
 /// Load and normalise a transformation spec YAML (map → list for class_derivations), as
 /// upstream's model does.
 pub fn load_transform_spec(path: &Path) -> Result<TransformationSpecification> {
@@ -1536,6 +1625,7 @@ mod tests {
             strict: false,
             unrestricted_eval: false,
             rust_extensions: false,
+            entity: None,
         };
 
         let stats = run_pipeline(cfg).await.expect("pipeline failed");
@@ -1774,6 +1864,7 @@ class_derivations:
             unrestricted_eval: false,
             // `.jsonl` tables are the port's extension.
             rust_extensions: true,
+            entity: None,
         };
 
         let stats = run_pipeline(cfg)
@@ -1863,6 +1954,7 @@ class_derivations:
             strict: false,
             unrestricted_eval: false,
             rust_extensions: false,
+            entity: None,
         };
 
         // No directory ⇒ no lookup index ⇒ the unbound join reference surfaces as
@@ -1938,6 +2030,7 @@ class_derivations:
             strict: false,
             unrestricted_eval: false,
             rust_extensions: false,
+            entity: None,
         };
 
         let stats = run_pipeline(cfg).await.expect("pipeline failed");
@@ -2023,6 +2116,7 @@ classes:
             strict: false,
             unrestricted_eval,
             rust_extensions: false,
+            entity: None,
         };
         run_pipeline(cfg).await?;
         Ok(std::fs::read_to_string(&out_path).unwrap())
@@ -2117,6 +2211,7 @@ classes:
             strict: false,
             unrestricted_eval: false,
             rust_extensions: false,
+            entity: None,
         };
 
         // Verify the plan detects FK need.

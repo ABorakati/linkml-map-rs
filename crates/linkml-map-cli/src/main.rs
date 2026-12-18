@@ -227,6 +227,12 @@ struct MapDataArgs {
     /// input directory. Off by default: everything behaves as upstream.
     #[arg(long = "rust-extensions", default_value_t = false)]
     rust_extensions: bool,
+    /// Only process class_derivations matching this class name.
+    ///
+    /// The derivation's `name` is matched, not its `populated_from`. A name that
+    /// matches no class derivation is an error.
+    #[arg(long = "entity", value_name = "NAME")]
+    entity: Option<String>,
 
     /// Input data file, or a directory of tables for multi-table joins.
     ///
@@ -381,6 +387,7 @@ async fn dispatch_map_data(args: MapDataArgs) -> Result<()> {
         strict: args.strict,
         unrestricted_eval: args.unrestricted_eval,
         rust_extensions: args.rust_extensions,
+        entity: args.entity,
     };
 
     run_map_data_config_with_options(cfg, args.continue_on_error).await?;
@@ -494,7 +501,7 @@ fn dispatch_validate(args: ValidateArgs) -> Result<()> {
 // ── Entry point ───────────────────────────────────────────────────────────────
 
 #[tokio::main]
-async fn main() -> Result<()> {
+async fn main() {
     let cli = Cli::parse();
 
     // Install the logger and apply the verbosity flags before dispatch.
@@ -505,13 +512,35 @@ async fn main() -> Result<()> {
     let _ = log::set_logger(&StderrLogger);
     log::set_max_level(filter);
 
-    match cli.command {
-        Commands::MapData(args) => dispatch_map_data(args).await?,
-        Commands::DeriveSchema(args) => dispatch_derive_schema(&args)?,
-        Commands::Invert(args) => dispatch_invert(args)?,
-        Commands::Validate(args) => dispatch_validate(args)?,
+    let result = match cli.command {
+        Commands::MapData(args) => dispatch_map_data(args).await,
+        Commands::DeriveSchema(args) => dispatch_derive_schema(&args),
+        Commands::Invert(args) => dispatch_invert(args),
+        Commands::Validate(args) => dispatch_validate(args),
+    };
+    if let Err(err) = result {
+        report_error(&err);
+        std::process::exit(1);
     }
-    Ok(())
+}
+
+/// End a failed run the way upstream's CLI does: one `Error: <message>` line. A
+/// `click.ClickException` prints exactly this line; any other exception ends its
+/// traceback with `Type: str(exc)`, which is the message here (`Error: ValueError:
+/// ...`). The Rust context chain (which step failed, on which file) is logged at `-v`.
+fn report_error(err: &anyhow::Error) {
+    log::info!("{err:?}");
+    // PARITY: cli.py `_map_data_streaming` / `_map_data_single` end a run whose errors were
+    // reported as they happened with `click.echo(f"\n{n} transformation error(s)")` and
+    // `SystemExit(1)`: no `Error:` prefix.
+    if let Some(count) = err.downcast_ref::<linkml_map_pipeline::TransformationErrorCount>() {
+        eprintln!("\n{count}");
+        return;
+    }
+    eprintln!(
+        "Error: {}",
+        linkml_map_pipeline::upstream_error_message(err)
+    );
 }
 
 #[cfg(test)]

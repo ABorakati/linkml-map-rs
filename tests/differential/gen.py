@@ -3,7 +3,7 @@
 A *world* is rendered to files by :func:`write_world`, giving a :class:`harness.Case`.
 
 Feature flags (``feats``) switch generator families on so a campaign can focus on one area:
-``core awkward enums nested joins multivalued expr inherit constants units mint typeof yamlraw rawtsv mismatch refs sources``
+``core awkward enums nested joins multivalued expr inherit constants units mint typeof yamlraw rawtsv mismatch refs sources entity``
 (``joinvals``, outside ``ALL_FEATS``: the ``joins`` profile's extra values and JSON/CSV/TSV table inputs).
 
 ``refs`` generates reference slots (class-ranged, not inlined) read through ``{ref.slot}`` expressions, ``src.ref.slot`` statement
@@ -14,6 +14,9 @@ directory leaves a reference as its bare identifier.
 ``imports`` (outside ``ALL_FEATS``) splits the source schema, and sometimes the target schema, over local files the root schema
 ``imports`` (beside it, or under ``lib/`` with a second level of import), with decoy definitions in the imported files that the
 importing schema's own must override (``SchemaView._get_dict``: later schemas in ``imports_closure`` win, the root last).
+
+``entity`` sometimes passes ``--entity NAME``: a derivation's name, a source class name (which ``--entity`` does not match:
+it compares ``name`` only) or a name nothing has.
 
 ``sources`` adds slot derivations with the deprecated slot-level ``sources:`` list (upstream ``_resolve_sources``). The arm is
 only reachable for slot derivations ``induce_missing_values`` leaves alone, so they are placed where that holds: nested
@@ -33,7 +36,7 @@ from hypothesis import strategies as st
 import harness as H
 
 ALL_FEATS = frozenset(
-    "core awkward enums nested joins multivalued expr inherit constants units mint typeof yamlraw rawtsv mismatch refs sources".split()
+    "core awkward enums nested joins multivalued expr inherit constants units mint typeof yamlraw rawtsv mismatch refs sources entity".split()
 )
 CLASS_NAMES = ["Person", "Order", "Item"]
 TGT_NAMES = ["Agent", "Record", "Row", "Entry"]
@@ -814,6 +817,9 @@ def worlds(draw, feats=ALL_FEATS):
             "decoy": draw(st.booleans()),
             "target": has_target and draw(st.booleans()),
         }
+    if "entity" in feats and draw(st.sampled_from([False, False, True])):
+        # `_filter_spec_to_entity` keeps the derivations named NAME (cli.py L311-330)
+        flags += ["--entity", draw(st.sampled_from([b.name for b in blocks] + [classes[0].name, "Nope"]))]
     return World(feats, classes, enums, default_range, typeof, blocks, tgt_enums, enum_derivs, has_target, spec_extra, list_form,
                  rows, input_kind, st_name, flags, container=container, imports=imports)
 

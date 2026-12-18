@@ -142,7 +142,15 @@ format inferred from the output extension (upstream's list: `.yaml`, `.yml`, `.j
 (repeatable) writes further copies in other formats, and `--chunk-size N` sets the
 records written per chunk (as upstream, `0` writes only each output's empty framing and a
 negative size fails with `islice`'s `ValueError`). `--source-class` is accepted as an alias of
-`--source-type`.
+`--source-type`. `--entity NAME` runs only the class derivations whose `name` is
+`NAME` (not their `populated_from`); a name that matches none is an error listing the
+names there are, raised before the input or the outputs are checked.
+
+A failed run ends with one `Error: <message>` line on stderr, the last line of the
+traceback upstream prints: `Error: ValueError: No such slot ...`, or `Error: TransformationError:
+...; class_derivation=Agent (from Person); slot_derivation=x` for a failed slot derivation.
+`-v` logs the Rust context (which step failed, on which file). A `--continue-on-error` run that
+reported errors ends, as upstream's, with `N transformation error(s)`.
 
 Input is read as upstream reads it. YAML data and transformation specs are YAML 1.1
 (PyYAML `safe_load`): an unquoted `yes`/`on` is a boolean, `017` the integer 15,

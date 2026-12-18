@@ -80,6 +80,9 @@ pub struct MapDataConfig {
     /// Off by default: specs, input and output are read and written as upstream does.
     /// See [`linkml_map_pipeline::PipelineConfig::rust_extensions`].
     pub rust_extensions: bool,
+    /// Upstream `--entity`: run only the class derivations with this name; see
+    /// [`linkml_map_pipeline::filter_spec_to_entity`]. `None` runs them all.
+    pub entity: Option<String>,
     /// Input data path — a single data file (default), or a *directory* of tables
     /// (each file is a named table matched by filename stem; every class
     /// derivation streams its own table and joined tables feed a lookup index). See
@@ -110,6 +113,7 @@ impl MapDataConfig {
             strict: false,
             unrestricted_eval: false,
             rust_extensions: false,
+            entity: None,
             input: input.into(),
             write_options: WriteOptions::default(),
         }
@@ -151,6 +155,7 @@ pub async fn run_map_data_config_with_options(
         strict: cfg.strict,
         unrestricted_eval: cfg.unrestricted_eval,
         rust_extensions: cfg.rust_extensions,
+        entity: cfg.entity.clone(),
     };
 
     eprintln!(

@@ -37,6 +37,27 @@ use crate::{LoadedSchema, SlotOrder, load_schema_definition_from_str, own_prefix
 // gate:internal — CLI error classification, not part of the binding-consumed surface.
 pub struct ImportError(pub String);
 
+impl ImportError {
+    /// The last line of upstream's traceback: `Type: message` for the `OSError` an
+    /// unreadable import raises (`[Errno 2] ...` is a `FileNotFoundError`), the bare
+    /// message otherwise.
+    pub fn py_line(&self) -> String {
+        let class = match self
+            .0
+            .strip_prefix("[Errno ")
+            .and_then(|m| m.split_once(']'))
+        {
+            Some(("2", _)) => "FileNotFoundError",
+            Some(("13", _)) => "PermissionError",
+            Some(("21", _)) => "IsADirectoryError",
+            Some(("20", _)) => "NotADirectoryError",
+            Some(_) => "OSError",
+            None => return self.0.clone(),
+        };
+        format!("{class}: {}", self.0)
+    }
+}
+
 /// One schema of `schema_map`.
 struct Entry {
     loaded: LoadedSchema,

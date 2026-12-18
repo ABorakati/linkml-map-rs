@@ -29,11 +29,11 @@ import harness as H  # noqa: E402
 CORPUS = H.HERE / "corpus"
 PROFILES = {
     "all": gen.ALL_FEATS,
-    "core": frozenset({"core"}),
+    "core": frozenset({"core", "entity"}),
     "awkward": frozenset({"awkward", "typeof"}),
     "enums": frozenset({"enums"}),
     "expr": frozenset({"expr", "awkward"}),
-    "joins": frozenset({"joins", "joinvals"}),
+    "joins": frozenset({"joins", "joinvals", "entity"}),
     "nested": frozenset({"nested"}),
     "multivalued": frozenset({"multivalued"}),
     "inherit": frozenset({"inherit", "constants"}),

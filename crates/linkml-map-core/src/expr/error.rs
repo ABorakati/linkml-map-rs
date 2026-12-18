@@ -74,6 +74,21 @@ impl ExprError {
         Self::Uncaught(format!("{UNREPRESENTABLE_PREFIX}{what}"))
     }
 
+    /// The message of an ambiguous merged-row column read
+    /// ([`crate::expr::eval::ambiguous_column_message`]), which upstream raises as a
+    /// `TransformationError` rather than an evaluation error.
+    pub fn ambiguous_column_message(&self) -> Option<&str> {
+        match self {
+            Self::Uncaught(m)
+                if m.starts_with("Column ")
+                    && m.contains(crate::expr::eval::AMBIGUOUS_COLUMN_TAIL) =>
+            {
+                Some(m)
+            }
+            _ => None,
+        }
+    }
+
     /// Whether this is the error [`ExprError::unrepresentable`] builds.
     pub fn is_unrepresentable(&self) -> bool {
         matches!(self, Self::Uncaught(m) | Self::Lex(m) if m.starts_with(UNREPRESENTABLE_PREFIX))

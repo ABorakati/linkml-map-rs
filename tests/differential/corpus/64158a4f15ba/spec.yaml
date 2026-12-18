@@ -1,0 +1,15 @@
+class_derivations:
+  Agent:
+    populated_from: Person
+    slot_derivations:
+      id: {}
+      name: {}
+  Group:
+    populated_from: Org
+    slot_derivations:
+      id: {}
+      label: {}
+  Meta:
+    slot_derivations:
+      version:
+        value: "1"

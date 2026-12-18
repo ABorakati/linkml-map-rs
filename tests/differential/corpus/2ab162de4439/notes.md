@@ -4,7 +4,7 @@
 - `yaml`: match
 - `json`: match
 - `jsonl`: match
-- `tsv`: both_error (message match: differs)
-- `csv`: both_error (message match: differs)
+- `tsv`: both_error (message match: same)
+- `csv`: both_error (message match: same)
 
 A scalar input is returned as it is; `derived_specification` is never read.

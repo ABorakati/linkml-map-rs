@@ -210,6 +210,39 @@ fn multi_document_yaml_is_an_error() {
     );
 }
 
+/// PARITY: when PyYAML rejects the text, `json.loads` reads it, and its
+/// `JSONDecodeError` (CPython 3.12 `json.decoder`: message, then line, column and
+/// character offset counted in code points) ends the traceback.
+#[test]
+fn text_neither_parser_reads_is_a_json_decode_error() {
+    let case = Case::new(SPEC);
+    for (name, text, want) in [
+        (
+            "multi.yaml",
+            "id: r1\na: x\n---\nid: r2\n",
+            "Expecting value: line 1 column 1 (char 0)",
+        ),
+        (
+            "control.json",
+            "{\"id\": \"r1\", \"a\": \"x\u{1}y\"}\n- z\n",
+            "Invalid control character at: line 1 column 21 (char 20)",
+        ),
+        (
+            "extra.json",
+            "{\"id\": \"r1\"} {\"id\": \"r2\"}\n",
+            "Extra data: line 1 column 14 (char 13)",
+        ),
+    ] {
+        let input = case.file(name, text);
+        let stderr = case.fails_without_output(&input, &["-f", "json"]);
+        assert_eq!(
+            stderr.lines().last(),
+            Some(format!("Error: JSONDecodeError: {want}").as_str()),
+            "{stderr}"
+        );
+    }
+}
+
 /// PARITY: an empty file, a null document or a file of comments loads as `None`,
 /// which `map_object` returns, and `dump_output` raises `ValueError: No output to
 /// be printed` before it opens the output file, in every format.
@@ -365,6 +398,21 @@ fn a_mapping_of_a_type_is_returned_unchanged() {
     assert!(stderr.contains("\"string\""), "{stderr}");
 }
 
+/// PARITY: an unknown `--source-type` fails in `tr.index`'s `dynamic_object`, whose
+/// `sv.induced_slot(k, target)` calls `get_class(target, strict=True)`: linkml_runtime
+/// 1.12.1 `schemaview.py` L869-871 raises `ValueError: No such class: "Nope"`.
+#[test]
+fn an_unknown_source_type_is_no_such_class() {
+    let case = Case::new(SPEC);
+    let dict = case.file("dict.yaml", "id: r1\n");
+    let stderr = case.fails_without_output(&dict, &["--source-type", "Nope", "-f", "json"]);
+    assert_eq!(
+        stderr.lines().last(),
+        Some("Error: ValueError: No such class: \"Nope\""),
+        "{stderr}"
+    );
+}
+
 /// PARITY: cli.py::map_data L230-245 sends a `.jsonl` file to `_map_data_single` like any
 /// other non-tabular file: one YAML-or-JSON document, written by `dump_output` (corpus
 /// case `7173c31e9e99`), so a file of two or more lines fails, writing nothing (`json.loads`:
@@ -389,7 +437,7 @@ fn jsonl_input_is_single_object_input() {
     for format in ["yaml", "jsonl"] {
         let stderr = case.fails_without_output(&two, &["-f", format]);
         assert!(
-            stderr.contains("trailing characters at line 2 column 1"),
+            stderr.contains("Error: JSONDecodeError: Extra data: line 2 column 1 (char 23)"),
             "{stderr}"
         );
     }

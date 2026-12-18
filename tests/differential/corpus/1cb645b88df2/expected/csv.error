@@ -1,0 +1,5 @@
+{
+  "exit_code": 1,
+  "class": "ClickException",
+  "message": "--entity 'Person' did not match any class_derivation. Available: Agent, Group, Meta"
+}

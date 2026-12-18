@@ -193,5 +193,11 @@ fn a_row_key_naming_a_top_level_slot_is_known_to_an_expression() {
     let input = person_row(tmp.path(), r#"{"id": "p1", "name2": "t"}"#);
     let out = map_data(tmp.path(), &spec, input, &[]);
     assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
-    assert!(stderr(&out).contains(NO_SUCH_NAME2), "{}", stderr(&out));
+    // PARITY: `_slot_error_context` wraps the `ValueError` in a `TransformationError`
+    // naming the derivations (object_transformer.py L536-547).
+    let wrapped = format!(
+        "TransformationError: {}; class_derivation=Agent (from Person); slot_derivation=x",
+        NO_SUCH_NAME2.trim_start_matches("ValueError: ")
+    );
+    assert!(stderr(&out).contains(&wrapped), "{}", stderr(&out));
 }

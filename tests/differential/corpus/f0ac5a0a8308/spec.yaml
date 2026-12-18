@@ -1,0 +1,11 @@
+class_derivations:
+  Agent:
+    populated_from: Person
+    slot_derivations:
+      id: {}
+  Bad:
+    populated_from: Person
+    slot_derivations:
+      id: {}
+      x:
+        populated_from: nosuch

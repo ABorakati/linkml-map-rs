@@ -2,8 +2,8 @@
 
 - found by: numtower (arbitrary-precision int / complex round)
 - `yaml`: match
-- `json`: both_error (message match: differs)
-- `jsonl`: both_error (message match: differs)
+- `json`: both_error (message match: same)
+- `jsonl`: both_error (message match: same)
 - `tsv`: match
 - `csv`: match
 

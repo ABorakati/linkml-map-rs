@@ -121,6 +121,193 @@ pub enum Error {
         slot_derivation_name: String,
         slot_populated_from: String,
     },
+
+    /// Upstream's `TransformationError` with its derivation context, as
+    /// `ObjectTransformer._slot_error_context` raises it for any other exception a
+    /// slot derivation raises (see [`Error::with_slot_context`]).
+    #[error("{0}")]
+    Transformation(Box<TransformationError>),
+}
+
+/// Upstream's `TransformationError` (`transformer/errors.py`): a row-level failure
+/// and the derivation it happened in. Its `Display` is upstream's `__str__`:
+/// `message; class_derivation=C (from S); slot_derivation=s (from p); row=N`, each
+/// part only when its name is set (`(from ...)` only when it is non-empty).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TransformationError {
+    /// `str()` of the exception that failed the derivation.
+    pub message: String,
+    pub class_derivation_name: Option<String>,
+    pub class_populated_from: Option<String>,
+    pub slot_derivation_name: Option<String>,
+    pub slot_populated_from: Option<String>,
+    /// Set by `transform_spec` (`_map_rows`) when an `on_error` callback is given.
+    pub row_index: Option<usize>,
+    /// The class of the exception the derivation raised (upstream keeps the
+    /// exception itself as `cause`), when it wraps one. Not part of `__str__`.
+    pub cause_class: Option<String>,
+}
+
+impl TransformationError {
+    /// The wrapped exception as Python prints it: `Type: message` (just the
+    /// message when no class is known).
+    pub fn cause_line(&self) -> String {
+        match &self.cause_class {
+            Some(class) => format!("{class}: {}", self.message),
+            None => self.message.clone(),
+        }
+    }
+}
+
+impl std::fmt::Display for TransformationError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // PARITY: errors.py `TransformationError.__str__` / `_format_derivation`.
+        fn derivation(label: &str, name: Option<&str>, from: Option<&str>) -> Option<String> {
+            let name = name.filter(|n| !n.is_empty())?;
+            Some(match from.filter(|p| !p.is_empty()) {
+                Some(from) => format!("{label}={name} (from {from})"),
+                None => format!("{label}={name}"),
+            })
+        }
+        f.write_str(&self.message)?;
+        let parts = [
+            derivation(
+                "class_derivation",
+                self.class_derivation_name.as_deref(),
+                self.class_populated_from.as_deref(),
+            ),
+            derivation(
+                "slot_derivation",
+                self.slot_derivation_name.as_deref(),
+                self.slot_populated_from.as_deref(),
+            ),
+            self.row_index.map(|row| format!("row={row}")),
+        ];
+        for part in parts.into_iter().flatten() {
+            write!(f, "; {part}")?;
+        }
+        Ok(())
+    }
+}
+
+/// `str(exc)` of a message that carries Python's `Type: ` prefix (see
+/// [`crate::pyfmt::split_py_exception`]).
+fn py_str(text: &str) -> &str {
+    crate::pyfmt::split_py_exception(text).1
+}
+
+impl Error {
+    /// Whether upstream raises this as a `TransformationError`, which
+    /// `_slot_error_context` re-raises unchanged instead of wrapping.
+    pub fn is_transformation_error(&self) -> bool {
+        matches!(
+            self,
+            Self::Transformation(_) | Self::MissingIdentifier { .. } | Self::InlinePath { .. }
+        )
+    }
+
+    /// `str(exc)` of the Python exception upstream raises for this error: the
+    /// message without the exception class or the Rust context prefixes.
+    pub fn py_message(&self) -> String {
+        match self {
+            Self::Transformation(error) => error.to_string(),
+            Self::MissingIdentifier {
+                message,
+                class_derivation_name,
+                class_populated_from,
+            } => TransformationError {
+                message: message.clone(),
+                class_derivation_name: Some(class_derivation_name.clone()),
+                class_populated_from: class_populated_from.clone(),
+                ..TransformationError::default()
+            }
+            .to_string(),
+            Self::InlinePath { .. } => self.to_string(),
+            // PARITY: transformer.py `_get_class_derivation` (`ValueError`).
+            Self::NoClassDerivation { source_type, count } => {
+                format!("Could not find class derivation for {source_type} (results={count})")
+            }
+            Self::ExprEval { cause, .. } => {
+                let cause = ["eval error: ", "lex error: ", "parse error: "]
+                    .iter()
+                    .find_map(|prefix| cause.strip_prefix(prefix))
+                    .unwrap_or(cause);
+                py_str(cause).to_owned()
+            }
+            Self::SchemaLookup { cause, .. }
+            | Self::Coercion { cause, .. }
+            | Self::SlotTransform { cause, .. } => py_str(cause).to_owned(),
+            Self::Cardinality { msg, .. } | Self::UnitConversion { msg, .. } => {
+                py_str(msg).to_owned()
+            }
+            other => py_str(&other.to_string()).to_owned(),
+        }
+    }
+
+    /// The class of the Python exception upstream raises for this error, when it is
+    /// known: `TransformationError`, or the `Type` of a `Type: message` text.
+    pub fn py_class(&self) -> Option<String> {
+        if self.is_transformation_error() {
+            return Some("TransformationError".to_owned());
+        }
+        let text = match self {
+            // PARITY: transformer.py `_get_class_derivation` raises `ValueError`.
+            Self::NoClassDerivation { .. } => return Some("ValueError".to_owned()),
+            Self::ExprEval { cause, .. } => ["eval error: ", "lex error: ", "parse error: "]
+                .iter()
+                .find_map(|prefix| cause.strip_prefix(prefix))
+                .unwrap_or(cause)
+                .to_owned(),
+            Self::SchemaLookup { cause, .. }
+            | Self::Coercion { cause, .. }
+            | Self::SlotTransform { cause, .. } => cause.clone(),
+            Self::Cardinality { msg, .. } | Self::UnitConversion { msg, .. } => msg.clone(),
+            other => other.to_string(),
+        };
+        crate::pyfmt::split_py_exception(&text).0.map(str::to_owned)
+    }
+
+    /// The last line of the traceback upstream prints for this error:
+    /// `Type: str(exc)` ([`Self::py_class`], [`Self::py_message`]), or the bare
+    /// message when the class is not known.
+    pub fn py_line(&self) -> String {
+        let message = self.py_message();
+        match self.py_class() {
+            Some(class) => format!("{class}: {message}"),
+            None => message,
+        }
+    }
+
+    /// The exception as Python prints it (`Type: message`), looking through a
+    /// [`TransformationError`] to the exception it wraps.
+    pub fn cause_line(&self) -> String {
+        match self {
+            Self::Transformation(error) if error.cause_class.is_some() => error.cause_line(),
+            other => other.py_line(),
+        }
+    }
+
+    /// Upstream's `_slot_error_context`: an error raised while deriving `slot` of
+    /// `class` becomes a [`TransformationError`] naming both derivations, unless it
+    /// already is one (an inner derivation's, which is kept as it is).
+    pub fn with_slot_context(
+        self,
+        class: &crate::datamodel::ClassDerivation,
+        slot: &crate::datamodel::SlotDerivation,
+    ) -> Self {
+        if self.is_transformation_error() {
+            return self;
+        }
+        Self::Transformation(Box::new(TransformationError {
+            message: self.py_message(),
+            class_derivation_name: Some(class.name.clone()),
+            class_populated_from: class.populated_from.clone(),
+            slot_derivation_name: Some(slot.name.clone()),
+            slot_populated_from: slot.populated_from.clone(),
+            row_index: None,
+            cause_class: self.py_class(),
+        }))
+    }
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

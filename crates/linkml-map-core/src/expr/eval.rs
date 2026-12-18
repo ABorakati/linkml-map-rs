@@ -229,11 +229,20 @@ fn is_ambiguous_name(name: &str) -> bool {
 
 /// `_raise_ambiguous_column`.
 fn ambiguous_name_error(name: &str) -> ExprError {
-    ExprError::Uncaught(format!(
-        "Column '{name}' is ambiguous \u{2014} it exists in both the parent and nested source \
-         tables. Use dot notation (e.g., 'TableName.{name}') to disambiguate."
-    ))
+    ExprError::Uncaught(ambiguous_column_message(name))
 }
+
+/// The message of `_raise_ambiguous_column(column)`.
+pub fn ambiguous_column_message(column: &str) -> String {
+    format!(
+        "Column {} is ambiguous{AMBIGUOUS_COLUMN_TAIL}{column}') to disambiguate.",
+        crate::pyfmt::py_repr_str(column)
+    )
+}
+
+/// The text after the column's `repr` in [`ambiguous_column_message`], up to the name.
+pub(crate) const AMBIGUOUS_COLUMN_TAIL: &str = " \u{2014} it exists in both the parent and \
+     nested source tables. Use dot notation (e.g., 'TableName.";
 
 /// True when `name` is a slot the source class declares but the row lacks.
 fn is_declared_slot(name: &str) -> bool {

@@ -307,7 +307,7 @@ fn a_spec_prefix_overlapping_the_schema_raises_on_the_first_cast() {
     let err = ObjectTransformer::new(spec, Some(&schema), None)
         .map_object(&row(), Some("Person"))
         .unwrap_err()
-        .to_string();
+        .cause_line();
     assert!(
         err.contains("ValueError: failed to add ex because of overlaps")
             && err.contains("- primary prefix (ex) match to primary prefix for ex"),

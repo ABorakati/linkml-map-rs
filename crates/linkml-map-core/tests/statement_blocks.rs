@@ -41,8 +41,13 @@ fn derive_in_mode(
     }
 }
 
+/// `str()` of the exception the slot derivation raised (the message the
+/// `TransformationError` wrapping it carries).
 fn err_text(r: Result<Value, Error>) -> String {
-    r.expect_err("expected an error").to_string()
+    match r.expect_err("expected an error") {
+        Error::Transformation(error) => error.message,
+        other => other.to_string(),
+    }
 }
 
 // PARITY: test_statement_block_runs_every_statement

@@ -166,9 +166,61 @@ pub fn py_repr_str(s: &str) -> String {
     out
 }
 
+/// Split a `Type: message` line, as Python prints an exception, into the class name
+/// and `str(exc)`. The class is a (dotted) identifier ending in `Error`, `Exception`,
+/// `Warning`, `Exit` or `Interrupt` (`ValueError`, `duckdb.CatalogException`, ...); any
+/// other text is returned whole with no class, so a message such as DuckDB's
+/// `Catalog Error: ...` (which has a space before the colon) is kept as it is.
+pub fn split_py_exception(text: &str) -> (Option<&str>, &str) {
+    const SUFFIXES: [&str; 5] = ["Error", "Exception", "Warning", "Exit", "Interrupt"];
+    let Some((head, rest)) = text.split_once(": ") else {
+        return (None, text);
+    };
+    let is_class = !head.is_empty()
+        && head.split('.').all(|part| {
+            part.chars()
+                .next()
+                .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+                && part.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        })
+        && head
+            .rsplit('.')
+            .next()
+            .is_some_and(|last| last.starts_with(|c: char| c.is_ascii_uppercase()))
+        && SUFFIXES.iter().any(|suffix| head.ends_with(suffix));
+    if is_class {
+        (Some(head), rest)
+    } else {
+        (None, text)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn split_py_exception_takes_only_a_class_name() {
+        assert_eq!(
+            split_py_exception("ValueError: bad: worse"),
+            (Some("ValueError"), "bad: worse")
+        );
+        assert_eq!(
+            split_py_exception("duckdb.CatalogException: Catalog Error: x"),
+            (Some("duckdb.CatalogException"), "Catalog Error: x")
+        );
+        assert_eq!(
+            split_py_exception("KeyError: 'a'"),
+            (Some("KeyError"), "'a'")
+        );
+        assert_eq!(
+            split_py_exception("Catalog Error: x"),
+            (None, "Catalog Error: x")
+        );
+        assert_eq!(split_py_exception("cannot do: x"), (None, "cannot do: x"));
+        assert_eq!(split_py_exception("valueError: x"), (None, "valueError: x"));
+        assert_eq!(split_py_exception("no colon"), (None, "no colon"));
+    }
 
     // `dtoa` takes the even candidate when the exact value is halfway between two
     // shortest ones (values from CPython 3.13); Rust's formatter takes the upper.

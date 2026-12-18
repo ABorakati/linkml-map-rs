@@ -15,9 +15,9 @@ RS-ERR = upstream ok, Rust failed; UP-ERR = upstream failed, Rust succeeded; PAN
 | measurements/qv-to-scalar.transform.yaml | data/PersonQuantityValue-001.yaml | unrestricted | ok | ok | ok | ok | ok |
 | measurements/qv-to-scalar.transform.yaml | data/PersonQuantityValue-002.yaml | restricted | ok | ok | ok | ok | ok |
 | measurements/qv-to-scalar.transform.yaml | data/PersonQuantityValue-002.yaml | unrestricted | ok | ok | ok | ok | ok |
-| personinfo_basic/personinfo-to-agent.transform.yaml | data/Container-001.yaml | restricted | E(o) | E(o) | E(o) | E(o) | E(o) |
+| personinfo_basic/personinfo-to-agent.transform.yaml | data/Container-001.yaml | restricted | E(s) | E(s) | E(s) | E(s) | E(s) |
 | personinfo_basic/personinfo-to-agent.transform.yaml | data/Container-001.yaml | unrestricted | ok | UP-ERR | UP-ERR | ok | ok |
-| personinfo_basic/personinfo-to-agent.transform.yaml | data/Person-001.yaml | restricted | E(o) | E(o) | E(o) | E(o) | E(o) |
+| personinfo_basic/personinfo-to-agent.transform.yaml | data/Person-001.yaml | restricted | E(s) | E(s) | E(s) | E(s) | E(s) |
 | personinfo_basic/personinfo-to-agent.transform.yaml | data/Person-001.yaml | unrestricted | ok | UP-ERR | UP-ERR | ok | ok |
 | single_value_for_multivalued/greetings-to-languages.transform.yaml | data/Container-001.yaml | restricted | ok | ok | ok | ok | ok |
 | single_value_for_multivalued/greetings-to-languages.transform.yaml | data/Container-001.yaml | unrestricted | ok | ok | ok | ok | ok |
@@ -27,8 +27,8 @@ RS-ERR = upstream ok, Rust failed; UP-ERR = upstream failed, Rust succeeded; PAN
 | tabular/person_to_agent.transform.yaml | data/Person.tsv | unrestricted | ok | ok | ok | ok | ok |
 | tabular/person_to_agent.transform.yaml | data/ (directory) | restricted | ok | ok | ok | ok | ok |
 | tabular/person_to_agent.transform.yaml | data/ (directory) | unrestricted | ok | ok | ok | ok | ok |
-| type_coercion/type_coercion.transform.yaml | data/MyRecord-001.yaml | restricted | E(o) | E(o) | E(o) | E(o) | E(o) |
-| type_coercion/type_coercion.transform.yaml | data/MyRecord-001.yaml | unrestricted | E(o) | E(o) | E(o) | E(o) | E(o) |
+| type_coercion/type_coercion.transform.yaml | data/MyRecord-001.yaml | restricted | E(s) | E(s) | E(s) | E(s) | E(s) |
+| type_coercion/type_coercion.transform.yaml | data/MyRecord-001.yaml | unrestricted | E(s) | E(s) | E(s) | E(s) | E(s) |
 | attic/transform-s1-to-s2.yaml | personinfo-s1-example-data-01.yaml | restricted | ok | ok | ok | ok | ok |
 | attic/transform-s1-to-s2.yaml | personinfo-s1-example-data-01.yaml | unrestricted | ok | ok | ok | ok | ok |
 
@@ -69,7 +69,7 @@ RS-ERR = upstream ok, Rust failed; UP-ERR = upstream failed, Rust succeeded; PAN
 | tabular/person_to_agent.transform.yaml | data/Person.csv | ok | ok | ok | ok | ok |
 | tabular/person_to_agent.transform.yaml | data/Person.tsv | ok | ok | ok | ok | ok |
 | tabular/person_to_agent.transform.yaml | data/ (directory) | ok | ok | ok | ok | ok |
-| type_coercion/type_coercion.transform.yaml | data/MyRecord-001.yaml | E(o) | E(o) | E(o) | E(o) | E(o) |
+| type_coercion/type_coercion.transform.yaml | data/MyRecord-001.yaml | E(s) | E(s) | E(s) | E(s) | E(s) |
 | attic/transform-s1-to-s2.yaml | personinfo-s1-example-data-01.yaml | ok | ok | ok | ok | ok |
 
 ## Totals

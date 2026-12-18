@@ -83,6 +83,7 @@ async fn run(file: &str, content: &str, slot: &str, source_class: &str) -> anyho
         unrestricted_eval: false,
         rust_extensions: false,
         write_options: Default::default(),
+        entity: None,
     };
     run_pipeline_with_options(config, false).await?;
     Ok(std::fs::read_to_string(out)?)
@@ -171,6 +172,7 @@ class_derivations:
         unrestricted_eval: false,
         rust_extensions: false,
         write_options: Default::default(),
+        entity: None,
     };
     run_pipeline_with_options(config, false).await.unwrap();
     let text = std::fs::read_to_string(out).unwrap();

@@ -156,11 +156,6 @@ impl ConstantBlocks {
     pub fn emitted(&self) -> usize {
         self.values.iter().flatten().count()
     }
-
-    /// Constant blocks attempted, failed or not.
-    pub fn attempted(&self) -> usize {
-        self.emitted() + self.failed
-    }
 }
 
 // ── Sinks ─────────────────────────────────────────────────────────────────────

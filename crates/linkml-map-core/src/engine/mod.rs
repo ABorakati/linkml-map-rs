@@ -875,11 +875,9 @@ impl<'s> ObjectTransformer<'s> {
                     Some(&tgt_attrs),
                     target_type,
                 )
-                .map_err(|e| Error::SlotTransform {
-                    class: class_deriv.name.clone(),
-                    slot: slot_name.to_string(),
-                    cause: e.to_string(),
-                })?;
+                // PARITY: object_transformer.py `map_object` runs each slot derivation
+                // under `_slot_error_context`.
+                .map_err(|e| e.with_slot_context(class_deriv, slot_deriv))?;
             if let Some(items) = items.as_mut() {
                 let nested = row.5.take();
                 let edits = self.note_source_items(
@@ -959,11 +957,9 @@ impl<'s> ObjectTransformer<'s> {
                     // `target_type=cls_derivation.name` (`_derive_nested_objects`).
                     Some(class_deriv.name.as_str()),
                 )
-                .map_err(|e| Error::SlotTransform {
-                    class: class_deriv.name.clone(),
-                    slot: slot_name.to_string(),
-                    cause: e.to_string(),
-                })?;
+                // PARITY: object_transformer.py `map_object` runs each slot derivation
+                // under `_slot_error_context`.
+                .map_err(|e| e.with_slot_context(class_deriv, slot_deriv))?;
             if let Some(items) = items.as_mut() {
                 let nested = row.5.take();
                 let edits = self.note_source_items(
@@ -1467,8 +1463,9 @@ impl<'s> ObjectTransformer<'s> {
             return Ok(Some(slot));
         }
         if schema.get_class(source_type).is_err() {
+            // PARITY: linkml_runtime 1.12.1 `get_class(strict=True)` (`schemaview.py` L869-871).
             return Err(Error::Python(format!(
-                "ValueError: Class: \"{source_type}\" not found"
+                "ValueError: No such class: \"{source_type}\""
             )));
         }
         // PARITY: `induced_slot` also resolves a top-level slot definition the class does not
@@ -1518,7 +1515,9 @@ impl<'s> ObjectTransformer<'s> {
             return Ok(());
         }
         Err(Error::Python(match target.get_class(&class_deriv.name) {
-            Err(_) => format!("ValueError: Class {:?} not found", class_deriv.name),
+            // PARITY: `induced_slot` calls `get_class(strict=True)` (linkml_runtime 1.12.1
+            // `schemaview.py` L869-871).
+            Err(_) => format!("ValueError: No such class: \"{}\"", class_deriv.name),
             Ok(_) => format!(
                 "ValueError: No such slot {} as an attribute of {} ancestors or as a slot definition in the schema",
                 slot_deriv.name, class_deriv.name
@@ -1707,14 +1706,17 @@ impl<'s> ObjectTransformer<'s> {
                 // PARITY: object_transformer.py:1060-1065 — `float(magnitude)`
                 // then a bare `raise` on TypeError/ValueError. With
                 // none_if_non_numeric unset/false a non-numeric magnitude is an
-                // error, not a pass-through.
-                return Err(Error::SlotTransform {
-                    class: source_type.to_string(),
-                    slot: slot_deriv.name.clone(),
-                    cause: format!(
-                        "non-numeric magnitude value '{magnitude_val:?}' for slot '{src_key}'"
+                // error, not a pass-through; its text is `float()`'s.
+                return Err(Error::Python(match &magnitude_val {
+                    Value::Str(text) => format!(
+                        "ValueError: could not convert string to float: {}",
+                        crate::pyfmt::py_repr_str(text)
                     ),
-                });
+                    other => format!(
+                        "TypeError: float() argument must be a string or a real number, not '{}'",
+                        value_type_name(other)
+                    ),
+                }));
             }
         };
 
@@ -2111,7 +2113,7 @@ impl<'s> ObjectTransformer<'s> {
                 .is_some_and(|j| j.contains_key(key));
             if !is_join && (whole_row || names.contains(key)) {
                 return Err(Error::Python(match schema.get_class(source_type) {
-                    Err(_) => format!("ValueError: Class: \"{source_type}\" not found"),
+                    Err(_) => format!("ValueError: No such class: \"{source_type}\""),
                     Ok(_) => check_induced_slot(schema, key, source_type)
                         .err()
                         .unwrap_or_default(),
@@ -2265,10 +2267,20 @@ impl<'s> ObjectTransformer<'s> {
             Some(names) => with_ambiguous_names(names, eval),
             None => eval(),
         };
-        result.map_err(|e| Error::ExprEval {
-            class: source_type.to_string(),
-            slot: slot_name.to_string(),
-            cause: e.to_string(),
+        result.map_err(|e| match e.ambiguous_column_message() {
+            // PARITY: `Bindings.__getitem__` calls `_raise_ambiguous_column(name,
+            // class_deriv=self.class_deriv)`: a `TransformationError` with no slot.
+            Some(message) => Error::Transformation(Box::new(crate::error::TransformationError {
+                message: message.to_owned(),
+                class_derivation_name: Some(class_deriv.name.clone()),
+                class_populated_from: class_deriv.populated_from.clone(),
+                ..Default::default()
+            })),
+            None => Error::ExprEval {
+                class: source_type.to_string(),
+                slot: slot_name.to_string(),
+                cause: e.to_string(),
+            },
         })
     }
 
@@ -2907,12 +2919,21 @@ impl<'s> ObjectTransformer<'s> {
             }
             None => String::new(),
         };
-        Error::Python(format!(
-            "TransformationError: Nested class {:?} has populated_from={nested_source:?} which \
-             differs from parent populated_from={parent_source:?}, but no implicit join could be \
-             synthesized: {reason}. Add an explicit joins: block.",
-            nested.name
-        ))
+        // PARITY: object_transformer.py `_derive_nested_objects` raises a
+        // `TransformationError` naming the nested derivation and its source.
+        Error::Transformation(Box::new(crate::error::TransformationError {
+            message: format!(
+                "Nested class {} has populated_from={} which differs from parent \
+                 populated_from={}, but no implicit join could be synthesized: {reason}. Add an \
+                 explicit joins: block.",
+                crate::pyfmt::py_repr_str(&nested.name),
+                crate::pyfmt::py_repr_str(nested_source),
+                crate::pyfmt::py_repr_str(parent_source),
+            ),
+            class_derivation_name: Some(nested.name.clone()),
+            class_populated_from: Some(nested_source.to_owned()),
+            ..Default::default()
+        }))
     }
 
     // ── Cardinality coercion ──────────────────────────────────────────────────
@@ -3574,6 +3595,12 @@ fn apply_offset(off: &Offset, value: Value, source_map: &IndexMap<String, Value>
         ))
     };
     let Some(field) = operand(off_field_val) else {
+        // PARITY: `float * str` (or `list`) is a sequence repeat, which needs an int.
+        if matches!(off_field_val, Value::Str(_) | Value::List(_)) {
+            return Err(Error::Python(
+                "TypeError: can't multiply sequence by non-int of type 'float'".to_owned(),
+            ));
+        }
         return Err(type_error(
             "*",
             &Value::Float(off.offset_value),
@@ -3583,6 +3610,13 @@ fn apply_offset(off: &Offset, value: Value, source_map: &IndexMap<String, Value>
     let delta = off.offset_value * field;
     let reverse = off.offset_reverse.unwrap_or(false);
     let Some(base) = operand(&value) else {
+        // PARITY: `str + float` / `list + float` is a concatenation, with its own text.
+        if !reverse && matches!(value, Value::Str(_) | Value::List(_)) {
+            let kind = value_type_name(&value);
+            return Err(Error::Python(format!(
+                "TypeError: can only concatenate {kind} (not \"float\") to {kind}"
+            )));
+        }
         return Err(type_error(if reverse { "-" } else { "+" }, &value, "float"));
     };
     Ok(float_to_value(if reverse {
@@ -5370,9 +5404,9 @@ mod tests {
         let err = upstream
             .map_object(&obj, Some("PersonV1"))
             .unwrap_err()
-            .to_string();
+            .cause_line();
         assert!(
-            err.contains("ValueError: Class: \"PersonV1\" not found"),
+            err.contains("ValueError: No such class: \"PersonV1\""),
             "{err}"
         );
 
@@ -6045,7 +6079,7 @@ mod tests {
         // (The slot-level UnitConversion error is wrapped by the outer handler.)
         let err = engine.map_object(&Value::Map(m), Some("Obs")).unwrap_err();
         assert!(
-            err.to_string().contains("DimensionalityError"),
+            err.cause_line().contains("DimensionalityError"),
             "expected a dimensionality error, got {err:?}"
         );
     }
@@ -6089,7 +6123,7 @@ mod tests {
             .map_object(&row, Some("Obs"))
             .unwrap_err();
         assert!(
-            err.to_string().contains(
+            err.cause_line().contains(
                 "DimensionalityError: Cannot convert from 1.0 millimole / liter to 1.0 milligram / deciliter"
             ),
             "{err}"
@@ -6227,7 +6261,7 @@ mod tests {
         let mut m = IndexMap::new();
         m.insert("v".into(), Value::Str("not-a-number".into()));
         let err = engine.map_object(&Value::Map(m), Some("Rec")).unwrap_err();
-        assert!(matches!(err, Error::SlotTransform { .. }));
+        assert!(matches!(err, Error::Transformation(_)), "{err:?}");
     }
 
     /// Same, with `none_if_non_numeric: false` stated explicitly.
@@ -6261,7 +6295,7 @@ mod tests {
         let mut m = IndexMap::new();
         m.insert("v".into(), Value::Str("not-a-number".into()));
         let err = engine.map_object(&Value::Map(m), Some("Rec")).unwrap_err();
-        assert!(matches!(err, Error::SlotTransform { .. }));
+        assert!(matches!(err, Error::Transformation(_)), "{err:?}");
     }
 
     // ── reshape_collection tests ──────────────────────────────────────────────
@@ -6682,7 +6716,7 @@ mod tests {
 
     fn reshape_raw_error(items: Vec<Value>) -> String {
         match reshape_raw(items) {
-            Err(Error::SlotTransform { cause, .. }) => cause,
+            Err(Error::Transformation(error)) => error.cause_line(),
             other => panic!("expected a slot error, got {other:?}"),
         }
     }
@@ -6743,7 +6777,7 @@ mod tests {
             ..keyed.clone()
         };
         match reshape_raw_slots(items, vec![keyed, twice]) {
-            Err(Error::SlotTransform { cause, .. }) => assert_eq!(cause, "KeyError: 'id'"),
+            Err(Error::Transformation(error)) => assert_eq!(error.cause_line(), "KeyError: 'id'"),
             other => panic!("expected a KeyError, got {other:?}"),
         }
     }
@@ -8454,7 +8488,7 @@ mod upstream_errors {
         ObjectTransformer::new(spec, Some(source), target.map(|t| t as &dyn SchemaProvider))
             .map_object(input, Some("Person"))
             .unwrap_err()
-            .to_string()
+            .cause_line()
     }
 
     /// `_resolve_fk_or_literal` / `_derive_slot`: `induced_slot(name, source_type)` raises for
@@ -8816,7 +8850,7 @@ mod upstream_errors {
         for range in ["uri", "curie"] {
             let cause = |schema: &[(&str, &str)], spec: &[(&str, Option<serde_json::Value>)]| {
                 match curie_cast(range, schema, spec) {
-                    Err(Error::SlotTransform { cause, .. }) => cause,
+                    Err(Error::Transformation(error)) => error.cause_line(),
                     other => panic!("expected an error, got {other:?}"),
                 }
             };
@@ -9083,9 +9117,9 @@ mod parity_tests {
     fn offset_with_a_non_numeric_operand_raises() {
         let spec_yaml = "class_derivations:\n  A:\n    populated_from: P\n    slot_derivations:\n      age:\n        populated_from: base\n        offset: {offset_value: 2.0, offset_field: days}\n";
         let err = map_row(spec_yaml, "{base: '30', days: 5}").unwrap_err();
-        assert!(err.to_string().contains("TypeError"), "{err}");
+        assert!(err.cause_line().contains("TypeError"), "{err}");
         let err = map_row(spec_yaml, "{base: 30, days: '5'}").unwrap_err();
-        assert!(err.to_string().contains("TypeError"), "{err}");
+        assert!(err.cause_line().contains("TypeError"), "{err}");
         // An absent offset field leaves the value alone.
         assert_eq!(map_row(spec_yaml, "{base: 30}").unwrap(), row("age: 30"));
     }
