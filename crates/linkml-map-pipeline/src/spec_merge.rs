@@ -314,6 +314,7 @@ fn graph_value(graph: &Graph, node: usize) -> Value {
             linkml_map_core::pyset::PySet::from_items(items.iter().map(|&i| graph_value(graph, i)))
                 .map_or(Value::Null, linkml_map_core::value::set_value)
         }
+        GraphNode::Bytes(data) => Value::Opaque(linkml_map_core::value::PyObject::bytes(data)),
     }
 }
 
@@ -321,6 +322,10 @@ fn graph_value(graph: &Graph, node: usize) -> Value {
 fn mark_temporals(value: &Value, json: &mut Json) {
     match (value, json) {
         (Value::Temporal(t), json) => *json = linkml_map_core::datamodel::temporal_json(t),
+        // A `bytes` (`!!binary`) keeps its data for the emitter and its `repr` for validation.
+        (Value::Opaque(o), json) if o.as_bytes().is_some() => {
+            *json = linkml_map_core::datamodel::bytes_json(o.as_bytes().unwrap_or_default());
+        }
         (Value::Map(m), Json::Object(o)) => {
             for (key, v) in m {
                 if let Some(j) = o.get_mut(key) {

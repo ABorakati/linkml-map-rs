@@ -51,13 +51,21 @@ fn json_truthy(v: Option<&Json>) -> bool {
         Some(Json::Number(n)) => n.as_f64().is_some_and(|f| f != 0.0),
         Some(Json::String(s)) => !s.is_empty(),
         Some(Json::Array(a)) => !a.is_empty(),
-        Some(Json::Object(o)) => !o.is_empty(),
+        // PARITY: a `bytes` (`!!binary`) is falsy when it is empty.
+        Some(Json::Object(o)) => match crate::datamodel::bytes_marker(o) {
+            Some(data) => !data.is_empty(),
+            None => !o.is_empty(),
+        },
     }
 }
 
 /// `element in container` for a `str`, `list` or `dict` container.
 fn py_in(container: &Json, element: &str) -> MetamodelResult<bool> {
     match container {
+        // PARITY: `str in bytes` is a `TypeError` (the element is always a `str` here).
+        Json::Object(o) if crate::datamodel::bytes_marker(o).is_some() => {
+            err("TypeError: a bytes-like object is required, not 'str'")
+        }
         Json::String(s) => Ok(s.contains(element)),
         Json::Array(a) => Ok(a.iter().any(|v| v.as_str() == Some(element))),
         Json::Object(o) => Ok(o.contains_key(element)),
@@ -69,6 +77,8 @@ fn py_in(container: &Json, element: &str) -> MetamodelResult<bool> {
 /// key of a schema's element dicts).
 fn py_iter(container: &Json) -> MetamodelResult<Vec<String>> {
     match container {
+        // A `bytes` yields `int`s, which are never element names.
+        Json::Object(o) if crate::datamodel::bytes_marker(o).is_some() => Ok(Vec::new()),
         Json::String(s) => Ok(s.chars().map(String::from).collect()),
         Json::Array(a) => Ok(a
             .iter()
@@ -760,8 +770,18 @@ impl SchemaMapper {
 
 /// `Cls(name=name, **target_definition)`.
 fn build_with_name(class: &str, name: &Node, target_definition: &Json) -> MetamodelResult<Object> {
+    let mapping = match target_definition {
+        Json::Object(o) => crate::datamodel::bytes_marker(o).is_none(),
+        _ => false,
+    };
+    if !mapping {
+        return err(format!(
+            "TypeError: linkml_runtime.linkml_model.meta.{class}() argument after ** must be a mapping, not {}",
+            crate::datamodel::spec_py_type_name(target_definition)
+        ));
+    }
     let Node::Dict(kwargs) = Node::from_json(target_definition) else {
-        return err("argument after ** must be a mapping");
+        unreachable!("a mapping was checked above")
     };
     let mut kwargs = kwargs.borrow().clone();
     if kwargs.contains_key("name") {
@@ -780,8 +800,15 @@ fn apply_overrides(class: &str, target: &Object, overrides: &Json) -> MetamodelR
     let Node::Dict(curr) = Node::from_value(&dumped) else {
         return err("to_dict did not return a mapping");
     };
-    let Json::Object(overrides) = overrides else {
-        return err("'overrides' must be a mapping");
+    let mapping = match overrides {
+        Json::Object(o) => crate::datamodel::bytes_marker(o).is_none(),
+        _ => false,
+    };
+    let (true, Json::Object(overrides)) = (mapping, overrides) else {
+        return err(format!(
+            "AttributeError: '{}' object has no attribute 'items'",
+            crate::datamodel::spec_py_type_name(overrides)
+        ));
     };
     for (k, v) in overrides {
         curr.borrow_mut().insert(k.clone(), Node::from_json(v));

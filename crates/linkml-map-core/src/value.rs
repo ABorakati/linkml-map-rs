@@ -430,11 +430,14 @@ impl From<&serde_json::Value> for Value {
                 None => Value::Str(s.clone()),
             },
             serde_json::Value::Array(arr) => Value::List(arr.iter().map(Value::from).collect()),
-            serde_json::Value::Object(map) => Value::Map(
-                map.iter()
-                    .map(|(k, v)| (k.clone(), Value::from(v)))
-                    .collect(),
-            ),
+            serde_json::Value::Object(map) => match crate::datamodel::bytes_marker(map) {
+                Some(data) => Value::Opaque(PyObject::bytes(&data)),
+                None => Value::Map(
+                    map.iter()
+                        .map(|(k, v)| (k.clone(), Value::from(v)))
+                        .collect(),
+                ),
+            },
         }
     }
 }

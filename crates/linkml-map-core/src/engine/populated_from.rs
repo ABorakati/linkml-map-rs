@@ -26,6 +26,7 @@ use super::{
 };
 use crate::{
     datamodel::{ClassDerivation, SlotDerivation},
+    duckdb_sql::missing_table_error,
     error::{Error, Result},
     schema::{SchemaProvider, SlotDef},
     value::Value,
@@ -193,23 +194,28 @@ impl<'s> ObjectTransformer<'s> {
         let table = alias;
         // PARITY: `join_keys(spec)` needs both sides, though only the source key
         // is read here.
-        let (source_key, _) = join_keys(ac)?;
+        let (source_key, target_key) = join_keys(ac)?;
         let Some(key) = source_map.get(source_key).filter(|kv| !kv.is_null()) else {
             return Ok(Value::Null);
         };
         let Some(li) = self.lookup_index.as_deref() else {
             return Err(super::join_without_index(alias));
         };
-        lookup_joined_value(li, table, field, key)
+        lookup_joined_value(li, table, target_key, field, key)
     }
 }
 
 /// The `field` of the row of `table` keyed by `key`, or null.
-fn lookup_joined_value(li: &LookupIndex, table: &str, field: &str, key: &Value) -> Result<Value> {
+fn lookup_joined_value(
+    li: &LookupIndex,
+    table: &str,
+    key_col: &str,
+    field: &str,
+    key: &Value,
+) -> Result<Value> {
     if !li.is_registered(table) {
-        return Err(Error::Python(format!(
-            "_duckdb.CatalogException: Catalog Error: Table with name {table} does not exist!"
-        )));
+        let (class, message) = missing_table_error(table, key_col);
+        return Err(Error::Python(format!("_duckdb.{class}: {message}")));
     }
     let ks = match key {
         Value::Str(s) => s.clone(),

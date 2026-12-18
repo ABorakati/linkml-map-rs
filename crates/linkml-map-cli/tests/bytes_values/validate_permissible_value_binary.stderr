@@ -1,0 +1,2 @@
+spec.yaml:
+  $.enum_derivations.Colour: [error] {'populated_from': 'Color', 'permissible_value_derivations': {'red': {'populated_from': ['red'], 'overrides': b'hello', 'name': 'red'}, 'green': {'populated_from': ['green'], 'name': 'green'}}, 'name': 'Colour'} is not valid under any of the given schemas

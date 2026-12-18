@@ -29,6 +29,7 @@ use linkml_map_verified::merged_row::{MergeKey, MergeValue, plan_merge};
 use super::{ObjectTransformer, join_keys, join_without_index};
 use crate::{
     datamodel::ClassDerivation,
+    duckdb_sql::missing_table_error,
     error::{Error, Result},
     value::Value,
 };
@@ -265,7 +266,7 @@ impl ObjectTransformer<'_> {
         };
         // PARITY: `join_keys(spec)` needs both sides, though only the source key
         // is read here.
-        let (source_key, _) = join_keys(ac)?;
+        let (source_key, target_key) = join_keys(ac)?;
         let key_str = match source_map.get(source_key) {
             Some(Value::Str(s)) => s.clone(),
             Some(Value::Int(i)) => i.to_string(),
@@ -279,9 +280,8 @@ impl ObjectTransformer<'_> {
         // PARITY: `lookup_row(table_name=<join name>)`: `class_named` is not the table.
         let table = table_name;
         if !li.is_registered(table) {
-            return Err(Error::Python(format!(
-                "_duckdb.CatalogException: Catalog Error: Table with name {table} does not exist!"
-            )));
+            let (class, message) = missing_table_error(table, target_key);
+            return Err(Error::Python(format!("_duckdb.{class}: {message}")));
         }
         Ok(li.lookup_row(table, &key_str))
     }

@@ -1355,20 +1355,48 @@ fn object(v: &Py, depth: usize, objs: &mut Objects) -> Arc<PyObject> {
             },
         ),
         Py::Bytes(b) => PyObject::bytes(b),
-        // PARITY: a `bytearray` or `frozenset` result has no data form; it is an
-        // object, as a function is.
-        Py::ByteArray(_) | Py::FrozenSet(_) => PyObject::other(
-            fresh_id(),
-            if matches!(v, Py::ByteArray(_)) {
-                "bytearray"
+        // `bytearray.__reduce_ex__(2)` is `(bytearray, (latin-1 text, 'latin-1'))`, or
+        // `(bytearray, ())` when empty; `frozenset.__reduce_ex__(2)` is
+        // `(frozenset, (list of elements,))`. PyYAML writes either as `!!python/object/apply`.
+        Py::ByteArray(b) => {
+            let args = if b.is_empty() {
+                Vec::new()
             } else {
-                "frozenset"
-            },
-            Repr::Exact(repr(v)),
-            Some(to_str(v)),
-            v.truthy(),
-            Form::Unported,
-        ),
+                vec![
+                    Value::Str(b.iter().map(|&c| char::from(c)).collect()),
+                    Value::Str("latin-1".to_owned()),
+                ]
+            };
+            PyObject::other(
+                fresh_id(),
+                "bytearray",
+                Repr::Exact(repr(v)),
+                Some(to_str(v)),
+                v.truthy(),
+                Form::Apply {
+                    function: "builtins.bytearray".to_owned(),
+                    args,
+                },
+            )
+        }
+        Py::FrozenSet(s) => {
+            let objs = RefCell::new(objs);
+            let elements = s
+                .borrow()
+                .map_items(|x| to_value_in(x, depth + 1, &mut objs.borrow_mut()))
+                .to_vec();
+            PyObject::other(
+                fresh_id(),
+                "frozenset",
+                Repr::Exact(repr(v)),
+                Some(to_str(v)),
+                v.truthy(),
+                Form::Apply {
+                    function: "builtins.frozenset".to_owned(),
+                    args: vec![Value::List(elements)],
+                },
+            )
+        }
         Py::Ellipsis => PyObject::ellipsis(),
         Py::Ast(kind) => PyObject::other(
             fresh_id(),

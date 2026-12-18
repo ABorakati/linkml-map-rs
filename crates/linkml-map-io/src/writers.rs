@@ -1096,8 +1096,11 @@ pub fn value_to_json(v: &Value) -> Result<serde_json::Value> {
         // An exact decimal travels as a placeholder string that callers replace
         // with a plain numeric literal after serialising (see `crate::serialization`).
         Value::Decimal(d) => serde_json::Value::String(decimal_placeholder(d)),
-        // Lenient, as in `pycompat::write_json`: the `str()` text.
-        Value::Temporal(t) => serde_json::Value::String(t.to_string()),
+        // simplejson: `TypeError: Object of type date is not JSON serializable`.
+        Value::Temporal(t) => anyhow::bail!(
+            "TypeError: Object of type {} is not JSON serializable",
+            t.type_name()
+        ),
         Value::Str(s) => serde_json::Value::String(s.clone()),
         // simplejson writes a tuple as an array and refuses a set.
         Value::List(items) | Value::Tuple(items) => {
@@ -1126,8 +1129,8 @@ pub fn value_to_json(v: &Value) -> Result<serde_json::Value> {
             let obj: serde_json::Map<String, serde_json::Value> = dict
                 .iter()
                 .map(|(k, v)| {
-                    let key = linkml_map_core::value::simplejson_key(k)
-                        .map_err(|e| anyhow::anyhow!("TypeError: {e}"))?;
+                    let key =
+                        linkml_map_core::value::simplejson_key(k).map_err(anyhow::Error::msg)?;
                     value_to_json(v).map(|jv| (key, jv))
                 })
                 .collect::<Result<_>>()?;

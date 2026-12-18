@@ -708,6 +708,15 @@ pub fn apply_schema_patch_to_definition(
     if patch.is_null() {
         return Ok(());
     }
+    // PARITY: `if field in patch` tests a `str` in a `bytes`, which raises.
+    if patch
+        .as_object()
+        .is_some_and(|o| linkml_map_core::datamodel::bytes_marker(o).is_some())
+    {
+        return Err(anyhow::anyhow!(
+            "TypeError: a bytes-like object is required, not 'str'"
+        ));
+    }
     let patch_obj = patch
         .as_object()
         .ok_or_else(|| anyhow::anyhow!("source_schema_patches must be a mapping/object"))?;

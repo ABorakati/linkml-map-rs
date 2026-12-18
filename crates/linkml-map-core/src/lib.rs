@@ -1,5 +1,6 @@
 pub mod datamodel;
 pub mod decimal;
+pub mod duckdb_sql;
 pub mod engine;
 pub mod enum_index;
 pub mod error;

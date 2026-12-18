@@ -316,6 +316,11 @@ pub(super) enum RegKind {
     Default,
     /// `ucumvert.PintUcumRegistry()`.
     Ucum,
+    /// `pint.get_application_registry()` with ucumvert's definitions loaded
+    /// into it: the registry `UcumToPintTransformer` builds quantities in
+    /// (ucumvert 0.3.2). Its definitions are the UCUM registry's, but its
+    /// memory is its own.
+    UcumApp,
 }
 
 /// The memory of one registry (see the module documentation).
@@ -330,10 +335,11 @@ pub(super) struct State {
 
 static DEFAULT_STATE: LazyLock<Mutex<State>> = LazyLock::new(Mutex::default);
 static UCUM_STATE: LazyLock<Mutex<State>> = LazyLock::new(Mutex::default);
+static UCUM_APP_STATE: LazyLock<Mutex<State>> = LazyLock::new(Mutex::default);
 
 /// How many prefixed units each registry has defined: a name may resolve
 /// differently once another is.
-static GENERATIONS: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
+static GENERATIONS: [AtomicU64; 3] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
 
 /// The generation of `kind`'s registry (see [`GENERATIONS`]).
 pub(super) fn generation(kind: RegKind) -> u64 {
@@ -436,6 +442,7 @@ impl Registry {
         let st = match kind {
             RegKind::Default => &DEFAULT_STATE,
             RegKind::Ucum => &UCUM_STATE,
+            RegKind::UcumApp => &UCUM_APP_STATE,
         };
         let st = st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         Self { kind, st }
@@ -448,14 +455,14 @@ impl Registry {
     fn units_table(&self) -> &'static [(&'static str, u16)] {
         match self.kind {
             RegKind::Default => &tables::DEFAULT_UNITS,
-            RegKind::Ucum => &tables::UCUM_UNITS,
+            RegKind::Ucum | RegKind::UcumApp => &tables::UCUM_UNITS,
         }
     }
 
     fn dims_table(&self) -> &'static [DimEntry] {
         match self.kind {
             RegKind::Default => &tables::DEFAULT_DIMS,
-            RegKind::Ucum => &tables::UCUM_DIMS,
+            RegKind::Ucum | RegKind::UcumApp => &tables::UCUM_DIMS,
         }
     }
 

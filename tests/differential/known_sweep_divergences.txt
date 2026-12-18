@@ -1,10 +1,2 @@
 # known divergent sweep cells (regenerate: examples_sweep.py --write-allow FILE)
 derive-schema|attic/transform-s1-to-s2.yaml|upstream_error
-file|personinfo_basic/personinfo-to-agent.transform.yaml|data/Container-001.yaml|json|upstream_error
-file|personinfo_basic/personinfo-to-agent.transform.yaml|data/Container-001.yaml|jsonl|upstream_error
-file|personinfo_basic/personinfo-to-agent.transform.yaml|data/Person-001.yaml|json|upstream_error
-file|personinfo_basic/personinfo-to-agent.transform.yaml|data/Person-001.yaml|jsonl|upstream_error
-map-data|personinfo_basic/personinfo-to-agent.transform.yaml|data/Container-001.yaml|unrestricted|json|upstream_error
-map-data|personinfo_basic/personinfo-to-agent.transform.yaml|data/Container-001.yaml|unrestricted|jsonl|upstream_error
-map-data|personinfo_basic/personinfo-to-agent.transform.yaml|data/Person-001.yaml|unrestricted|json|upstream_error
-map-data|personinfo_basic/personinfo-to-agent.transform.yaml|data/Person-001.yaml|unrestricted|jsonl|upstream_error

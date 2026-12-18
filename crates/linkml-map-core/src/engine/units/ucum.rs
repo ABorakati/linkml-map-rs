@@ -1,4 +1,4 @@
-//! `PintUcumRegistry.from_ucum` (ucumvert 0.4.0): the UCUM grammar as lark
+//! `PintUcumRegistry.from_ucum` (ucumvert 0.3.2): the UCUM grammar as lark
 //! 1.3 parses it, and `UcumToPintTransformer`'s pint quantity for the tree.
 //!
 //! # Parsing
@@ -19,12 +19,18 @@
 //! # Transforming
 //! `simple_unit` gives the quantity `ureg(...)` builds for an atom, which the
 //! generated [`tables::SIMPLE_UNITS`] holds for every atom and prefixed atom;
-//! a factor is `Quantity(int)`. The other callbacks multiply, divide and raise
-//! quantities as pint does, and an exception in a callback reaches upstream as
-//! lark's `VisitError`.
+//! a factor is `Quantity(int)`. An annotation is the Python `int` 1 where a
+//! term multiplies or divides by it, and a bare annotation is the token itself
+//! (`str()` of which is the code, as `normalize_unit` then reports it). The
+//! other callbacks multiply, divide and raise quantities as pint does, a
+//! number with a quantity as `Quantity._mul_div` or `Quantity.__rtruediv__`
+//! does, and an exception in a callback reaches upstream as lark's
+//! `VisitError`.
 
 use super::num::{Num, PyErr, PyResult};
-use super::registry::{Container, Registry, SimpleUnit, format_units, offset_error_message};
+use super::registry::{
+    Container, RegKind, Registry, SimpleUnit, format_units, offset_error_message,
+};
 use super::tables;
 use crate::pyfmt::py_repr_str;
 
@@ -466,13 +472,6 @@ pub(super) struct Quantity {
 }
 
 impl Quantity {
-    fn one_float() -> Self {
-        Quantity {
-            magnitude: Num::Float(1.0),
-            units: Container::default(),
-        }
-    }
-
     /// `str(quantity)`.
     pub fn to_str(&self) -> PyResult<String> {
         let m = self.magnitude.to_str()?;
@@ -486,10 +485,13 @@ impl Quantity {
 
 /// A transformed node.
 enum Val {
-    /// An `ANNOTATION` token.
-    Ann,
+    /// An `ANNOTATION` token, with its text.
+    Ann(String),
     /// Any other token.
     Tok(String),
+    /// A Python `int` or `float`: an annotation in a term, or a term of two of
+    /// them.
+    Num(Num),
     Q(Quantity),
 }
 
@@ -498,21 +500,78 @@ enum Val {
 /// of more than 4300 digits.
 fn is_annotation(v: &Val) -> PyResult<bool> {
     match v {
-        Val::Ann => Ok(true),
+        Val::Ann(_) => Ok(true),
         Val::Q(q) => {
             if let Num::Int(_) | Num::Huge(_) = q.magnitude {
                 q.magnitude.to_str()?;
             }
             Ok(false)
         }
-        Val::Tok(_) => Ok(false),
+        Val::Tok(_) | Val::Num(_) => Ok(false),
     }
 }
 
-fn quantity(v: Val) -> Quantity {
-    match v {
-        Val::Q(q) => q,
-        _ => Quantity::one_float(),
+/// `1 if args[i].type == "ANNOTATION" else args[i]`, as `term` replaces an
+/// annotation operand by the `int` 1.
+fn annotation_as_one(v: Val) -> PyResult<Val> {
+    if is_annotation(&v)? {
+        Ok(Val::Num(Num::int(1)))
+    } else {
+        Ok(v)
+    }
+}
+
+/// `Quantity._mul_div(number, ...)`: a unit with an offset is refused, and a
+/// quotient of an `int` magnitude is computed as floats.
+fn mul_div_number(reg: &Registry, q: &Quantity, n: &Num, divide: bool) -> PyResult<Quantity> {
+    if reg.non_multiplicative(&q.units)? {
+        return Err(offset(&[&q.units])?);
+    }
+    let magnitude = if divide {
+        match &q.magnitude {
+            Num::Int(_) | Num::Huge(_) => Num::Float(q.magnitude.to_f64()?).truediv(n)?,
+            _ => q.magnitude.truediv(n)?,
+        }
+    } else {
+        q.magnitude.mul(n)?
+    };
+    Ok(Quantity {
+        magnitude,
+        units: q.units.clone(),
+    })
+}
+
+/// `number / Quantity` (`Quantity.__rtruediv__`): exact for an `int` number and
+/// magnitude, and the reciprocal units.
+fn number_over(reg: &Registry, n: &Num, q: &Quantity) -> PyResult<Quantity> {
+    if reg.non_multiplicative(&q.units)? {
+        return Err(offset(&[&q.units])?);
+    }
+    Ok(Quantity {
+        magnitude: n.truediv(&q.magnitude)?,
+        units: Container::default().combine(&q.units, true)?,
+    })
+}
+
+/// `a * b` or `a / b` for the operands of a term, as Python evaluates them.
+fn arith(reg: &Registry, a: Val, b: Val, divide: bool) -> PyResult<Val> {
+    match (a, b) {
+        (Val::Num(a), Val::Num(b)) => {
+            Ok(Val::Num(if divide { a.truediv(&b)? } else { a.mul(&b)? }))
+        }
+        (Val::Q(a), Val::Num(b)) => mul_div_number(reg, &a, &b, divide).map(Val::Q),
+        (Val::Num(a), Val::Q(b)) => {
+            if divide {
+                number_over(reg, &a, &b).map(Val::Q)
+            } else {
+                mul_div_number(reg, &b, &a, false).map(Val::Q)
+            }
+        }
+        (Val::Q(a), Val::Q(b)) => mul_div(reg, &a, &b, divide).map(Val::Q),
+        _ => Err(PyErr::new(
+            "TypeError",
+            "unsupported operand type for a UCUM term",
+        )),
     }
 }
 
@@ -603,6 +662,16 @@ fn power(reg: &Registry, q: Quantity, n: &Num) -> PyResult<Quantity> {
     Ok(Quantity { magnitude, units })
 }
 
+/// The prefixed atoms `MAPPINGS_UCUM_PREFIXED_TO_PINT` maps without reading
+/// the atom (`dB[V]` is `decibel_volt`).
+fn maps_as_prefixed(prefix: &str, atom: &str) -> bool {
+    prefix == "d"
+        && matches!(
+            atom,
+            "B" | "B[SPL]" | "B[V]" | "B[mV]" | "B[uV]" | "B[10.nV]" | "B[W]" | "B[kW]"
+        )
+}
+
 fn simple_unit(reg: &mut Registry, kids: &[Node]) -> PyResult<Quantity> {
     let text = |k: &Node| match k {
         Node::Token(_, s) => s.clone(),
@@ -619,6 +688,17 @@ fn simple_unit(reg: &mut Registry, kids: &[Node]) -> PyResult<Quantity> {
         [p, a] => (text(p), text(a)),
         _ => (String::new(), String::new()),
     };
+    if !prefix.is_empty() && !maps_as_prefixed(&prefix, &atom) {
+        // PARITY: `simple_unit` first reads `self.ureg(args[1])`, which defines
+        // the atom's own prefixed unit (`picohour` for `ph`) in the application
+        // registry before the prefixed name is made; an undefined atom is
+        // suppressed there.
+        match reg.get_name(&atom) {
+            Ok(_) => {}
+            Err(e) if e.class == "UndefinedUnitError" => {}
+            Err(e) => return Err(e),
+        }
+    }
     match Registry::simple_unit(&prefix, &atom) {
         Some(SimpleUnit::Quantity(m, units)) => {
             let mut c = Container::default();
@@ -643,7 +723,7 @@ fn simple_unit(reg: &mut Registry, kids: &[Node]) -> PyResult<Quantity> {
 /// `UcumToPintTransformer().transform(tree)`: children first, left to right.
 fn transform(reg: &mut Registry, node: Node) -> PyResult<Val> {
     let (nt, kids) = match node {
-        Node::Token(T::Annotation, _) => return Ok(Val::Ann),
+        Node::Token(T::Annotation, text) => return Ok(Val::Ann(text)),
         Node::Token(_, s) => return Ok(Val::Tok(s)),
         Node::Tree(nt, kids) => (nt, kids),
     };
@@ -666,52 +746,55 @@ fn transform(reg: &mut Registry, node: Node) -> PyResult<Val> {
     result.map_err(|e| visit_error(rule, e))
 }
 
+/// `UcumToPintTransformer.main_term`: `/x` is `1 / x`, and a bare `/{...}` is
+/// the dimensionless `ureg("")`.
 fn main_term(reg: &Registry, mut args: Vec<Val>) -> PyResult<Val> {
     if args.len() == 2 {
-        let b = args.pop().unwrap_or(Val::Ann);
-        if matches!(b, Val::Ann | Val::Tok(_)) {
+        let b = args.pop().unwrap_or(Val::Ann(String::new()));
+        if matches!(b, Val::Ann(_) | Val::Tok(_)) {
             return Ok(Val::Q(Quantity {
                 magnitude: Num::int(1),
                 units: Container::default(),
             }));
         }
         is_annotation(&b)?;
-        return mul_div(reg, &Quantity::one_float(), &quantity(b), true).map(Val::Q);
+        return match b {
+            Val::Num(n) => Num::int(1).truediv(&n).map(Val::Num),
+            Val::Q(q) => number_over(reg, &Num::int(1), &q).map(Val::Q),
+            _ => unreachable!("an annotation or token is handled above"),
+        };
     }
-    let a = args.pop().unwrap_or(Val::Ann);
-    if is_annotation(&a)? {
-        return Ok(Val::Q(Quantity::one_float()));
-    }
-    Ok(a)
+    Ok(args.pop().unwrap_or(Val::Ann(String::new())))
 }
 
+/// `UcumToPintTransformer.term`: `a.b` and `a/b`, an annotation operand being
+/// the `int` 1.
 fn term(reg: &Registry, args: Vec<Val>) -> PyResult<Val> {
     let mut it = args.into_iter();
     let (a, op, b) = match (it.next(), it.next(), it.next()) {
         (Some(a), Some(op), Some(b)) => (a, op, b),
         (Some(a), ..) => return Ok(a),
-        _ => return Ok(Val::Ann),
+        _ => return Ok(Val::Ann(String::new())),
     };
-    let a = if is_annotation(&a)? {
-        Quantity::one_float()
-    } else {
-        quantity(a)
-    };
-    let b = if is_annotation(&b)? {
-        Quantity::one_float()
-    } else {
-        quantity(b)
-    };
+    let a = annotation_as_one(a)?;
+    let b = annotation_as_one(b)?;
     let divide = !matches!(&op, Val::Tok(s) if s == ".");
-    mul_div(reg, &a, &b, divide).map(Val::Q)
+    arith(reg, a, b, divide)
 }
 
+/// `UcumToPintTransformer.annotatable`: `base ** int(exponent)`.
 fn annotatable(reg: &Registry, mut args: Vec<Val>) -> PyResult<Val> {
+    if args.len() != 2 {
+        return Ok(args.into_iter().next().unwrap_or(Val::Ann(String::new())));
+    }
     let exponent = match args.pop() {
         Some(Val::Tok(s)) => parse_exponent(&s)?,
-        _ => return Ok(Val::Ann),
+        _ => return Ok(Val::Ann(String::new())),
     };
-    let base = quantity(args.pop().unwrap_or(Val::Ann));
+    let base = match args.pop() {
+        Some(Val::Q(q)) => q,
+        _ => return Ok(Val::Ann(String::new())),
+    };
     power(reg, base, &exponent).map(Val::Q)
 }
 
@@ -724,12 +807,17 @@ pub(super) enum UcumError {
     Raised(PyErr),
 }
 
-/// `reg.from_ucum(code)`.
-pub(super) fn from_ucum(reg: &mut Registry, code: &str) -> Result<Quantity, UcumError> {
+/// `str(reg.from_ucum(code))`: the quantity's text, or the text of the token or
+/// number the transformer returned for a code without a unit. The transformer
+/// builds its quantities in pint's application registry, not in `reg`.
+pub(super) fn from_ucum(code: &str) -> Result<String, UcumError> {
     let tree = parse(code).map_err(UcumError::Invalid)?;
-    match transform(reg, tree).map_err(UcumError::Raised)? {
-        Val::Q(q) => Ok(q),
-        _ => Ok(Quantity::one_float()),
+    let mut app = Registry::lock(RegKind::UcumApp);
+    let value = transform(&mut app, tree).map_err(UcumError::Raised)?;
+    match value {
+        Val::Ann(text) | Val::Tok(text) => Ok(text),
+        Val::Num(n) => n.to_str().map_err(UcumError::Raised),
+        Val::Q(q) => q.to_str().map_err(UcumError::Raised),
     }
 }
 
@@ -751,5 +839,36 @@ mod tests {
         assert!(parse("mmol/L").is_ok());
         assert!(parse("m.s-1").is_ok());
         assert!(parse("(m)").is_ok());
+    }
+
+    /// `str(PintUcumRegistry().from_ucum(code))` under ucumvert 0.3.2.
+    #[test]
+    fn from_ucum_text_matches_ucumvert_0_3_2() {
+        let text = |code: &str| from_ucum(code).unwrap_or_else(|_| panic!("{code}"));
+        // A bare annotation is the token, not a unit.
+        assert_eq!(text("{Cre}"), "{Cre}");
+        // An annotation as a term operand is the int 1, so a term of two of
+        // them is a number: a float when divided, an int when multiplied.
+        assert_eq!(text("{a}/{b}"), "1.0");
+        assert_eq!(text("{a}.{b}"), "1");
+        assert_eq!(text("/{a}/{b}"), "1.0");
+        assert_eq!(text("m.{a}/{b}"), "1.0 meter");
+        assert_eq!(text("/{a}.m"), "1.0 / meter");
+        assert_eq!(text("m/{a}"), "1.0 meter");
+        assert_eq!(text("m{a}"), "1 meter");
+        assert_eq!(text("/{a}"), "1 dimensionless");
+        // Offset units are refused on the number path too.
+        assert!(matches!(from_ucum("/[degF]"), Err(UcumError::Raised(_))));
+        assert!(matches!(from_ucum("{a}.Cel"), Err(UcumError::Raised(_))));
+        assert!(matches!(from_ucum("1/Cel"), Err(UcumError::Raised(_))));
+        // Atoms of 0.3.2: `ph` is the mapped phot, `aph` reads `ph` as
+        // picohour (defined in the application registry) and prefixes it.
+        assert_eq!(text("ph"), "1 phot");
+        assert_eq!(text("aph"), "1 attopicohour");
+        // The arbitrary-unit and calorie atoms that 0.4.0 changed.
+        assert_eq!(text("/[ly]/cal"), "1.0 calorie / light_year");
+        assert_eq!(text("GiB[uV]"), "1 gibibyte * microvolt");
+        // `Cal` is not an atom of 0.3.2.
+        assert!(matches!(from_ucum("Cal"), Err(UcumError::Invalid(_))));
     }
 }

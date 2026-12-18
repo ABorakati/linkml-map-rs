@@ -86,11 +86,15 @@ fn write_json(
         }
         // simplejson(use_decimal=True) writes `str(Decimal)` as a numeric literal.
         Value::Decimal(d) => out.push_str(&d.to_sci_string()),
-        // PARITY (lenient): simplejson raises `TypeError: Object of type date is
-        // not JSON serializable` for the `datetime.date` PyYAML builds from an
-        // unquoted timestamp, aborting the run part-way through the output.
-        // The `str()` text is written instead.
-        Value::Temporal(t) => write_json_str(out, &t.to_string()),
+        // PARITY: simplejson raises `TypeError: Object of type date is not JSON
+        // serializable` (`datetime` for a datetime) for the object PyYAML builds from
+        // an unquoted timestamp, aborting the run part-way through the output.
+        Value::Temporal(t) => {
+            return Err(format!(
+                "TypeError: Object of type {} is not JSON serializable",
+                t.type_name()
+            ));
+        }
         Value::Str(s) => write_json_str(out, s),
         Value::List(items) => {
             if items.is_empty() {
@@ -150,11 +154,7 @@ fn write_json(
             out.push('{');
             for (i, (key, member)) in members.enumerate() {
                 write_item_separator(out, i == 0, indent, level + 1);
-                write_json_str(
-                    out,
-                    &linkml_map_core::value::simplejson_key(key)
-                        .map_err(|e| format!("TypeError: {e}"))?,
-                );
+                write_json_str(out, &linkml_map_core::value::simplejson_key(key)?);
                 out.push_str(": ");
                 write_json(out, member, indent, level + 1, skip_null)?;
             }
@@ -653,6 +653,19 @@ mod tests {
         assert_eq!(
             dumps_json(&set, None, false).unwrap_err(),
             "TypeError: Object of type set is not JSON serializable"
+        );
+        // The `datetime.date` PyYAML builds from an unquoted timestamp; a datetime names
+        // its own type.
+        let date = linkml_map_core::value::Temporal::from_yaml_timestamp("2024-01-01").unwrap();
+        assert_eq!(
+            dumps_json(&Value::Temporal(date), None, false).unwrap_err(),
+            "TypeError: Object of type date is not JSON serializable"
+        );
+        let datetime =
+            linkml_map_core::value::Temporal::from_yaml_timestamp("2024-01-01 10:30:00").unwrap();
+        assert_eq!(
+            dumps_json(&Value::Temporal(datetime), None, false).unwrap_err(),
+            "TypeError: Object of type datetime is not JSON serializable"
         );
         let mut d = PyDict::new();
         d.insert(Value::Tuple(vec![Value::Int(1)]), Value::Int(2))

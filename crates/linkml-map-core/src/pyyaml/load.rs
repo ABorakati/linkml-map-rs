@@ -18,7 +18,7 @@ use super::constructor::{LoadError, construct_scalar};
 use super::parser::{Composer, Document, NodeId, NodeValue, Parser};
 use super::scanner::{RawYamlError, Reader, Scanner, YamlSource};
 use crate::pyfmt::{py_float_repr, py_repr_str};
-use crate::value::Value;
+use crate::value::{PyObject, Value};
 
 const TAG_PREFIX: &str = "tag:yaml.org,2002:";
 
@@ -161,6 +161,8 @@ pub enum GraphNode {
     Map(Vec<(usize, usize)>),
     /// A `set` (`!!set`): its elements, the keys of the mapping node in order.
     Set(Vec<usize>),
+    /// A `bytes` (`!!binary`): the decoded data.
+    Bytes(Box<[u8]>),
 }
 
 /// `yaml.safe_load` as a [`Graph`]: the same document, errors and values as [`safe_load`].
@@ -233,6 +235,10 @@ fn export(
                 .map(|&(k, _)| export(document, k, graph, index))
                 .collect::<FResult<_>>()?,
         ),
+        (Constructor::Binary, _) => {
+            let text = construct_scalar_text(document, id)?;
+            GraphNode::Bytes(construct_binary(&text, node.start_mark)?.into_boxed_slice())
+        }
         _ => {
             let text = construct_scalar_text(document, id)?;
             GraphNode::Scalar(construct_scalar(Some(&node.tag), &text, false)?)
@@ -255,12 +261,14 @@ enum Constructor {
     /// again (`value:` warnings, `--emit-spec`) it is not rendered as Python's `{'a'}` or
     /// written as `!!set`.
     Set,
-    /// A constructor whose Python value a [`Value`] cannot hold: `!!omap` and `!!pairs`
-    /// (generators of unhashable containers) and `!!binary` (`bytes`).
+    /// `construct_yaml_binary`: the base64-decoded scalar, as `bytes` ([`PyObject::bytes`]).
+    Binary,
+    /// A generator of an unhashable container that a [`Value`] cannot hold: `!!omap` and
+    /// `!!pairs`.
     /// PARITY (divergence): they fail here with `construct_undefined`'s error, where
     /// PyYAML builds the value; they are only told apart so that one used as a mapping
     /// key fails as it does upstream (`found unhashable key`).
-    Unsupported { generator: bool },
+    Unsupported,
     /// `construct_undefined`.
     Undefined,
 }
@@ -271,8 +279,8 @@ fn constructor_for(tag: &str) -> Constructor {
         Some("seq") => Constructor::Seq,
         Some("map") => Constructor::Map,
         Some("set") => Constructor::Set,
-        Some("omap" | "pairs") => Constructor::Unsupported { generator: true },
-        Some("binary") => Constructor::Unsupported { generator: false },
+        Some("omap" | "pairs") => Constructor::Unsupported,
+        Some("binary") => Constructor::Binary,
         _ => Constructor::Undefined,
     }
 }
@@ -310,10 +318,7 @@ impl Checker<'_> {
         let node = &self.document.nodes[id];
         let hashable = !matches!(
             constructor_for(&node.tag),
-            Constructor::Seq
-                | Constructor::Map
-                | Constructor::Set
-                | Constructor::Unsupported { generator: true }
+            Constructor::Seq | Constructor::Map | Constructor::Set | Constructor::Unsupported
         );
         if !self.constructed.insert(id) {
             return Ok(hashable);
@@ -324,13 +329,14 @@ impl Checker<'_> {
                 let tag = self.document.nodes[id].tag.clone();
                 construct_scalar(Some(&tag), &text, false)?;
             }
-            Constructor::Seq
-            | Constructor::Map
-            | Constructor::Set
-            | Constructor::Unsupported { generator: true } => self.generators.push(id),
-            Constructor::Undefined | Constructor::Unsupported { generator: false } => {
-                return Err(undefined(node));
+            Constructor::Seq | Constructor::Map | Constructor::Set | Constructor::Unsupported => {
+                self.generators.push(id)
             }
+            Constructor::Binary => {
+                let text = construct_scalar_text(self.document, id)?;
+                construct_binary(&text, node.start_mark)?;
+            }
+            Constructor::Undefined => return Err(undefined(node)),
         }
         Ok(hashable)
     }
@@ -339,7 +345,7 @@ impl Checker<'_> {
     fn resume_generator(&mut self, id: NodeId) -> FResult<()> {
         let node = &self.document.nodes[id];
         match constructor_for(&node.tag) {
-            Constructor::Unsupported { .. } => return Err(undefined(node)),
+            Constructor::Unsupported => return Err(undefined(node)),
             Constructor::Seq => {
                 let NodeValue::Sequence(items) = &node.value else {
                     return Err(constructor_error(
@@ -423,6 +429,109 @@ fn construct_scalar_text(document: &Document, id: NodeId) -> FResult<String> {
             node.start_mark,
         )),
     }
+}
+
+/// `construct_yaml_binary`: `base64.decodebytes` of the scalar's text, or the
+/// `ConstructorError` it raises.
+fn construct_binary(text: &str, mark: super::scanner::Mark) -> FResult<Vec<u8>> {
+    if !text.is_ascii() {
+        // `text.encode('ascii')`: the first character that is not ASCII.
+        let (position, c) = text
+            .chars()
+            .enumerate()
+            .find(|(_, c)| !c.is_ascii())
+            .expect("checked above");
+        return Err(constructor_error(
+            None,
+            None,
+            format!(
+                "failed to convert base64 data into ascii: 'ascii' codec can't encode character {} in position {position}: ordinal not in range(128)",
+                py_char_repr(c)
+            ),
+            mark,
+        ));
+    }
+    a2b_base64(text.as_bytes()).map_err(|message| {
+        constructor_error(
+            None,
+            None,
+            format!("failed to decode base64 data: {message}"),
+            mark,
+        )
+    })
+}
+
+/// `repr(c)` of one character.
+fn py_char_repr(c: char) -> String {
+    let code = u32::from(c);
+    if code < 0x100 {
+        format!("'\\x{code:02x}'")
+    } else if code < 0x1_0000 {
+        format!("'\\u{code:04x}'")
+    } else {
+        format!("'\\U{code:08x}'")
+    }
+}
+
+/// `binascii.a2b_base64` in its default, non-strict mode: characters outside the alphabet
+/// are skipped, and a `=` ends the data once it completes a quad.
+///
+/// PARITY: the messages are the ones `binascii` raises (`base64.decodebytes` passes them
+/// on unchanged).
+fn a2b_base64(text: &[u8]) -> Result<Vec<u8>, String> {
+    let mut out = Vec::with_capacity(text.len() / 4 * 3);
+    let mut quad_pos = 0_usize;
+    let mut pads = 0_usize;
+    let mut leftchar = 0_u32;
+    let mut leftbits = 0_u32;
+    let mut data_chars = 0_usize;
+    for &c in text {
+        if c > 0x7f || c == b'\r' || c == b'\n' || c == b' ' {
+            continue;
+        }
+        if c == b'=' {
+            if quad_pos >= 2 {
+                pads += 1;
+                if quad_pos + pads >= 4 {
+                    quad_pos = 0;
+                    break;
+                }
+            }
+            continue;
+        }
+        let Some(value) = base64_value(c) else {
+            continue;
+        };
+        data_chars += 1;
+        quad_pos = (quad_pos + 1) & 3;
+        leftchar = (leftchar << 6) | u32::from(value);
+        leftbits += 6;
+        if leftbits >= 8 {
+            leftbits -= 8;
+            // The low eight bits of `leftchar` after the shift; the truncation is the point.
+            #[allow(clippy::cast_possible_truncation)]
+            out.push((leftchar >> leftbits) as u8);
+        }
+    }
+    match quad_pos {
+        0 => Ok(out),
+        1 => Err(format!(
+            "Invalid base64-encoded string: number of data characters ({data_chars}) cannot be 1 more than a multiple of 4"
+        )),
+        _ => Err("Incorrect padding".to_owned()),
+    }
+}
+
+/// The value of a base64 alphabet character.
+fn base64_value(c: u8) -> Option<u8> {
+    Some(match c {
+        b'A'..=b'Z' => c - b'A',
+        b'a'..=b'z' => c - b'a' + 26,
+        b'0'..=b'9' => c - b'0' + 52,
+        b'+' => 62,
+        b'/' => 63,
+        _ => return None,
+    })
 }
 
 /// `SafeConstructor.flatten_mapping`: replace the `<<` merge keys of a mapping node by the
@@ -544,7 +653,14 @@ fn build(document: &Document, id: NodeId, building: &mut HashSet<NodeId>) -> FRe
                 .map_err(|m| constructor_error(None, None, m, node.start_mark))?;
             Ok(Value::Set(Box::new(set)))
         }
-        Constructor::Undefined | Constructor::Unsupported { .. } => {
+        Constructor::Binary => {
+            let text = construct_scalar_text(document, id)?;
+            Ok(Value::Opaque(PyObject::bytes(&construct_binary(
+                &text,
+                node.start_mark,
+            )?)))
+        }
+        Constructor::Undefined | Constructor::Unsupported => {
             unreachable!("the first pass rejects it")
         }
     }
@@ -728,6 +844,46 @@ mod tests {
             error("%YAML 2.0\n--- a\n", YamlSource::Str),
             "yaml.parser.ParserError: found incompatible YAML document (version 1.* is required)\n  in \
              \"<unicode string>\", line 1, column 1:\n    %YAML 2.0\n    ^"
+        );
+    }
+
+    /// `base64.decodebytes` of each text, as CPython 3.12 gives it (the messages are
+    /// `binascii`'s).
+    #[test]
+    fn binary_decodes_as_base64_decodebytes_does() {
+        let decode = |text: &str| a2b_base64(text.as_bytes());
+        assert_eq!(decode("aGVsbG8=").unwrap(), b"hello");
+        assert_eq!(decode("aA==").unwrap(), b"h");
+        assert_eq!(decode("aG Vs\nbG8=").unwrap(), b"hello");
+        assert_eq!(decode("aGVsbG8=AAAA").unwrap(), b"hello");
+        assert_eq!(decode("").unwrap(), b"");
+        assert_eq!(decode("aGVsbG8").unwrap_err(), "Incorrect padding");
+        assert_eq!(
+            decode("aGVsb").unwrap_err(),
+            "Invalid base64-encoded string: number of data characters (5) cannot be 1 more than a multiple of 4"
+        );
+    }
+
+    #[test]
+    fn binary_is_bytes_and_its_errors_are_constructor_errors() {
+        let graph = safe_load_graph("x: !!binary aGk=", YamlSource::Str).unwrap();
+        assert!(
+            graph
+                .nodes
+                .iter()
+                .any(|n| matches!(n, GraphNode::Bytes(data) if &**data == b"hi"))
+        );
+        let Value::Map(map) = safe_load("x: !!binary aGk=", YamlSource::Str).unwrap() else {
+            panic!("a mapping")
+        };
+        match &map["x"] {
+            Value::Opaque(object) => assert_eq!(object.as_bytes(), Some(&b"hi"[..])),
+            other => panic!("bytes expected, got {other:?}"),
+        }
+        assert_eq!(
+            error("x: !!binary aGVsbG8", YamlSource::Stream("spec.yaml")),
+            "yaml.constructor.ConstructorError: failed to decode base64 data: Incorrect padding\n  \
+             in \"spec.yaml\", line 1, column 4"
         );
     }
 }

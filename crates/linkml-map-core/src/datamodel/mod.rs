@@ -15,11 +15,14 @@ mod rust_extensions;
 pub use pydantic::validation_error as pydantic_validation_error;
 // gate:internal — spec loading, not part of the binding-consumed surface.
 pub use pydantic::{
-    datetime_json, publication_date_rejected, python_scalars_json, reference_validate_agents,
-    reference_validate_publication_date, strip_temporal_markers, temporal_json,
+    bytes_json, bytes_marker, datetime_json, publication_date_rejected, python_scalars_json,
+    reference_validate_agents, reference_validate_publication_date, strip_temporal_markers,
+    temporal_json,
 };
 
 pub use rust_extensions::mark_rust_extension_fields;
+
+pub(crate) use pydantic::py_type_name as spec_py_type_name;
 
 fn deserialize_stringish_option<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
 where
@@ -1095,7 +1098,7 @@ fn expand_compact_keys(items: &mut [serde_json::Value]) {
         let Value::Object(map) = item else { continue };
         // PARITY: a date or datetime is a scalar, not a `{name: body}` mapping (see
         // `pydantic::temporal_json`).
-        if map.len() != 1 || pydantic::is_temporal_marker_map(map) {
+        if map.len() != 1 || pydantic::is_scalar_marker_map(map) {
             continue;
         }
         let Some((key, body)) = map.iter().next() else {
@@ -1612,7 +1615,7 @@ fn inject_copy_directive_names(node: &mut serde_json::Value) {
 fn normalise_class_derivation_body(o: &mut serde_json::Map<String, serde_json::Value>) {
     // PARITY: a date or datetime given as a class derivation is not a mapping; pydantic rejects
     // it as a `model_type` error and the keyval short form does not apply.
-    if pydantic::is_temporal_marker_map(o) {
+    if pydantic::is_scalar_marker_map(o) {
         return;
     }
     normalise_keyval_mappings(o);
@@ -1813,7 +1816,8 @@ fn normalise_keyval_mapping(obj: &mut serde_json::Map<String, serde_json::Value>
     };
     for (key, value) in entries.iter_mut() {
         match value {
-            serde_json::Value::Object(o) => {
+            // A date, datetime or bytes is a scalar value, not a `KeyVal` mapping.
+            serde_json::Value::Object(o) if !pydantic::is_scalar_marker_map(o) => {
                 o.entry("key")
                     .or_insert_with(|| serde_json::Value::String(key.clone()));
                 if !o.contains_key("value")

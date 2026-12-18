@@ -1,0 +1,19 @@
+Merged spec: ok
+class_derivations:
+- name: Person
+  populated_from: Person
+  slot_derivations:
+    id:
+      name: id
+    name:
+      name: name
+      value_mappings:
+        A:
+          key: A
+          value: !!binary |
+            aGVsbG8=
+        B:
+          key: B
+          value: plain
+      populated_from: name
+

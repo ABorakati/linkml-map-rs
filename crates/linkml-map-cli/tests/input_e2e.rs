@@ -19,8 +19,8 @@
 //! * `stringification: {syntax: JSON}` is `ensure_ascii=True`.
 //!
 //! A case/format upstream itself refuses (`expected/<case>.<format>.error`) is
-//! not compared, nor are the cases listed in `divergences.txt`; the date-as-JSON ones we deliberately write anyway are pinned
-//! by their own test below.
+//! not compared, nor are the cases listed in `divergences.txt`; the date-as-JSON ones, which upstream
+//! refuses, are pinned by their own test below.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -100,21 +100,23 @@ fn inputs_match_upstream_in_every_output_format() {
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
 }
 
-/// Upstream cannot write the `datetime.date` PyYAML builds from an unquoted
-/// `2024-01-01` as JSON (`simplejson` raises `TypeError: Object of type date is
-/// not JSON serializable`, part-way through the run). We write the `str()` text
-/// instead of failing; this pins that choice. (PARITY, deliberately lenient.)
+/// Upstream cannot write the `datetime.date` PyYAML builds from an unquoted `2024-01-01` as JSON:
+/// `simplejson` raises `TypeError: Object of type date is not JSON serializable` part-way through
+/// the run. The Rust CLI refuses it the same way (PARITY); the full matrix of stdout, `-o` and
+/// exit codes is in `date_json_upstream_parity.rs`.
 #[test]
-fn json_output_of_a_yaml_date_is_the_text_where_upstream_raises() {
+fn json_output_of_a_yaml_date_fails_where_upstream_does() {
     let case = e2e_dir().join("cases/yaml11_scalars.yaml");
-    // Upstream's last stderr line ("when serializing dict item 'd'") is recorded.
-    assert!(
-        e2e_dir()
-            .join("expected/yaml11_scalars.yaml.json.error")
-            .exists()
-    );
-    let json = String::from_utf8(run(&case, "json").unwrap()).unwrap();
-    assert!(json.contains("\"d\": \"2024-01-01\""), "{json}");
-    let jsonl = String::from_utf8(run(&case, "jsonl").unwrap()).unwrap();
-    assert!(jsonl.contains("\"d\": \"2024-01-01\""), "{jsonl}");
+    for format in ["json", "jsonl"] {
+        assert!(
+            e2e_dir()
+                .join(format!("expected/yaml11_scalars.yaml.{format}.error"))
+                .exists()
+        );
+        let stderr = run(&case, format).unwrap_err();
+        assert!(
+            stderr.contains("TypeError: Object of type date is not JSON serializable"),
+            "{format}: {stderr}"
+        );
+    }
 }

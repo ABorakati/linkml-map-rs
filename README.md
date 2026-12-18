@@ -470,7 +470,7 @@ JSONL is streamed by line, see [Quickstart](#cli)).
 **Not implemented** (out of scope): spec→Python/SQL compilation and JSON-schema
 validation of output.
 
-**Unit conversion** follows pint 0.25.3 (the frozen upstream's version) and ucumvert 0.4.0 from their own unit
+**Unit conversion** follows pint 0.25.3 (the frozen upstream's version) and ucumvert 0.3.2 (the version upstream's lock pins) from their own unit
 definitions (see `crates/linkml-map-core/src/engine/units/mod.rs`); the few unit
 expressions it does not evaluate as Python would error loudly rather than
 silently diverging.

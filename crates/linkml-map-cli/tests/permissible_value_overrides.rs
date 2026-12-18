@@ -4,7 +4,7 @@
 //! Upstream loads specs with `yaml.safe_load`, which builds a `set` for `!!set`, and neither
 //! command reads the `overrides` of a permissible-value derivation. The expected texts are
 //! upstream's stdout (`permissible_value_overrides/`).
-//! `!!binary` is not covered: the port has no `bytes` value (see `pyyaml/load.rs`).
+//! `!!binary` is covered by `bytes_values.rs`.
 
 use std::process::Command;
 

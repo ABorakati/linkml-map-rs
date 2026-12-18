@@ -1,0 +1,28 @@
+name: source-derived
+id: https://example.org/source-derived
+imports:
+- linkml:types
+prefixes:
+  linkml:
+    prefix_prefix: linkml
+    prefix_reference: https://w3id.org/linkml/
+default_prefix: https://example.org/source-derived/
+default_range: string
+enums:
+  Colour:
+    name: Colour
+    permissible_values:
+      red:
+        text: red
+      green:
+        text: green
+classes:
+  Thing:
+    name: Thing
+    attributes:
+      id:
+        name: id
+        identifier: true
+      colour:
+        name: colour
+        range: Color

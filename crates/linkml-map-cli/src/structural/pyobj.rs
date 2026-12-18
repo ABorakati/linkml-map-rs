@@ -18,7 +18,7 @@ use linkml_map_core::pynum::{BigInt, big_eq_f64, big_to_f64, big_to_string};
 use linkml_map_core::pyset::PySet;
 use linkml_map_core::pyyaml::{Graph, GraphNode};
 use linkml_map_core::temporal::Temporal;
-use linkml_map_core::value::Value;
+use linkml_map_core::value::{PyObject, Value, bytes_repr};
 use serde_json::Value as Json;
 
 /// A Python exception: its class and `str(exc)`.
@@ -79,6 +79,8 @@ pub enum Obj {
     Dict(DictRef),
     /// `set` (a `!!set` node): its elements, in the order the loader gave them.
     Set(Vec<Obj>),
+    /// `bytes` (a `!!binary` node).
+    Bytes(Rc<[u8]>),
 }
 
 /// A `dict` key's identity under Python's `__eq__` / `__hash__`.
@@ -94,6 +96,7 @@ enum HKey {
     /// identity, which a dict lookup checks first.
     Nan,
     Str(Rc<str>),
+    Bytes(Rc<[u8]>),
     Temporal(String),
 }
 
@@ -123,6 +126,7 @@ fn hkey(o: &Obj) -> PyResult<HKey> {
         }
         Obj::Float(f) => HKey::Float(f.to_bits()),
         Obj::Str(s) => HKey::Str(s.clone()),
+        Obj::Bytes(b) => HKey::Bytes(b.clone()),
         Obj::Temporal(t) => HKey::Temporal(format!("{}{}", t.type_name(), t.eq_key())),
         Obj::List(_) | Obj::Dict(_) | Obj::Set(_) => return Err(unhashable(o)),
     })
@@ -300,6 +304,7 @@ impl Obj {
             Obj::List(_) => "list",
             Obj::Dict(_) => "dict",
             Obj::Set(_) => "set",
+            Obj::Bytes(_) => "bytes",
         }
     }
 
@@ -323,6 +328,7 @@ impl Obj {
             Obj::List(l) => !l.borrow().is_empty(),
             Obj::Dict(d) => !d.borrow().is_empty(),
             Obj::Set(items) => !items.is_empty(),
+            Obj::Bytes(b) => !b.is_empty(),
         }
     }
 
@@ -344,10 +350,11 @@ impl Obj {
 
     /// `x == y`.
     pub fn py_eq(&self, other: &Obj) -> bool {
-        use Obj::{Big, Bool, Dict as D, Float, Int, List, None as N, Str, Temporal as T};
+        use Obj::{Big, Bool, Bytes, Dict as D, Float, Int, List, None as N, Str, Temporal as T};
         match (self, other) {
             (N, N) => true,
             (Str(a), Str(b)) => a == b,
+            (Bytes(a), Bytes(b)) => a == b,
             (T(a), T(b)) => a.py_eq(b),
             (List(a), List(b)) => {
                 if Rc::ptr_eq(a, b) {
@@ -438,6 +445,7 @@ impl Obj {
             Obj::Float(f) => py_float_repr(*f),
             Obj::Str(s) => s.to_string(),
             Obj::Temporal(t) => t.to_string(),
+            Obj::Bytes(b) => bytes_repr(b),
             Obj::List(_) | Obj::Dict(_) | Obj::Set(_) => self.repr()?,
         })
     }
@@ -578,6 +586,9 @@ impl Obj {
             }
             Json::String(s) => Obj::str(s),
             Json::Array(items) => Obj::list(items.iter().map(Obj::from_json).collect()),
+            Json::Object(m) if linkml_map_core::datamodel::bytes_marker(m).is_some() => Obj::Bytes(
+                Rc::from(linkml_map_core::datamodel::bytes_marker(m).unwrap_or_default()),
+            ),
             Json::Object(m) => {
                 let mut d = Dict::default();
                 for (k, v) in m {
@@ -631,6 +642,11 @@ fn build_node(graph: &Graph, id: usize, built: &mut Vec<Option<Obj>>) -> Obj {
             let objs: Vec<Obj> = items.iter().map(|&i| build_node(graph, i, built)).collect();
             *list.borrow_mut() = objs;
             Obj::List(list)
+        }
+        GraphNode::Bytes(data) => {
+            let o = Obj::Bytes(Rc::from(&data[..]));
+            built[id] = Some(o.clone());
+            o
         }
         GraphNode::Set(items) => {
             let objs: Vec<Obj> = items.iter().map(|&i| build_node(graph, i, built)).collect();
@@ -686,6 +702,7 @@ impl Obj {
                     .map(|(k, v)| (key_text(k), v.to_value()))
                     .collect(),
             ),
+            Obj::Bytes(b) => Value::Opaque(PyObject::bytes(b)),
             // The elements are hashable (the loader rejects an unhashable key).
             Obj::Set(items) => Value::Set(Box::new(
                 PySet::from_items(items.iter().map(Obj::to_value)).unwrap_or_default(),

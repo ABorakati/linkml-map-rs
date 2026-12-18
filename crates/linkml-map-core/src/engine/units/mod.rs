@@ -2,7 +2,7 @@
 //!
 //! Upstream's `convert_units(magnitude, from_unit, to_unit, system)` hands the
 //! units to pint 0.25.3: for UCUM (`ucum_code`, and every unit given only by
-//! the spec or by a structured value) through ucumvert 0.4.0's
+//! the spec or by a structured value) through ucumvert 0.3.2's
 //! `PintUcumRegistry`, otherwise to pint's default `UnitRegistry`; an
 //! `iec61360code` unit has no registry. This module does what those libraries
 //! do, from their own definitions:
@@ -183,8 +183,8 @@ fn plan_source(reg: &mut Registry, from_unit: &str, to_unit: &str) -> Plan {
         // UndefinedUnitError and lark's UnexpectedCharacters, but ucumvert
         // raises neither: a failure to parse is InvalidUcumError, and an error
         // in its transformer reaches upstream as lark's VisitError.
-        match ucum::from_ucum(reg, unit) {
-            Ok(q) => q.to_str().map_err(|e| UnitError::raised(e, unit)),
+        match ucum::from_ucum(unit) {
+            Ok(text) => Ok(text),
             Err(ucum::UcumError::Invalid(msg)) => {
                 Err(UnitError::undefined("InvalidUcumError", msg, unit))
             }
@@ -793,11 +793,17 @@ mod tests {
                 "{from} -> {to}"
             );
         }
+        // `[iU]` is dimensionless in ucumvert 0.3.2 (0.4.0 made it its own
+        // base dimension, and refused this conversion).
         assert_eq!(
-            convert_units(2.25, "%", "[iU]", UnitSystem::Ucum)
+            convert_units(2.25, "%", "[iU]", UnitSystem::Ucum),
+            Ok(0.0225)
+        );
+        assert_eq!(
+            convert_units(2.25, "%", "m", UnitSystem::Ucum)
                 .unwrap_err()
                 .message,
-            "Cannot convert from 1 percent to 1 international_unit"
+            "Cannot convert from 1 percent to 1 meter"
         );
         assert_eq!(
             convert_units(2.25, "%", "ppm", UnitSystem::Other),
@@ -980,5 +986,90 @@ mod tests {
                 "{unit:?}"
             );
         }
+    }
+}
+
+/// Conversions whose UCUM outcome differs between ucumvert 0.3.2 and 0.4.0;
+/// the values are what upstream linkml-map 0.6.0 gives with the frozen oracle
+/// (pint 0.25.3, ucumvert 0.3.2).
+#[cfg(test)]
+mod ucumvert_032 {
+    use super::*;
+
+    fn ucum(value: f64, from: &str, to: &str) -> Result<f64, UnitError> {
+        convert_units(value, from, to, UnitSystem::Ucum)
+    }
+
+    #[test]
+    fn bare_annotation_is_not_a_unit() {
+        let err = ucum(1.0, "{Cre}", "m").unwrap_err();
+        assert_eq!(err.exception, "UndefinedUnitError");
+        assert_eq!(err.message, "Unknown source unit: {Cre}");
+        // The target's message names the source (upstream's bug, kept).
+        let err = ucum(1.0, "m", "{Cre}").unwrap_err();
+        assert_eq!(err.exception, "UndefinedUnitError");
+        assert_eq!(err.message, "Unknown target unit: 1 meter");
+    }
+
+    #[test]
+    fn annotations_as_term_operands() {
+        assert_eq!(ucum(1.0, "{a}/{b}", "1").unwrap(), 1.0);
+        assert_eq!(ucum(1.0, "{a}.{b}", "1").unwrap(), 1.0);
+        assert_eq!(ucum(1.0, "m.{a}/{b}", "m").unwrap(), 1.0);
+        assert_eq!(ucum(1.0, "/{a}.m", "1/m").unwrap(), 1.0);
+        assert_eq!(ucum(1.0, "m/{a}", "m").unwrap(), 1.0);
+        assert_eq!(ucum(1.0, "m{a}", "m").unwrap(), 1.0);
+        assert_eq!(ucum(3.0, "/{a}", "1").unwrap(), 3.0);
+    }
+
+    #[test]
+    fn offset_units_in_a_term_are_refused() {
+        let err = ucum(1.0, "{a}.Cel", "Cel").unwrap_err();
+        assert_eq!(err.exception, "VisitError");
+        assert_eq!(
+            err.message,
+            "Error trying to process rule \"term\":\n\nAmbiguous operation with offset \
+             unit (degree_Celsius). See https://pint.readthedocs.io/en/stable/user/\
+             nonmult.html for guidance."
+        );
+        let err = ucum(1.0, "1/Cel", "1").unwrap_err();
+        assert_eq!(err.exception, "VisitError");
+        assert!(err.message.ends_with(
+            "Ambiguous operation with offset unit (dimensionless, degree_Celsius). See \
+             https://pint.readthedocs.io/en/stable/user/nonmult.html for guidance."
+        ));
+        let err = ucum(1.0, "/[degF]", "1").unwrap_err();
+        assert_eq!(err.exception, "VisitError");
+        assert!(err.message.ends_with(
+            "Ambiguous operation with offset unit (degree_Fahrenheit). See \
+             https://pint.readthedocs.io/en/stable/user/nonmult.html for guidance."
+        ));
+    }
+
+    #[test]
+    fn units_of_0_3_2() {
+        // `/[ly]/cal`: `calorie` is `cal`, and the reciprocal light year.
+        assert_eq!(ucum(1.0, "/[ly]/cal", "/[ly]/cal").unwrap(), 1.0);
+        assert_eq!(ucum(1.0, "/[ly]/cal", "/[ly]/kcal").unwrap(), 0.001);
+        assert_eq!(ucum(1.0, "GiB[uV]", "uV.GiB").unwrap(), 1.0);
+        assert_eq!(ucum(1.0, "cal", "J").unwrap(), 4.184);
+        assert_eq!(ucum(2.0, "[IU]/mL", "[IU]/L").unwrap(), 2000.0);
+        assert!((ucum(1.0, "[in_i]", "m").unwrap() - 0.0254).abs() < 1e-15);
+        assert_eq!(ucum(1.0, "B[uV]", "dB[uV]").unwrap(), 10.0);
+        assert_eq!(ucum(1.0, "[arb'U]", "[arb'U]").unwrap(), 1.0);
+        assert!((ucum(1.0, "Np", "B").unwrap() - 0.868_588_963_806_503_5).abs() < 1e-15);
+        assert!((ucum(1.0, "[in_i'H2O]", "Pa").unwrap() - 248.840_070_178_909_97).abs() < 1e-9);
+        // `ph` is the mapped phot, `aph` the picohour prefixed (not known to
+        // the UCUM registry, which parses `attopicohour` only once defined).
+        let err = ucum(1.0, "ph", "s").unwrap_err();
+        assert_eq!(err.exception, "DimensionalityError");
+        let err = ucum(1.0, "aph", "s").unwrap_err();
+        assert_eq!(err.exception, "UndefinedUnitError");
+        assert_eq!(err.message, "Unknown source unit: 1 attopicohour");
+        // `Cal` is not an atom of 0.3.2.
+        assert_eq!(
+            ucum(1.0, "Cal", "J").unwrap_err().exception,
+            "InvalidUcumError"
+        );
     }
 }

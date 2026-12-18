@@ -6,8 +6,10 @@
 //! counterexamples) and `tests/differential/examples_sweep.py`; see `tests/differential/README.md`.
 //!
 //! * [`corpus_matches_upstream`] must pass: every case without an `expected_divergence.md` has to reproduce
-//!   upstream byte for byte (or fail with a non-zero exit where upstream failed, with an `Error:` line naming the
-//!   exception class upstream's traceback ends with, exactly: `yaml.scanner.ScannerError`, not `ScannerError`).
+//!   upstream byte for byte, or, where upstream failed, exit non-zero with a final `Error:` block equal to
+//!   upstream's: `Error: <class>: <message>` with the whole message, every line of it (a DuckDB error's
+//!   `Did you mean` and `LINE 1:` lines included), and the class as upstream names it (`yaml.scanner.ScannerError`,
+//!   not `ScannerError`).
 //! * [`validate_spec_corpus_matches_upstream`] replays the `validate-spec` cases under
 //!   `tests/differential/corpus-validate-spec/<hash>/` (written by
 //!   `tests/differential/record_validate_spec_cases.py`): stdout, stderr and the exit code must be
@@ -138,16 +140,8 @@ fn replay(dir: &Path) -> Vec<String> {
                 ));
             } else if code == Some(101) || stderr.contains("panicked at") {
                 problems.push(format!("{fmt}: Rust panicked: {stderr}"));
-            } else if let Some(want) = traceback_class(&info)
-                && !stderr.lines().any(|line| {
-                    line.starts_with(&format!("Error: {want}: "))
-                        || line == format!("Error: {want}")
-                })
-            {
-                problems.push(format!(
-                    "{fmt}: upstream's traceback ends with {want}, but Rust's error does not name it: {}",
-                    stderr.lines().find(|l| l.starts_with("Error:")).unwrap_or("")
-                ));
+            } else if let Some(problem) = error_block_mismatch(&info, &stderr, dir) {
+                problems.push(format!("{fmt}: {problem}"));
             }
         } else {
             problems.push(format!("{fmt}: case has no expected/{fmt}.out or .error"));
@@ -156,17 +150,39 @@ fn replay(dir: &Path) -> Vec<String> {
     problems
 }
 
-/// The exception class upstream's traceback ends with, as it names it (`module.Class` outside
-/// `builtins`), for an `expected/<fmt>.error`; `None` for click's `Error: msg` and an explicit
-/// `SystemExit`, which print no traceback.
-fn traceback_class(info: &str) -> Option<String> {
-    let class = serde_json::from_str::<Value>(info)
-        .ok()?
-        .get("class")?
-        .as_str()?
-        .to_owned();
-    (!class.is_empty() && !matches!(class.as_str(), "ClickException" | "SystemExit"))
-        .then_some(class)
+/// Why Rust's final error block differs from upstream's `expected/<fmt>.error`, if it does.
+///
+/// The block is upstream's `Error: <class>: <message>` (click's `Error: <message>`, for a `ClickException`)
+/// with the whole multi-line message, so a DuckDB error's `Did you mean`, `LINE 1:` and caret lines count.
+/// The case directory reads as `/tmp/dfz-case`, as upstream recorded it. A `SystemExit` prints no error.
+fn error_block_mismatch(info: &str, stderr: &str, dir: &Path) -> Option<String> {
+    let expected: Value = serde_json::from_str(info).ok()?;
+    let class = expected.get("class")?.as_str()?;
+    let message = expected.get("message")?.as_str()?;
+    if matches!(class, "" | "SystemExit") {
+        return None;
+    }
+    // Both sides lose their trailing newlines: upstream's `print` adds one after a message that may end in one.
+    let want = if class == "ClickException" {
+        format!("Error: {message}")
+    } else {
+        format!("Error: {class}: {message}")
+    };
+    let want = want.trim_end_matches('\n');
+    let stderr = stderr.replace(&dir.display().to_string(), "/tmp/dfz-case");
+    let got = final_error_block(&stderr);
+    (got != want).then(|| format!("upstream's final error is {want:?}, Rust's is {got:?}"))
+}
+
+/// The stderr from its last line that starts `Error: ` (the block the CLI ends with), without the final
+/// newline; the whole text when no line starts so.
+fn final_error_block(stderr: &str) -> &str {
+    let bytes = stderr.as_bytes();
+    let start = (0..stderr.len())
+        .rev()
+        .find(|&i| bytes[i..].starts_with(b"Error: ") && (i == 0 || bytes[i - 1] == b'\n'))
+        .unwrap_or(0);
+    stderr[start..].trim_end_matches('\n')
 }
 
 fn reason(note: &str) -> String {

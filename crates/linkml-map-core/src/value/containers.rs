@@ -451,7 +451,7 @@ pub fn dict_value(dict: PyDict) -> Value {
 ///
 /// # Errors
 /// `TypeError: keys must be str, int, float, bool or None, not ...` for any
-/// other key (a tuple, a date).
+/// other key (a tuple, a date); `UnicodeDecodeError` for a `bytes` key that is not UTF-8.
 pub fn simplejson_key(key: &Value) -> Result<String, String> {
     Ok(match key {
         Value::Str(s) => s.clone(),
@@ -465,15 +465,22 @@ pub fn simplejson_key(key: &Value) -> Result<String, String> {
         }
         Value::Float(f) => crate::pyfmt::py_float_repr(*f),
         Value::Decimal(d) => d.to_sci_string(),
+        // simplejson decodes a `bytes` key as UTF-8, as `bytes.decode` does.
+        Value::Opaque(o) if o.as_bytes().is_some() => {
+            let data = o.as_bytes().unwrap_or_default();
+            return crate::value::decode_utf8(data)
+                .map(str::to_owned)
+                .map_err(|e| format!("UnicodeDecodeError: {e}"));
+        }
         Value::Temporal(t) => {
             return Err(format!(
-                "keys must be str, int, float, bool or None, not datetime.{}",
+                "TypeError: keys must be str, int, float, bool or None, not datetime.{}",
                 t.type_name()
             ));
         }
         other => {
             return Err(format!(
-                "keys must be str, int, float, bool or None, not {}",
+                "TypeError: keys must be str, int, float, bool or None, not {}",
                 other.python_type_name()
             ));
         }

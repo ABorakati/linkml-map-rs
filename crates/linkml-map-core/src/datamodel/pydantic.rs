@@ -393,6 +393,46 @@ pub(crate) fn is_temporal_marker_map(o: &serde_json::Map<String, Json>) -> bool 
     o.contains_key(TEMPORAL_KEY)
 }
 
+/// Whether the object `o` is a [`temporal_json`] or [`bytes_json`] marker: a scalar in the
+/// spec, which a normaliser must not read as a mapping.
+pub(crate) fn is_scalar_marker_map(o: &serde_json::Map<String, Json>) -> bool {
+    is_temporal_marker_map(o) || bytes_marker(o).is_some()
+}
+
+/// The key of the object [`bytes_json`] stands a `bytes` in with.
+const BYTES_KEY: &str = "\u{0}bytes";
+
+/// The JSON a spec's `bytes` (PyYAML's `!!binary`) is carried in while the spec is held as JSON:
+/// an object holding the value's `repr` (which validation shows) and its data, as an array of
+/// byte values. [`bytes_marker`] reads it back and `Value::from` makes a `bytes` of it.
+// gate:internal — spec loading, not part of the binding-consumed surface.
+pub fn bytes_json(data: &[u8]) -> Json {
+    let mut inner = serde_json::Map::new();
+    inner.insert(
+        "repr".to_owned(),
+        Json::String(crate::value::bytes_repr(data)),
+    );
+    inner.insert(
+        "data".to_owned(),
+        Json::Array(data.iter().map(|&b| Json::from(b)).collect()),
+    );
+    let mut map = serde_json::Map::new();
+    map.insert(BYTES_KEY.to_owned(), Json::Object(inner));
+    Json::Object(map)
+}
+
+/// The data of a [`bytes_json`] marker, or `None` for any other object.
+// gate:internal — spec loading, not part of the binding-consumed surface.
+pub fn bytes_marker(o: &serde_json::Map<String, Json>) -> Option<Vec<u8>> {
+    let inner = o.get(BYTES_KEY)?.as_object()?;
+    inner
+        .get("data")?
+        .as_array()?
+        .iter()
+        .map(|b| u8::try_from(b.as_u64()?).ok())
+        .collect()
+}
+
 /// The inner object of a [`temporal_json`] marker.
 fn temporal_marker(v: &Json) -> Option<&serde_json::Map<String, Json>> {
     v.as_object()?.get(TEMPORAL_KEY)?.as_object()
@@ -824,7 +864,10 @@ fn expected_list(values: &[&str]) -> String {
 }
 
 /// `type(value).__name__` of a YAML-loaded value.
-fn py_type_name(v: &Json) -> &'static str {
+pub(crate) fn py_type_name(v: &Json) -> &'static str {
+    if v.as_object().is_some_and(|o| bytes_marker(o).is_some()) {
+        return "bytes";
+    }
     if let Some(inner) = temporal_marker(v) {
         return match inner.get("type").and_then(Json::as_str) {
             Some("date") => "date",
@@ -887,6 +930,7 @@ pub fn python_scalars_json(v: &Value) -> Json {
                 })
                 .collect(),
         ),
+        Value::Opaque(o) if o.as_bytes().is_some() => bytes_json(o.as_bytes().unwrap_or_default()),
         other => Json::from(other),
     }
 }
@@ -911,6 +955,9 @@ fn python_value(j: &Json) -> Value {
     match j {
         Json::String(s) => marked_repr(s).map_or_else(|| Value::from(j), object),
         Json::Array(items) => Value::List(items.iter().map(python_value).collect()),
+        Json::Object(m) if bytes_marker(m).is_some() => Value::Opaque(
+            crate::value::PyObject::bytes(&bytes_marker(m).unwrap_or_default()),
+        ),
         Json::Object(m) if m.keys().any(|k| marked_repr(k).is_some()) => crate::value::dict_value(
             m.iter()
                 .map(|(k, v)| {

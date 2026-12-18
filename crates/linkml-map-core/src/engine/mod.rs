@@ -62,6 +62,7 @@ use crate::{
         EnumDerivation, InvalidValueHandlingStrategy, Offset, SerializationSyntaxType,
         SlotDerivation, TransformationSpecification,
     },
+    duckdb_sql::missing_table_error,
     error::{Error, Result},
     expr::{
         Bindings, DeclaredSlots, EvalMode, ExprResult, ParsedExpr, WarnedUnbound, eval_enum_parsed,
@@ -2082,13 +2083,14 @@ impl<'s> ObjectTransformer<'s> {
             // even for a row whose key is empty.
             let failure = match join_keys(ac) {
                 Err(e) => Some(JoinFailure::NoIndex(e)),
-                Ok((source_key, _)) => match source_map.get(source_key) {
+                Ok((source_key, target_key)) => match source_map.get(source_key) {
                     None | Some(Value::Null) => None,
                     Some(_) => match self.lookup_index.as_deref() {
                         None => Some(JoinFailure::NoIndex(join_without_index(alias))),
                         Some(li) if !li.is_registered(alias) => {
+                            let (class, message) = missing_table_error(alias, target_key);
                             Some(JoinFailure::NoTable(Error::Python(format!(
-                                "_duckdb.CatalogException: Catalog Error: Table with name {alias} does not exist!"
+                                "_duckdb.{class}: {message}"
                             ))))
                         }
                         Some(_) => None,
@@ -3871,11 +3873,16 @@ fn write_py_json(out: &mut String, v: &Value) -> std::result::Result<(), String>
         // PARITY: utils/serialization.py::dumps_json (simplejson, use_decimal)
         // writes a Decimal as its exact `str()` literal.
         Value::Decimal(d) => out.push_str(&d.to_sci_string()),
-        // PARITY (lenient): simplejson raises `TypeError: Object of type date is
-        // not JSON serializable` for the `datetime.date` PyYAML builds from an
-        // unquoted timestamp. A run that fails part-way is worse than the
-        // string, so the `str()` text is written instead.
-        Value::Temporal(t) => write_py_json_str(out, &t.to_string()),
+        // PARITY: simplejson raises `TypeError: Object of type date is not JSON
+        // serializable` (`datetime` for a datetime) for the object PyYAML builds from
+        // an unquoted timestamp; `stringification: {syntax: JSON}` raises it while the
+        // slot is transformed.
+        Value::Temporal(t) => {
+            return Err(format!(
+                "Object of type {} is not JSON serializable",
+                t.type_name()
+            ));
+        }
         Value::Str(s) => write_py_json_str(out, s),
         // simplejson writes a tuple as an array (`tuple_as_array`).
         Value::List(items) | Value::Tuple(items) => {
@@ -8827,7 +8834,7 @@ mod upstream_errors {
                 .unwrap_err();
             assert!(
                 err.to_string()
-                    .contains("Table with name Order does not exist"),
+                    .contains("Parser Error: syntax error at or near \"Order\""),
                 "{err}"
             );
         }
@@ -9027,7 +9034,7 @@ mod upstream_errors {
             .unwrap_err();
         assert!(
             err.to_string()
-                .contains("Table with name Order does not exist"),
+                .contains("Parser Error: syntax error at or near \"Order\""),
             "{err}"
         );
 
