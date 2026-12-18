@@ -95,11 +95,14 @@ async fn main() -> Result<()> {
                     .unwrap()
                     .to_owned(),
             ),
-            spec_path: fixture
-                .join("transform/qv-to-scalar.transform.yaml")
-                .to_str()
-                .unwrap()
-                .to_owned(),
+            spec_paths: vec![
+                fixture
+                    .join("transform/qv-to-scalar.transform.yaml")
+                    .to_str()
+                    .unwrap()
+                    .to_owned(),
+            ],
+            emit_spec: None,
             out_path: out_path.to_str().unwrap().to_owned(),
             out_format: Some(Format::Jsonl),
             source_class: Some("Person".to_owned()),

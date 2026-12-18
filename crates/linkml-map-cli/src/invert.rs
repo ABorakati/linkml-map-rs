@@ -17,7 +17,7 @@ use linkml_map_core::{
     validate::expr_refs::extract_expr_attribute_references,
 };
 
-use crate::validate_spec::load_and_merge_specs;
+use linkml_map_pipeline::spec_merge::load_and_merge_specs;
 
 /// What `linkml-map invert` was asked to do.
 #[derive(Debug, Clone)]
@@ -42,8 +42,12 @@ pub fn run_invert(opts: &InvertOptions) -> Result<String, String> {
     );
     // `_load_specs`: `load_and_merge_specs`, `normalize_spec`, `TransformationSpecification(**obj)`.
     let paths: Vec<&str> = opts.spec_files.iter().map(String::as_str).collect();
-    let merged = load_and_merge_specs(&paths)
-        .map_err(|e| format!("linkml_map.utils.spec_merge.SpecMergeError: {e}"))?;
+    let merged = load_and_merge_specs(&paths).map_err(|e| {
+        match e.downcast_ref::<linkml_map_pipeline::spec_merge::SpecMergeError>() {
+            Some(merge) => format!("linkml_map.utils.spec_merge.SpecMergeError: {merge}"),
+            None => linkml_map_pipeline::upstream_error_message(&e),
+        }
+    })?;
     reject_null_sections(&merged)?;
     let mut obj = serde_json::Value::Object(merged);
     normalise_spec_json(&mut obj);

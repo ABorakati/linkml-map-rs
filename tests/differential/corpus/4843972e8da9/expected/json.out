@@ -1,0 +1,20 @@
+[
+{
+  "id": "P1",
+  "name": "Ann",
+  "years": 30
+},
+{
+  "id": "P2",
+  "name": "Bob",
+  "years": "x"
+},
+{
+  "id": "P1",
+  "nick": "Ann"
+},
+{
+  "id": "P2",
+  "nick": "Bob"
+}
+]

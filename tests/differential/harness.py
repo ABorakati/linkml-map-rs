@@ -66,12 +66,18 @@ class Case:
     #: further files the case needs beside the schemas (local schema ``imports``), relative to ``root``; a saved case keeps
     #: their relative paths, so an import resolves the same way from the copied schema
     extra: list[str] = field(default_factory=list)
+    #: further ``-T`` spec files or directories after ``spec``, relative to ``root``; upstream merges them all
+    #: (``_load_specs``), and a saved case keeps their relative paths
+    more_specs: list[str] = field(default_factory=list)
 
     def p(self, rel: str) -> str:
         return str(Path(self.root) / rel)
 
     def map_data_args(self, fmt: str, *, spec_flag: str = "-T", output: str | None = None) -> list[str]:
-        args = ["map-data", spec_flag, self.p(self.spec), "-s", self.p(self.schema)]
+        args = ["map-data", spec_flag, self.p(self.spec)]
+        for more in self.more_specs:
+            args += [spec_flag, self.p(more)]
+        args += ["-s", self.p(self.schema)]
         if self.target_schema:
             args += ["--target-schema", self.p(self.target_schema)]
         if self.source_type:
@@ -85,8 +91,9 @@ class Case:
     def to_json(self) -> dict:
         d = asdict(self)
         d.pop("root")
-        if not d["extra"]:
-            d.pop("extra")  # (keeps the hash, and case.json, of every case recorded before the field existed)
+        for key in ("extra", "more_specs"):
+            if not d[key]:
+                d.pop(key)  # (keeps the hash, and case.json, of every case recorded before the field existed)
         return d
 
 
@@ -292,6 +299,11 @@ def case_hash(case: Case) -> str:
     for rel in (case.schema, case.spec, case.target_schema, *case.extra):
         if rel:
             h.update(Path(case.p(rel)).read_bytes())
+    for rel in case.more_specs:
+        more = Path(case.p(rel))
+        for f in sorted(p for p in more.rglob("*") if p.is_file()) if more.is_dir() else [more]:
+            h.update(str(f.relative_to(case.root)).encode())
+            h.update(f.read_bytes())
     inp = Path(case.p(case.input))
     files = sorted(p for p in inp.rglob("*") if p.is_file()) if inp.is_dir() else [inp]
     for f in files:
@@ -323,6 +335,12 @@ def save_corpus_case(case: Case, results: list[FormatResult], corpus_dir: Path, 
     for extra in case.extra:
         (dest / extra).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(root / extra, dest / extra)
+    for more in case.more_specs:
+        (dest / more).parent.mkdir(parents=True, exist_ok=True)
+        if (root / more).is_dir():
+            shutil.copytree(root / more, dest / more)
+        else:
+            shutil.copy(root / more, dest / more)
     src_in = root / case.input
     if src_in.is_dir():
         shutil.copytree(src_in, dest / "data")
@@ -334,6 +352,7 @@ def save_corpus_case(case: Case, results: list[FormatResult], corpus_dir: Path, 
     saved = Case(
         root=str(dest), schema=rel["schema"], spec=rel["spec"], input=new_input, source_type=case.source_type,
         target_schema=rel["target"] if case.target_schema else None, flags=case.flags, formats=case.formats, extra=case.extra,
+        more_specs=case.more_specs,
     )
     (dest / "case.json").write_text(json.dumps(saved.to_json(), indent=2) + "\n")
     for r in results:

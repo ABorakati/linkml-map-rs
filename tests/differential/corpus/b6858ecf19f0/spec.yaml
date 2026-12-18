@@ -1,0 +1,10 @@
+id: spec-b
+title: B title
+class_derivations:
+  Agent:
+    populated_from: Person
+    slot_derivations:
+      id: {}
+      name: {}
+      years:
+        populated_from: age

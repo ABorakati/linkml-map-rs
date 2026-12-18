@@ -1,0 +1,21 @@
+{
+  "schema": "schema.yaml",
+  "spec": "spec.yaml",
+  "input": "data/Person.tsv",
+  "source_type": "Person",
+  "target_schema": null,
+  "flags": [
+    "--entity",
+    "Agent"
+  ],
+  "formats": [
+    "yaml",
+    "json",
+    "jsonl",
+    "tsv",
+    "csv"
+  ],
+  "more_specs": [
+    "spec2.yaml"
+  ]
+}

@@ -39,11 +39,13 @@ async fn run_once(src: &str, out: &str, workers: usize, label: &str) -> Result<(
                 .unwrap()
                 .to_owned(),
         ),
-        spec_path: f
-            .join("transform/qv-to-scalar.transform.yaml")
-            .to_str()
-            .unwrap()
-            .to_owned(),
+        spec_paths: vec![
+            f.join("transform/qv-to-scalar.transform.yaml")
+                .to_str()
+                .unwrap()
+                .to_owned(),
+        ],
+        emit_spec: None,
         out_path: out.to_owned(),
         out_format: Some(Format::Jsonl),
         source_class: Some("Person".to_owned()),

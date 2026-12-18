@@ -120,8 +120,8 @@ impl RowSegment {
         self.block.is_none() && plan.reads_through_object_index()
     }
 
-    /// The error context for a failed row, as upstream's `_map_rows` enriches a
-    /// `TransformationError` with `row_index` and `class_derivation_name`.
+    /// The error context for a failed row that ends the run (logged at `-v`; the last
+    /// line upstream prints is the root cause's, see `upstream_error_message`).
     fn error_context(&self, plan: &CompiledPlan, row: usize) -> String {
         match self.block {
             Some(b) => format!(
@@ -130,6 +130,81 @@ impl RowSegment {
             ),
             None => format!("transform error at row {row}"),
         }
+    }
+
+    /// Handle a row that failed: `Ok` when it was reported and the run goes on, `Err` with
+    /// the error that ends the run.
+    ///
+    /// PARITY: without `--continue-on-error` the first failed row ends the run. With it,
+    /// engine.py `_map_rows` (L86-93) and join_engine.py `transform_block_via_join`
+    /// (L286-295) catch only a `TransformationError`: they set its `row_index` to the row's
+    /// position in the block's rows (a constants-only block's one row is `0`), fill in
+    /// `class_derivation_name` when it is unset, and hand it to cli.py `report_error`
+    /// (L512-515), which prints `  - {err}`. Any other exception escapes the callback and
+    /// ends the run, as do a worker panic and a failed derived specification.
+    /// Single-object input (`_map_data_single`, L401-408) has no row index and ends the run
+    /// on its one error: see [`crate::SingleObjectTransformationError`].
+    fn handle_row_error(
+        &self,
+        plan: &CompiledPlan,
+        row: usize,
+        error: anyhow::Error,
+        continue_on_error: bool,
+    ) -> Result<()> {
+        if row_error_is_fatal(&error, continue_on_error) {
+            return Err(error.context(self.error_context(plan, row)));
+        }
+        let Some(mut te) = transformation_error(&error) else {
+            return Err(error.context(self.error_context(plan, row)));
+        };
+        // A `.jsonl` file streamed one record per line (`--rust-extensions`) has rows
+        // but no block; report each as a table row.
+        if self.block.is_none() && self.format != Format::Jsonl {
+            return Err(crate::SingleObjectTransformationError(te.to_string()).into());
+        }
+        te.row_index = Some(row);
+        if let Some(b) = self.block
+            && te
+                .class_derivation_name
+                .as_deref()
+                .is_none_or(str::is_empty)
+        {
+            te.class_derivation_name = Some(plan.blocks[b].class_derivation.name.clone());
+        }
+        eprintln!("  - {te}");
+        Ok(())
+    }
+}
+
+/// The `TransformationError` a failed row raised upstream, if it raised one.
+pub(crate) fn transformation_error(
+    error: &anyhow::Error,
+) -> Option<linkml_map_core::error::TransformationError> {
+    use linkml_map_core::error::{Error, TransformationError};
+    let core = error.chain().find_map(|e| e.downcast_ref::<Error>())?;
+    match core {
+        Error::Transformation(te) => Some((**te).clone()),
+        Error::MissingIdentifier {
+            message,
+            class_derivation_name,
+            class_populated_from,
+        } => Some(TransformationError {
+            message: message.clone(),
+            class_derivation_name: Some(class_derivation_name.clone()),
+            class_populated_from: class_populated_from.clone(),
+            ..TransformationError::default()
+        }),
+        Error::InlinePath {
+            message,
+            slot_derivation_name,
+            slot_populated_from,
+        } => Some(TransformationError {
+            message: message.clone(),
+            slot_derivation_name: Some(slot_derivation_name.clone()),
+            slot_populated_from: Some(slot_populated_from.clone()),
+            ..TransformationError::default()
+        }),
+        _ => None,
     }
 }
 
@@ -625,12 +700,12 @@ async fn stream_segment(
                             count += 1;
                         }
                         Err(e) => {
-                            let ctx = seg_c.error_context(&plan_c, emitted_seq);
-                            if row_error_is_fatal(&e, continue_on_error) {
-                                fatal = Some(e.context(ctx));
+                            if let Err(e) =
+                                seg_c.handle_row_error(&plan_c, emitted_seq, e, continue_on_error)
+                            {
+                                fatal = Some(e);
                                 break 'recv;
                             }
-                            eprintln!("{ctx}: {e:#}");
                         }
                     }
                 }
@@ -650,12 +725,10 @@ async fn stream_segment(
                         count += 1;
                     }
                     Err(e) => {
-                        let ctx = seg_c.error_context(&plan_c, seq);
-                        if row_error_is_fatal(&e, continue_on_error) {
-                            fatal = Some(e.context(ctx));
+                        if let Err(e) = seg_c.handle_row_error(&plan_c, seq, e, continue_on_error) {
+                            fatal = Some(e);
                             break;
                         }
-                        eprintln!("{ctx}: {e:#}");
                     }
                 }
             }
@@ -906,13 +979,9 @@ async fn fk_values_segment(
                 rows_out += 1;
             }
             Err(e) => {
-                let ctx = seg.error_context(&input.plan, i);
                 // Without `--continue-on-error` the first failed row ends the run, as on the
                 // streaming path.
-                if row_error_is_fatal(&e, input.continue_on_error) {
-                    return Err(e.context(ctx));
-                }
-                eprintln!("{ctx}: {e:#}");
+                seg.handle_row_error(&input.plan, i, e, input.continue_on_error)?;
             }
         }
     }
@@ -965,12 +1034,10 @@ async fn fk_jsonl_segment(
                 }
                 Ok(None) => {}
                 Err(e) => {
-                    let ctx = seg2.error_context(&plan, i);
                     // Without `--continue-on-error` the first failed row ends the run.
-                    if row_error_is_fatal(&e, continue_on_error) {
-                        return (out, n, Some(e.context(ctx)));
+                    if let Err(e) = seg2.handle_row_error(&plan, i, e, continue_on_error) {
+                        return (out, n, Some(e));
                     }
-                    eprintln!("{ctx}: {e:#}");
                 }
             }
         }
@@ -1044,14 +1111,12 @@ async fn jsonl_segment(
                 }
                 Ok(None) => {}
                 Err(e) => {
-                    let ctx = seg2.error_context(&plan, i);
                     // PARITY: cli.py::map_data — without `--continue-on-error` the first
                     // failed row ends the run (as on every other strategy); with it the
                     // row is reported and skipped. The rows before it are still written.
-                    if row_error_is_fatal(&e, continue_on_error) {
-                        return (out, n_in, n_out, Some(e.context(ctx)));
+                    if let Err(e) = seg2.handle_row_error(&plan, i, e, continue_on_error) {
+                        return (out, n_in, n_out, Some(e));
                     }
-                    eprintln!("{ctx}: {e:#}");
                 }
             }
         }

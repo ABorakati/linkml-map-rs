@@ -1,0 +1,13 @@
+class_derivations:
+  Const:
+    slot_derivations:
+      k:
+        value: abc
+        range: integer
+  Agent:
+    populated_from: Person
+    slot_derivations:
+      id: {}
+      x:
+        populated_from: age
+        expr: "int({age})"

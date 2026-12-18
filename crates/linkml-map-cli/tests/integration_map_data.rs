@@ -91,7 +91,8 @@ fn continue_on_error_config(
 ) -> MapDataConfig {
     MapDataConfig {
         write_options: Default::default(),
-        spec: spec.to_string_lossy().into_owned(),
+        emit_spec: None,
+        specs: vec![spec.to_string_lossy().into_owned()],
         source_schema: schema.to_string_lossy().into_owned(),
         target_schema: Some(schema.to_string_lossy().into_owned()),
         output: output.to_string_lossy().into_owned(),
@@ -120,11 +121,13 @@ async fn test_map_data_measurements_001_golden() {
 
     let cfg = MapDataConfig {
         write_options: Default::default(),
-        spec: fix
-            .join("transform/qv-to-scalar.transform.yaml")
-            .to_str()
-            .unwrap()
-            .to_owned(),
+        emit_spec: None,
+        specs: vec![
+            fix.join("transform/qv-to-scalar.transform.yaml")
+                .to_str()
+                .unwrap()
+                .to_owned(),
+        ],
         source_schema: fix
             .join("source/quantity_value.yaml")
             .to_str()
@@ -218,11 +221,13 @@ async fn test_map_data_measurements_001_yaml_output_shape() {
 
     let cfg = MapDataConfig {
         write_options: Default::default(),
-        spec: fix
-            .join("transform/qv-to-scalar.transform.yaml")
-            .to_str()
-            .unwrap()
-            .to_owned(),
+        emit_spec: None,
+        specs: vec![
+            fix.join("transform/qv-to-scalar.transform.yaml")
+                .to_str()
+                .unwrap()
+                .to_owned(),
+        ],
         source_schema: fix
             .join("source/quantity_value.yaml")
             .to_str()
@@ -294,11 +299,13 @@ async fn test_map_data_measurements_002_two_rows() {
 
     let cfg = MapDataConfig {
         write_options: Default::default(),
-        spec: fix
-            .join("transform/qv-to-scalar.transform.yaml")
-            .to_str()
-            .unwrap()
-            .to_owned(),
+        emit_spec: None,
+        specs: vec![
+            fix.join("transform/qv-to-scalar.transform.yaml")
+                .to_str()
+                .unwrap()
+                .to_owned(),
+        ],
         source_schema: fix
             .join("source/quantity_value.yaml")
             .to_str()
@@ -457,11 +464,13 @@ async fn test_map_data_stdout_with_explicit_format() {
 
     let cfg = linkml_map_cli::MapDataConfig {
         write_options: Default::default(),
-        spec: fix
-            .join("transform/qv-to-scalar.transform.yaml")
-            .to_str()
-            .unwrap()
-            .to_owned(),
+        emit_spec: None,
+        specs: vec![
+            fix.join("transform/qv-to-scalar.transform.yaml")
+                .to_str()
+                .unwrap()
+                .to_owned(),
+        ],
         source_schema: fix
             .join("source/quantity_value.yaml")
             .to_str()
@@ -508,11 +517,13 @@ async fn test_map_data_stdout_without_format_defaults_to_yaml() {
 
     let cfg = linkml_map_cli::MapDataConfig {
         write_options: Default::default(),
-        spec: fix
-            .join("transform/qv-to-scalar.transform.yaml")
-            .to_str()
-            .unwrap()
-            .to_owned(),
+        emit_spec: None,
+        specs: vec![
+            fix.join("transform/qv-to-scalar.transform.yaml")
+                .to_str()
+                .unwrap()
+                .to_owned(),
+        ],
         source_schema: fix
             .join("source/quantity_value.yaml")
             .to_str()

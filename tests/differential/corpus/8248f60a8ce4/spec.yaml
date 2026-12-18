@@ -1,0 +1,7 @@
+id: spec-a
+class_derivations:
+  Organization:
+    populated_from: Org
+    slot_derivations:
+      id: {}
+      label: {}

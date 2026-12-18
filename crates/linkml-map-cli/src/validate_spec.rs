@@ -14,7 +14,7 @@
 //! source / target schemas (explicit, or auto-detected from the spec).
 
 use std::io::Write;
-use std::path::{Component, Path, PathBuf};
+use std::path::Path;
 
 use linkml_map_core::datamodel::{
     SchemaReference, TransformationSpecification, normalise_spec_json,
@@ -22,6 +22,11 @@ use linkml_map_core::datamodel::{
 use linkml_map_core::schema::SchemaProvider;
 use linkml_map_core::validate::{
     Severity, ValidationMessage, check_deprecated_fields, validate_spec_semantics,
+};
+use linkml_map_pipeline::dump_specification_yaml;
+use linkml_map_pipeline::spec_merge::{
+    SpecMergeError, class_derivation_names, load_and_merge_specs, py_path_str, py_type_name,
+    resolve_spec_paths,
 };
 use linkml_map_schemaview::{ImportError, SchemaViewProvider};
 use serde_json::{Map, Value as Json};
@@ -93,7 +98,8 @@ fn validate_spec_individual(
     let resolved = match resolve_spec_paths(paths) {
         Ok(r) => r,
         Err(e) => {
-            let _ = writeln!(err, "{e}");
+            // Uncaught upstream: the traceback's last line.
+            let _ = writeln!(err, "Error: FileNotFoundError: {e}");
             return 1;
         }
     };
@@ -424,7 +430,7 @@ fn validate_spec_merged(
                 return 1;
             }
         };
-        let text = dump_resolved_spec(&spec);
+        let text = dump_specification_yaml(&spec);
         if emit_spec == "-" {
             let _ = writeln!(out, "{text}");
         } else if let Err(e) = std::fs::write(emit_spec, text) {
@@ -437,273 +443,23 @@ fn validate_spec_merged(
     0
 }
 
-/// `yaml_dumper.dumps(spec)`: block YAML in field order with empty values removed.
-///
-/// PARITY gap: the keys follow the Rust datamodel's field order (with the
-/// `SpecificationComponent` fields moved first, as pydantic has them), which is not
-/// otherwise pydantic's, so the text can differ from upstream's for some specs.
-fn dump_resolved_spec(spec: &TransformationSpecification) -> String {
-    fn strip(v: Json) -> Option<Json> {
-        match v {
-            Json::Null => None,
-            Json::Array(items) => {
-                let items: Vec<Json> = items.into_iter().filter_map(strip).collect();
-                (!items.is_empty()).then_some(Json::Array(items))
-            }
-            Json::Object(map) => {
-                let map: Map<String, Json> = map
-                    .into_iter()
-                    .filter_map(|(k, v)| strip(v).map(|v| (k, v)))
-                    .collect();
-                (!map.is_empty()).then_some(Json::Object(map))
-            }
-            other => Some(other),
-        }
-    }
-    /// pydantic lists the `SpecificationComponent` fields (`description`, `implements`,
-    /// `comments`) before everything else, in every derivation and in the spec itself.
-    fn components_first(v: Json) -> Json {
-        match v {
-            Json::Array(items) => Json::Array(items.into_iter().map(components_first).collect()),
-            Json::Object(mut map) => {
-                let mut out = Map::new();
-                for key in ["description", "implements", "comments"] {
-                    if let Some(value) = map.shift_remove(key) {
-                        out.insert(key.to_owned(), components_first(value));
-                    }
-                }
-                out.extend(map.into_iter().map(|(k, v)| (k, components_first(v))));
-                Json::Object(out)
-            }
-            other => other,
-        }
-    }
-    let json = serde_json::to_value(spec).unwrap_or(Json::Null);
-    let json = strip(json).unwrap_or_else(|| Json::Object(Map::new()));
-    let json = components_first(json);
-    linkml_map_io::pyyaml::dump_yaml(
-        &linkml_map_core::value::Value::from(&json),
-        linkml_map_io::pyyaml::DumpOptions {
-            sort_keys: false,
-            ..Default::default()
-        },
-    )
-}
-
 /// `_merge_or_exit`: merge, reporting the expected failures cleanly (exit code 1).
+///
+/// PARITY: it catches only `SpecMergeError` (cli.py L813-827); anything else is a traceback,
+/// whose last line is printed here (status 1 either way).
 fn merge_or_exit(paths: &[&str], err: &mut dyn Write) -> Result<Map<String, Json>, i32> {
     load_and_merge_specs(paths).map_err(|e| {
-        let _ = writeln!(err, "{e}");
+        if let Some(merge) = e.downcast_ref::<SpecMergeError>() {
+            let _ = writeln!(err, "{merge}");
+        } else {
+            let _ = writeln!(
+                err,
+                "Error: {}",
+                linkml_map_pipeline::upstream_error_message(&e)
+            );
+        }
         1
     })
-}
-
-// ── spec_merge ───────────────────────────────────────────────────────────────
-
-/// `spec_merge.resolve_spec_paths`: files as given, directories expanded (recursively)
-/// to their sorted `*.yaml` / `*.yml` files.
-fn resolve_spec_paths(paths: &[&str]) -> Result<Vec<PathBuf>, String> {
-    let mut resolved = Vec::new();
-    for p in paths {
-        let path = PathBuf::from(p);
-        if !path.exists() {
-            return Err(format!("Spec path does not exist: {}", py_path_str(&path)));
-        }
-        if path.is_dir() {
-            let mut found = Vec::new();
-            collect_yaml_files(&path, &mut found);
-            found.sort_by_key(|f| {
-                f.components()
-                    .filter(|c| !matches!(c, Component::CurDir))
-                    .map(|c| c.as_os_str().to_owned())
-                    .collect::<Vec<_>>()
-            });
-            resolved.extend(found);
-        } else {
-            resolved.push(path);
-        }
-    }
-    Ok(resolved)
-}
-
-fn collect_yaml_files(dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let is_yaml = path
-            .extension()
-            .and_then(|e| e.to_str())
-            .is_some_and(|e| e == "yaml" || e == "yml");
-        // `Path.rglob` does not follow symlinked directories.
-        let is_real_dir = entry.file_type().is_ok_and(|t| t.is_dir());
-        if is_real_dir {
-            collect_yaml_files(&path, out);
-        } else if is_yaml {
-            out.push(path);
-        }
-    }
-}
-
-/// `spec_merge.load_spec_file`: a spec dict, or the dict items of a list of partial specs.
-fn load_spec_file(path: &Path) -> anyhow::Result<Vec<Map<String, Json>>> {
-    use anyhow::Context as _;
-    let text = std::fs::read_to_string(path)
-        .with_context(|| format!("reading spec {}", path.display()))?;
-    let data = load_yaml(&text).with_context(|| format!("parsing spec {}", path.display()))?;
-    Ok(match data {
-        Json::Object(map) => vec![map],
-        Json::Array(items) => items
-            .into_iter()
-            .filter_map(|i| match i {
-                Json::Object(m) => Some(m),
-                _ => None,
-            })
-            .collect(),
-        other => {
-            log::warn!(
-                "Skipping {}: expected dict or list, got {}",
-                path.display(),
-                py_type_name(&other)
-            );
-            Vec::new()
-        }
-    })
-}
-
-/// `spec_merge.load_and_merge_specs`.
-pub(crate) fn load_and_merge_specs(paths: &[&str]) -> Result<Map<String, Json>, String> {
-    let files = resolve_spec_paths(paths)?;
-    if files.is_empty() {
-        return Err("No YAML files found in the provided paths".to_owned());
-    }
-    let mut all = Vec::new();
-    for file in &files {
-        all.extend(load_spec_file(file).map_err(|e| format!("{e:#}"))?);
-    }
-    if all.is_empty() {
-        return Err("No valid spec dicts found in the provided files".to_owned());
-    }
-    merge_spec_dicts(all)
-}
-
-/// Fields whose value changes what is emitted, so fragments must agree on them.
-const MUST_AGREE_KEYS: [&str; 1] = ["mint_ids"];
-const COLLECTION_KEYS: [&str; 4] = [
-    "class_derivations",
-    "class_defaults",
-    "enum_derivations",
-    "slot_derivations",
-];
-
-/// `spec_merge.merge_spec_dicts`: class derivations are appended, the other collections
-/// are united by name (a conflicting duplicate is an error), scalar fields take the first
-/// non-null value (`mint_ids` must agree).
-fn merge_spec_dicts(specs: Vec<Map<String, Json>>) -> Result<Map<String, Json>, String> {
-    let mut specs = specs;
-    if specs.len() == 1 {
-        return Ok(specs.remove(0));
-    }
-    let mut merged = Map::new();
-    let mut class_derivations: Vec<Json> = Vec::new();
-    let mut enum_derivations = Map::new();
-    let mut class_defaults = Map::new();
-    let mut slot_derivations = Map::new();
-
-    fn union(into: &mut Map<String, Json>, from: &Json, what: &str) -> Result<(), String> {
-        if let Json::Object(map) = from {
-            for (name, body) in map {
-                if into.get(name).is_some_and(|existing| existing != body) {
-                    return Err(format!("Conflicting {what} for '{name}'"));
-                }
-                into.insert(name.clone(), body.clone());
-            }
-        }
-        Ok(())
-    }
-
-    for spec in &specs {
-        match spec.get("class_derivations") {
-            Some(Json::Array(items)) => class_derivations.extend(items.iter().cloned()),
-            Some(Json::Object(map)) => {
-                for (name, body) in map {
-                    let body = if body.is_null() {
-                        Json::Object(Map::new())
-                    } else {
-                        body.clone()
-                    };
-                    class_derivations.push(Json::Object(Map::from_iter([(name.clone(), body)])));
-                }
-            }
-            _ => {}
-        }
-        if let Some(v) = spec.get("class_defaults") {
-            union(&mut class_defaults, v, "class_defaults")?;
-        }
-        if let Some(v) = spec.get("enum_derivations") {
-            union(&mut enum_derivations, v, "enum_derivations")?;
-        }
-        if let Some(v) = spec.get("slot_derivations") {
-            union(&mut slot_derivations, v, "slot_derivations")?;
-        }
-        for (key, value) in spec {
-            if MUST_AGREE_KEYS.contains(&key.as_str())
-                && !value.is_null()
-                && merged.get(key).is_some_and(|m| m != value)
-            {
-                return Err(format!(
-                    "Conflicting values for '{key}' across spec files: {} and {}",
-                    py_repr(&merged[key.as_str()]),
-                    py_repr(value)
-                ));
-            }
-            if !COLLECTION_KEYS.contains(&key.as_str())
-                && !merged.contains_key(key)
-                && !value.is_null()
-            {
-                merged.insert(key.clone(), value.clone());
-            }
-        }
-    }
-
-    if !class_derivations.is_empty() {
-        merged.insert("class_derivations".into(), Json::Array(class_derivations));
-    }
-    if !class_defaults.is_empty() {
-        merged.insert("class_defaults".into(), Json::Object(class_defaults));
-    }
-    if !enum_derivations.is_empty() {
-        merged.insert("enum_derivations".into(), Json::Object(enum_derivations));
-    }
-    if !slot_derivations.is_empty() {
-        merged.insert("slot_derivations".into(), Json::Object(slot_derivations));
-    }
-    Ok(merged)
-}
-
-/// `spec_merge.class_derivation_names`, in encounter order.
-fn class_derivation_names(spec: &Map<String, Json>) -> Vec<String> {
-    match spec.get("class_derivations") {
-        Some(Json::Array(items)) => items
-            .iter()
-            .filter_map(|item| {
-                let o = item.as_object()?;
-                if let Some(name) = o.get("name") {
-                    Some(
-                        name.as_str()
-                            .map_or_else(|| name.to_string(), str::to_owned),
-                    )
-                } else if o.len() == 1 {
-                    o.keys().next().cloned()
-                } else {
-                    None
-                }
-            })
-            .collect(),
-        Some(Json::Object(map)) => map.keys().cloned().collect(),
-        _ => Vec::new(),
-    }
 }
 
 // ── helpers ──────────────────────────────────────────────────────────────────
@@ -717,114 +473,4 @@ fn load_yaml(text: &str) -> anyhow::Result<Json> {
             _ => anyhow::bail!("expected a single document in the stream"),
         },
     )
-}
-
-/// Python `type(x).__name__` of a loaded YAML value.
-fn py_type_name(v: &Json) -> &'static str {
-    match v {
-        Json::Null => "NoneType",
-        Json::Bool(_) => "bool",
-        Json::Number(n) if n.is_f64() => "float",
-        Json::Number(_) => "int",
-        Json::String(_) => "str",
-        Json::Array(_) => "list",
-        Json::Object(_) => "dict",
-    }
-}
-
-/// A short Python `repr` of a scalar, for messages.
-fn py_repr(v: &Json) -> String {
-    match v {
-        Json::Null => "None".to_owned(),
-        Json::Bool(true) => "True".to_owned(),
-        Json::Bool(false) => "False".to_owned(),
-        Json::String(s) => format!("'{s}'"),
-        other => other.to_string(),
-    }
-}
-
-/// `str(pathlib.Path(p))`: no leading `./`, no repeated or trailing separators.
-fn py_path_str(path: &Path) -> String {
-    let parts: Vec<String> = path
-        .components()
-        .filter(|c| !matches!(c, Component::CurDir))
-        .map(|c| match c {
-            Component::RootDir => String::new(),
-            other => other.as_os_str().to_string_lossy().into_owned(),
-        })
-        .collect();
-    match parts.as_slice() {
-        [] => ".".to_owned(),
-        [root] if root.is_empty() => "/".to_owned(),
-        _ => parts.join("/").replacen("//", "/", 1),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    use super::*;
-
-    fn obj(v: Json) -> Map<String, Json> {
-        v.as_object().unwrap().clone()
-    }
-
-    #[test]
-    fn path_strings_follow_pathlib() {
-        assert_eq!(py_path_str(Path::new("./a/b.yaml")), "a/b.yaml");
-        assert_eq!(py_path_str(Path::new("a//b/")), "a/b");
-        assert_eq!(py_path_str(Path::new("/x/y.yaml")), "/x/y.yaml");
-        assert_eq!(py_path_str(Path::new(".")), ".");
-    }
-
-    /// `test_spec_merge.py`: class derivations accumulate, name-keyed collections unite,
-    /// scalars take the first non-null value.
-    #[test]
-    fn merge_unions_by_name_and_first_scalar_wins() {
-        let a = obj(
-            json!({"title": "A", "class_derivations": {"X": {"populated_from": "x"}},
-            "enum_derivations": {"E": {"populated_from": "e"}}}),
-        );
-        let b = obj(
-            json!({"title": "B", "version": "2", "class_derivations": [{"name": "Y"}],
-            "enum_derivations": {"E": {"populated_from": "e"}, "F": {}}}),
-        );
-        let m = merge_spec_dicts(vec![a, b]).unwrap();
-        assert_eq!(m["title"], "A");
-        assert_eq!(m["version"], "2");
-        assert_eq!(
-            m["class_derivations"],
-            json!([{"X": {"populated_from": "x"}}, {"name": "Y"}])
-        );
-        assert_eq!(m["enum_derivations"].as_object().unwrap().len(), 2);
-        assert_eq!(class_derivation_names(&m), ["X", "Y"]);
-    }
-
-    #[test]
-    fn merge_rejects_conflicts() {
-        let a = obj(json!({"enum_derivations": {"E": {"populated_from": "e"}}}));
-        let b = obj(json!({"enum_derivations": {"E": {"populated_from": "other"}}}));
-        assert_eq!(
-            merge_spec_dicts(vec![a, b]).unwrap_err(),
-            "Conflicting enum_derivations for 'E'"
-        );
-        let a = obj(json!({"mint_ids": true}));
-        let b = obj(json!({"mint_ids": false}));
-        assert_eq!(
-            merge_spec_dicts(vec![a, b]).unwrap_err(),
-            "Conflicting values for 'mint_ids' across spec files: True and False"
-        );
-    }
-
-    #[test]
-    fn list_entities_handles_the_three_shapes() {
-        for spec in [
-            json!({"class_derivations": {"B": {}, "A": {}}}),
-            json!({"class_derivations": [{"name": "B"}, {"name": "A"}]}),
-            json!({"class_derivations": [{"B": {}}, {"A": {}}]}),
-        ] {
-            assert_eq!(class_derivation_names(&obj(spec)), ["B", "A"]);
-        }
-    }
 }

@@ -410,3 +410,70 @@ fn binary_streams_and_exit_codes() {
     assert_eq!(out.status.code(), Some(2));
     assert!(out.stdout.is_empty());
 }
+
+/// A target schema with no `linkml:types` import has no types: `coercible_datatype` (which
+/// needs `range in target_sv.all_types()`) gives `None`, so no range-override warning, and a
+/// built-in `range` is an unknown one. A `slot_usage` key no ancestor declares (`related to`)
+/// is not one of the class's induced slots, so it is no required slot. With the import, the
+/// range overrides are reported. Upstream's output, on the same files (the `type_coercion`
+/// and `attic` examples show the same).
+#[test]
+fn builtin_types_need_the_import_and_slot_usage_adds_no_slot() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = write(
+        dir.path(),
+        "src.yaml",
+        "id: https://example.org/src\nname: src\nclasses:\n  R:\n    attributes:\n      \
+         id: {identifier: true}\n      age: {}\n",
+    );
+    let target = |imports: &str| {
+        format!(
+            "id: https://example.org/tgt\nname: tgt\n{imports}classes:\n  Rel:\n    \
+             slots: [related_to, kind]\n    slot_usage:\n      related to:\n        \
+             required: true\n      kind:\n        required: true\n  R:\n    attributes:\n      \
+             id: {{identifier: true}}\n      age: {{range: integer}}\n      \
+             kind: {{range: integer}}\n      related_to: {{}}\nslots:\n  related_to: {{}}\n  \
+             kind: {{}}\n"
+        )
+    };
+    let spec = write(
+        dir.path(),
+        "spec.yaml",
+        "class_derivations:\n  R:\n    populated_from: R\n    slot_derivations:\n      \
+         id: {}\n      age: {populated_from: age, range: float}\n      \
+         kind: {populated_from: age, range: string}\n  Rel:\n    populated_from: R\n    \
+         slot_derivations:\n      related_to: {populated_from: id}\n",
+    );
+    let options = |tgt: String| ValidateSpecOptions {
+        spec_files: vec![spec.clone()],
+        source_schema: Some(src.clone()),
+        target_schema: Some(tgt),
+        ..Default::default()
+    };
+    let r = run(options(write(dir.path(), "plain.yaml", &target(""))));
+    assert_eq!(r.code, 0);
+    assert_eq!(
+        r.err,
+        format!(
+            "{spec}:\n  class_derivations[R].slot_derivations[age]: [warning] range 'float' is \
+             not a type, class or enum in the source or target schema\n  \
+             class_derivations[R].slot_derivations[kind]: [warning] range 'string' is not a \
+             type, class or enum in the source or target schema\n  class_derivations[Rel]: \
+             [warning] Required target slot 'kind' has no derivation\n"
+        )
+    );
+    let typed = target("prefixes: {linkml: https://w3id.org/linkml/}\nimports: [linkml:types]\n");
+    let r = run(options(write(dir.path(), "typed.yaml", &typed)));
+    assert_eq!(
+        r.err,
+        format!(
+            "{spec}:\n  class_derivations[R].slot_derivations[age]: [warning] range 'float' \
+             overrides the target slot's range 'integer', so its values aren't coerced to \
+             integer. Remove the range to use the target schema's.\n  \
+             class_derivations[R].slot_derivations[kind]: [warning] range 'string' overrides \
+             the target slot's range 'integer', so its values aren't coerced to integer. Remove \
+             the range to use the target schema's.\n  class_derivations[Rel]: [warning] \
+             Required target slot 'kind' has no derivation\n"
+        )
+    );
+}

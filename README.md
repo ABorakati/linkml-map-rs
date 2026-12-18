@@ -146,6 +146,19 @@ negative size fails with `islice`'s `ValueError`). `--source-class` is accepted 
 `NAME` (not their `populated_from`); a name that matches none is an error listing the
 names there are, raised before the input or the outputs are checked.
 
+The options are upstream's: `-T/--transformer-specification` is repeatable and takes files or
+directories, which are merged into one spec as upstream's `_load_specs` does (a directory's
+`.yaml` and `.yml` files sorted by path, class derivations appended in order, so a name may
+be derived twice, and enum, slot and class-default derivations united by name; a file may
+also be a YAML list of partial specs), and `-s/--schema` names the source schema
+(`--specification` and `--source-schema` are kept as aliases). `--emit-spec FILE` writes the
+resolved spec (merged, `--entity` applied, not yet derived) as YAML before the input is read;
+its keys follow pydantic's field order, but a few fields the Rust datamodel does not keep as
+pydantic does can still differ (see `dump_specification_yaml`). `-F/--functions FILE` is
+checked as upstream checks it, but this port cannot import Python modules, so a run that
+names one stops with an error. Bad option values and missing arguments are click's usage
+errors (exit status 2), and `-v`/`-q` go before the subcommand.
+
 Before anything else, `map-data` runs upstream's pre-flight check over the whole spec (before
 `--entity`): the deprecated-field findings of the loaded spec, a failure of the derived
 specification, and the `validate-spec` checks of the derived specification against the source
@@ -159,8 +172,11 @@ traceback upstream prints: `Error: ValueError: No such slot ...`, or `Error: Tra
 ...; class_derivation=Agent (from Person); slot_derivation=x` for a failed slot derivation.
 A spec upstream's pydantic model rejects ends with pydantic's `ValidationError` text: the error
 count, then each error's location, message and documentation link.
-`-v` logs the Rust context (which step failed, on which file). A `--continue-on-error` run that
-reported errors ends, as upstream's, with `N transformation error(s)`.
+`-v` logs the Rust context (which step failed, on which file). A `--continue-on-error` run
+reports each failed row as upstream does, `  - <TransformationError>; row=N` (`N` is the row's
+position in its class derivation's rows), and ends with `N transformation error(s)`; an error
+that is not a `TransformationError` still ends the run. On single-object input the one error is
+reported as `1 transformation error:` and the error.
 
 Input is read as upstream reads it. YAML data and transformation specs are YAML 1.1
 (PyYAML `safe_load`): an unquoted `yes`/`on` is a boolean, `017` the integer 15,

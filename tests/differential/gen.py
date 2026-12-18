@@ -29,7 +29,7 @@ from __future__ import annotations
 
 import csv
 import io
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import yaml
@@ -129,6 +129,9 @@ class World:
     container: bool = False
     #: ``imports``: how the schemas are split over imported files (see :func:`split_imports`)
     imports: dict | None = None
+    #: the last ``spec_split`` class derivations go to a second spec file, ``spec2.yaml``, given as a second ``-T``;
+    #: upstream's ``_load_specs`` merges the files (class derivations appended in order)
+    spec_split: int = 0
 
     def induced(self, cname: str) -> list[Slot]:
         c = next(c for c in self.classes if c.name == cname)
@@ -825,8 +828,11 @@ def worlds(draw, feats=ALL_FEATS):
     if "entity" in feats and draw(st.sampled_from([False, False, True])):
         # `_filter_spec_to_entity` keeps the derivations named NAME (cli.py L311-330)
         flags += ["--entity", draw(st.sampled_from([b.name for b in blocks] + [classes[0].name, "Nope"]))]
+    spec_split = 0
+    if "entity" in feats and len(blocks) > 1 and draw(st.sampled_from([False, False, True])):
+        spec_split = draw(st.integers(1, len(blocks) - 1))
     return World(feats, classes, enums, default_range, typeof, blocks, tgt_enums, enum_derivs, has_target, spec_extra, list_form,
-                 rows, input_kind, st_name, flags, container=container, imports=imports)
+                 rows, input_kind, st_name, flags, container=container, imports=imports, spec_split=spec_split)
 
 
 # ── rendering ────────────────────────────────────────────────────────────────
@@ -1080,7 +1086,15 @@ def write_world(w: World, root: Path) -> H.Case:
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
         (root / rel).write_text(_dump(doc))
     (root / "schema.yaml").write_text(_dump(src))
-    (root / "spec.yaml").write_text(_dump(render_spec(w)))
+    more_specs = []
+    if w.spec_split:
+        head, tail = w.blocks[: -w.spec_split], w.blocks[-w.spec_split :]
+        (root / "spec.yaml").write_text(_dump(render_spec(replace(w, blocks=head))))
+        rest = render_spec(replace(w, blocks=tail, spec_extra={}, enum_derivs={}))
+        (root / "spec2.yaml").write_text(_dump({"class_derivations": rest["class_derivations"]}))
+        more_specs.append("spec2.yaml")
+    else:
+        (root / "spec.yaml").write_text(_dump(render_spec(w)))
     if tgt is not None:
         (root / "target.yaml").write_text(_dump(tgt))
     data = root / "data"
@@ -1140,7 +1154,8 @@ def write_world(w: World, root: Path) -> H.Case:
         (data / "Container-001.yaml").write_text(text)
         inp = "data/Container-001.yaml"
     return H.Case(root=str(root), schema="schema.yaml", spec="spec.yaml", input=inp, source_type=w.source_type,
-                  target_schema="target.yaml" if tgt is not None else None, flags=list(w.flags), extra=sorted(extra))
+                  target_schema="target.yaml" if tgt is not None else None, flags=list(w.flags), extra=sorted(extra),
+                  more_specs=more_specs)
 
 
 def _plain(r: dict) -> dict:

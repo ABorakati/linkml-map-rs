@@ -70,8 +70,9 @@ The replay test is `crates/linkml-map-cli/tests/derive_schema_upstream_parity.rs
 - Error text differs (Python tracebacks vs `Error: ...`); exit status agrees.
 - `slot_derivation.value: [1, 2]` becomes `1` upstream (same `Any` collapse) and is not
   replicated for `value`, because it affects the engine; not checked here.
-- The CLI takes `-s/--source-schema`, upstream a positional `SCHEMA` argument; `compile` does not
-  exist; `invert` takes both spellings (see below).
+- The CLI takes upstream's positional `SCHEMA` argument and repeatable `-T` (files or directories,
+  merged as upstream's `_load_specs`); `-s/--source-schema` is kept as an alias. `compile` does not
+  exist.
 
 ## `invert`
 

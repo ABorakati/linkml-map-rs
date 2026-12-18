@@ -59,6 +59,17 @@ fn replay(dir: &Path) -> Vec<String> {
     let input = dir.join(get("input").expect("input"));
     let target = get("target_schema").map(|t| dir.join(t));
     let source_type = get("source_type");
+    // Further `-T` files or directories, merged after `spec` (`case.json` `more_specs`).
+    let more_specs: Vec<PathBuf> = meta
+        .get("more_specs")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(Value::as_str)
+                .map(|p| dir.join(p))
+                .collect()
+        })
+        .unwrap_or_default();
     let flags: Vec<String> = meta
         .get("flags")
         .and_then(Value::as_array)
@@ -81,11 +92,11 @@ fn replay(dir: &Path) -> Vec<String> {
     let mut problems = Vec::new();
     for fmt in formats {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_linkml-tr-rs"));
-        cmd.arg("map-data")
-            .arg("-T")
-            .arg(&spec)
-            .arg("-s")
-            .arg(&schema);
+        cmd.arg("map-data").arg("-T").arg(&spec);
+        for more in &more_specs {
+            cmd.arg("-T").arg(more);
+        }
+        cmd.arg("-s").arg(&schema);
         if let Some(t) = &target {
             cmd.arg("--target-schema").arg(t);
         }

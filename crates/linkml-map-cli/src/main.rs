@@ -8,16 +8,19 @@
 //! - `validate-spec` (alias `validate`) — read-only check of spec files, structurally and
 //!   against their source/target schemas (no transform is run); upstream's `validate-spec`.
 
+mod click_params;
+
 use std::path::PathBuf;
 
 use anyhow::Result;
-use clap::{Parser, Subcommand};
+use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
+use click_params::{Check, Param};
 use linkml_map_cli::invert::{InvertOptions, run_invert};
 use linkml_map_cli::validate_spec::{ValidateSpecOptions, run_validate_spec};
 use linkml_map_cli::{MapDataConfig, parse_format_str, run_map_data_config_with_options};
 use linkml_map_core::inference::SchemaMapper;
 use linkml_map_io::WriteOptions;
-use linkml_map_pipeline::load_transform_spec;
+use linkml_map_pipeline::load_transform_specs_with;
 
 // ── Top-level CLI ─────────────────────────────────────────────────────────────
 
@@ -30,11 +33,11 @@ use linkml_map_pipeline::load_transform_spec;
 )]
 struct Cli {
     /// Suppress warnings; only report errors.
-    #[arg(short = 'q', long = "quiet", global = true, action = clap::ArgAction::SetTrue)]
+    #[arg(short = 'q', long = "quiet", action = clap::ArgAction::SetTrue)]
     quiet: bool,
 
     /// Increase log verbosity; repeat for debug.
-    #[arg(short = 'v', long = "verbose", global = true, action = clap::ArgAction::Count)]
+    #[arg(short = 'v', long = "verbose", action = clap::ArgAction::Count)]
     verbose: u8,
 
     #[command(subcommand)]
@@ -45,7 +48,8 @@ struct Cli {
 //
 // PARITY: upstream `src/linkml_map/cli/cli.py` (commit `c69db3e0fe`) declares
 // `-v/--verbose` (count) and `-q/--quiet` (is_flag) as group-level options, so
-// they are global in clap and may precede the subcommand. The resolved root
+// they precede the subcommand; after it click refuses them (`No such option '-v'`,
+// exit status 2), so they are not `global` in clap either. The resolved root
 // level ladder is: (none) -> WARNING, -q -> ERROR, -v -> INFO, -vv -> DEBUG.
 // Upstream's `main()` body sets the verbose level first, then overrides to
 // ERROR when `quiet` is truthy, so `-q` wins when both flags are passed. We
@@ -108,16 +112,31 @@ enum Commands {
 // ── map-data ──────────────────────────────────────────────────────────────────
 
 #[derive(Parser, Debug)]
+#[command(args_override_self = true)]
 struct MapDataArgs {
-    /// Transformation specification YAML file (-T / --specification).
-    #[arg(short = 'T', long = "specification", value_name = "SPEC_YAML")]
-    spec: String,
+    /// Path to transformer specification file or directory. Can be repeated: the files are
+    /// merged into one specification (class derivations appended in order, enum, slot and
+    /// class-default derivations united by name), as upstream's `_load_specs`.
+    #[arg(
+        short = 'T',
+        long = "transformer-specification",
+        visible_alias = "specification",
+        value_name = "SPEC",
+        action = clap::ArgAction::Append
+    )]
+    spec: Vec<String>,
 
-    /// Source LinkML schema YAML file.
-    #[arg(short = 's', long = "source-schema", value_name = "SCHEMA_YAML")]
-    source_schema: String,
+    /// Path to source schema. (`--source-schema` is the earlier Rust name of this option.)
+    #[arg(
+        short = 's',
+        long = "schema",
+        visible_alias = "source-schema",
+        value_name = "SCHEMA"
+    )]
+    source_schema: Option<String>,
 
-    /// Target LinkML schema YAML file. When omitted no target schema is used (as upstream).
+    /// Path to target schema (required for nested object_derivations). When omitted no
+    /// target schema is used (as upstream).
     #[arg(long = "target-schema", value_name = "TARGET_YAML")]
     target_schema: Option<String>,
 
@@ -148,16 +167,13 @@ struct MapDataArgs {
     #[arg(long = "input-format", value_name = "FMT", default_value = "auto")]
     input_format: String,
 
-    /// Output format. Defaults to YAML, or is inferred from the output file extension.
-    /// One of: auto, csv, tsv, json, jsonl, yaml, parquet, duckdb (the last two need a
-    /// build with `--features columnar` and an output file).
-    #[arg(
-        short = 'f',
-        long = "output-format",
-        value_name = "FMT",
-        default_value = "auto"
-    )]
-    output_format: String,
+    /// Output format: yaml, json, jsonl, tsv, csv, parquet or duckdb (the last two need a
+    /// build with `--features columnar` and an output file). Defaults to yaml for single
+    /// objects, or inferred from the output file extension.
+    // PARITY: a `click.Choice` (case-sensitive): any other value is a usage error, checked
+    // in `check_click_params`.
+    #[arg(short = 'f', long = "output-format", value_name = "FMT")]
+    output_format: Option<String>,
 
     /// Number of records to process per chunk (for streaming output).
     // PARITY: click's `INT` accepts any integer; `0` and negative sizes reach
@@ -176,7 +192,7 @@ struct MapDataArgs {
 
     /// Additional output files. Format inferred from extension. Can be repeated.
     /// Ignored for single YAML/JSON object input, as upstream.
-    #[arg(short = 'O', long = "additional-output", value_name = "FILE")]
+    #[arg(short = 'O', long = "additional-output", value_name = "FILE", action = clap::ArgAction::Append)]
     additional_output: Vec<String>,
 
     /// Number of rayon worker threads.
@@ -193,6 +209,16 @@ struct MapDataArgs {
     /// immediately; a clean run with any failed rows exits non-zero.
     #[arg(long = "continue-on-error", default_value_t = false)]
     continue_on_error: bool,
+
+    /// Write the resolved (merged + filtered) spec to this file path as a side-effect.
+    #[arg(long = "emit-spec", value_name = "PATH")]
+    emit_spec: Option<String>,
+
+    /// Python file containing functions tagged with `@safe_function` (upstream; repeatable).
+    /// This port cannot run Python, so a run that names one fails once the files are
+    /// checked.
+    #[arg(short = 'F', long = "functions", value_name = "PATH", action = clap::ArgAction::Append)]
+    functions: Vec<String>,
 
     /// Raise an error when an expression references a name that is not a slot
     /// on the source class, or a value for an enum-ranged target slot matches no
@@ -243,23 +269,42 @@ struct MapDataArgs {
     /// a lookup index (CSV, TSV or JSON tables only, as upstream) so `{Table.col}` join
     /// references resolve. A row whose join key has a value fails when the joined table
     /// has no file, as upstream; a row with no key value resolves to null.
-    #[arg(value_name = "INPUT")]
-    input: String,
+    // PARITY: click reports a missing argument itself (`check_click_params`).
+    #[arg(value_name = "INPUT_DATA")]
+    input: Option<String>,
 }
 
 // ── derive-schema ─────────────────────────────────────────────────────────────
 
 #[derive(Parser, Debug)]
+#[command(args_override_self = true)]
 struct DeriveSchemaArgs {
-    /// Transformation specification YAML file.
-    #[arg(short = 'T', long = "specification", value_name = "SPEC_YAML")]
-    spec: String,
+    /// Path to transformer specification file or directory. Can be repeated.
+    #[arg(
+        short = 'T',
+        long = "transformer-specification",
+        visible_alias = "specification",
+        value_name = "SPEC",
+        action = clap::ArgAction::Append
+    )]
+    spec: Vec<String>,
 
-    /// Source LinkML schema YAML file.
-    #[arg(short = 's', long = "source-schema", value_name = "SCHEMA_YAML")]
-    source_schema: String,
+    /// The source schema (upstream's positional `SCHEMA`).
+    // PARITY: click reports a missing argument itself (`check_click_params`).
+    #[arg(value_name = "SCHEMA")]
+    schema: Option<String>,
 
-    /// Output schema YAML file. Defaults to stdout.
+    /// Source schema, the earlier Rust spelling of `SCHEMA` (upstream's `derive-schema` has
+    /// no `-s`, so it cannot collide).
+    #[arg(
+        short = 's',
+        long = "source-schema",
+        value_name = "SCHEMA_YAML",
+        hide = true
+    )]
+    schema_option: Option<String>,
+
+    /// Output file. Defaults to stdout.
     #[arg(short = 'o', long = "output", value_name = "OUT_YAML")]
     output: Option<String>,
 }
@@ -267,18 +312,21 @@ struct DeriveSchemaArgs {
 // ── invert ────────────────────────────────────────────────────────────────────
 
 #[derive(Parser, Debug)]
+#[command(args_override_self = true)]
 struct InvertArgs {
     /// Transformation specification file or directory (-T; repeatable, as upstream).
     #[arg(
         short = 'T',
         long = "transformer-specification",
         visible_alias = "specification",
-        value_name = "SPEC"
+        value_name = "SPEC",
+        action = clap::ArgAction::Append
     )]
     spec: Vec<String>,
 
     /// Source LinkML schema (upstream's positional `SCHEMA`).
-    #[arg(value_name = "SCHEMA", required_unless_present = "schema_option")]
+    // PARITY: click reports a missing argument itself (`check_click_params`).
+    #[arg(value_name = "SCHEMA")]
     schema: Option<String>,
 
     /// Source schema, spelled as the other subcommands do.
@@ -306,11 +354,13 @@ struct InvertArgs {
 // ── validate ──────────────────────────────────────────────────────────────────
 
 #[derive(Parser, Debug)]
+#[command(args_override_self = true)]
 struct ValidateArgs {
     /// Transformation specification YAML files or directories of them (as upstream:
     /// `validate-spec SPEC_FILES...`). Each is validated on its own; with --merge they
     /// are merged into one spec first.
-    #[arg(value_name = "SPEC_FILES", required_unless_present = "specification")]
+    // PARITY: click reports a missing argument itself (`check_click_params`).
+    #[arg(value_name = "SPEC_FILES")]
     spec_files: Vec<String>,
 
     /// A spec file (the earlier Rust spelling of the positional `SPEC_FILES`; repeatable).
@@ -318,7 +368,8 @@ struct ValidateArgs {
         short = 'T',
         long = "specification",
         value_name = "SPEC_YAML",
-        hide = true
+        hide = true,
+        action = clap::ArgAction::Append
     )]
     specification: Vec<String>,
 
@@ -361,23 +412,139 @@ struct ValidateArgs {
 
 // ── Subcommand dispatch ───────────────────────────────────────────────────────
 
+/// Upstream's `-f/--output-format` choices (`click.Choice`, case-sensitive).
+const OUTPUT_FORMATS: &[&str] = &["yaml", "json", "jsonl", "tsv", "csv", "parquet", "duckdb"];
+
+/// `map-data`'s click checks, in declaration order (cli.py L72-143).
+const MAP_DATA_PARAMS: &[Param] = &[
+    Param {
+        ids: &["output_format"],
+        hint: "'--output-format' / '-f'",
+        argument: false,
+        required: false,
+        check: Check::Choice(OUTPUT_FORMATS),
+    },
+    Param {
+        ids: &["emit_spec"],
+        hint: "'--emit-spec'",
+        argument: false,
+        required: false,
+        check: Check::Path {
+            exists: false,
+            dir_okay: false,
+            writable: true,
+        },
+    },
+    Param {
+        ids: &["functions"],
+        hint: "'-F' / '--functions'",
+        argument: false,
+        required: false,
+        check: Check::Path {
+            exists: true,
+            dir_okay: false,
+            writable: false,
+        },
+    },
+    Param {
+        ids: &["input"],
+        hint: "'INPUT_DATA'",
+        argument: true,
+        required: true,
+        check: Check::None,
+    },
+];
+
+/// `derive-schema`'s and `invert`'s positional `SCHEMA` (cli.py L596, L631); `-s` is the
+/// port's spelling of it.
+const SCHEMA_ARGUMENT: &[Param] = &[Param {
+    ids: &["schema", "schema_option"],
+    hint: "'SCHEMA'",
+    argument: true,
+    required: true,
+    check: Check::None,
+}];
+
+/// `validate-spec`'s click checks, in declaration order (cli.py L657-693).
+const VALIDATE_SPEC_PARAMS: &[Param] = &[
+    Param {
+        ids: &["emit_spec"],
+        hint: "'--emit-spec'",
+        argument: false,
+        required: false,
+        check: Check::Path {
+            exists: false,
+            dir_okay: false,
+            writable: false,
+        },
+    },
+    Param {
+        ids: &["source_schema"],
+        hint: "'--source-schema'",
+        argument: false,
+        required: false,
+        check: Check::Path {
+            exists: true,
+            dir_okay: true,
+            writable: false,
+        },
+    },
+    Param {
+        ids: &["target_schema"],
+        hint: "'--target-schema'",
+        argument: false,
+        required: false,
+        check: Check::Path {
+            exists: true,
+            dir_okay: true,
+            writable: false,
+        },
+    },
+    // The hidden `-T` is the port's spelling of `SPEC_FILES`, so it is checked with them.
+    Param {
+        ids: &["spec_files", "specification"],
+        hint: "'SPEC_FILES...'",
+        argument: true,
+        required: true,
+        check: Check::Path {
+            exists: true,
+            dir_okay: true,
+            writable: false,
+        },
+    },
+];
+
 async fn dispatch_map_data(args: MapDataArgs) -> Result<()> {
+    // PARITY: cli.py `map_data` L190-195 loads `-F` modules first, by importing them. This
+    // port cannot run Python, so a run that names one stops here, after click's checks.
+    if let Some(path) = args.functions.first() {
+        anyhow::bail!(
+            "--functions is not supported: linkml-tr-rs cannot load the Python extension \
+             module {path}"
+        );
+    }
+    // PARITY: `SchemaView(None)` (cli.py L379, L494) fails before the specs are loaded.
+    let Some(source_schema) = args.source_schema else {
+        anyhow::bail!("AttributeError: 'NoneType' object has no attribute 'name'");
+    };
     // Validate format strings early (before building config) so we get a
     // clean error message rather than a confusing anyhow chain.
     parse_format_str(&args.input_format)?;
-    parse_format_str(&args.output_format)?;
+    let output_format = args.output_format.unwrap_or_else(|| "auto".to_owned());
+    parse_format_str(&output_format)?;
 
     let cfg = MapDataConfig {
-        spec: args.spec,
-        source_schema: args.source_schema,
+        specs: args.spec,
+        source_schema,
         target_schema: args.target_schema,
         output: args.output.unwrap_or_else(|| "-".to_owned()),
         source_class: args.source_class,
         input_format: args.input_format,
-        output_format: args.output_format,
+        output_format,
         workers: args.workers,
         unordered: args.unordered,
-        input: args.input,
+        // `check_click_params` has refused a run without it.
+        input: args.input.unwrap_or_default(),
         write_options: WriteOptions {
             table_name: args.table_name,
             chunk_size: Some(args.chunk_size),
@@ -388,17 +555,22 @@ async fn dispatch_map_data(args: MapDataArgs) -> Result<()> {
         unrestricted_eval: args.unrestricted_eval,
         rust_extensions: args.rust_extensions,
         entity: args.entity,
+        emit_spec: args.emit_spec,
     };
 
     run_map_data_config_with_options(cfg, args.continue_on_error).await?;
     Ok(())
 }
 
-fn dispatch_derive_schema(args: &DeriveSchemaArgs) -> Result<()> {
-    let spec = load_transform_spec(std::path::Path::new(&args.spec))?;
+/// `derive-schema`: upstream `cli.py::derive_schema` (L593-624).
+fn dispatch_derive_schema(args: DeriveSchemaArgs) -> Result<()> {
+    // `_load_specs`, then `SchemaView(schema)`: a spec that cannot be loaded fails first.
+    let spec = load_transform_specs_with(&args.spec, false)?;
+    // `check_click_params` has refused a run without a schema.
+    let schema = args.schema.or(args.schema_option).unwrap_or_default();
     // PARITY: cli.py `derive_schema` builds `SchemaMapper` over a plain
     // `SchemaView(schema)`; `source_schema_patches` are not applied to it.
-    let mut mapper = SchemaMapper::from_path(std::path::Path::new(&args.source_schema))?;
+    let mut mapper = SchemaMapper::from_path(std::path::Path::new(&schema))?;
     let schema_doc = mapper.derive_schema(&spec)?;
     // PARITY: cli.py `derive-schema` writes `yaml_dumper.dumps(schema)`, i.e.
     // `yaml.dump(..., Dumper=SafeDumper, sort_keys=False, allow_unicode=True)`.
@@ -446,36 +618,6 @@ fn dispatch_invert(args: InvertArgs) -> Result<()> {
 fn dispatch_validate(args: ValidateArgs) -> Result<()> {
     let mut spec_files = args.spec_files;
     spec_files.extend(args.specification);
-    // click's `Path(exists=True)`: a usage error (exit status 2), checked before anything runs.
-    let missing = [
-        (
-            "SPEC_FILES...",
-            spec_files.iter().map(String::as_str).collect::<Vec<_>>(),
-        ),
-        (
-            "--source-schema",
-            args.source_schema.as_deref().into_iter().collect(),
-        ),
-        (
-            "--target-schema",
-            args.target_schema.as_deref().into_iter().collect(),
-        ),
-    ]
-    .into_iter()
-    .find_map(|(name, paths)| {
-        paths
-            .into_iter()
-            .find(|p| !std::path::Path::new(p).exists())
-            .map(|p| (name, p.to_owned()))
-    });
-    if let Some((name, path)) = missing {
-        eprintln!(
-            "Usage: linkml-tr-rs validate-spec [OPTIONS] SPEC_FILES...\n\
-             Try 'linkml-tr-rs validate-spec --help' for help.\n\n\
-             Error: Invalid value for '{name}': Path '{path}' does not exist."
-        );
-        std::process::exit(2);
-    }
     let opts = ValidateSpecOptions {
         spec_files,
         source_schema: args.source_schema,
@@ -498,11 +640,30 @@ fn dispatch_validate(args: ValidateArgs) -> Result<()> {
     Ok(())
 }
 
+/// click's checks for the subcommand in `matches` (a usage error and exit status 2).
+fn check_click_params(matches: &clap::ArgMatches) {
+    match matches.subcommand() {
+        Some(("map-data", m)) => {
+            click_params::check_or_exit("map-data", "INPUT_DATA", m, MAP_DATA_PARAMS)
+        }
+        Some(("derive-schema", m)) => {
+            click_params::check_or_exit("derive-schema", "SCHEMA", m, SCHEMA_ARGUMENT);
+        }
+        Some(("invert", m)) => click_params::check_or_exit("invert", "SCHEMA", m, SCHEMA_ARGUMENT),
+        Some(("validate", m)) => {
+            click_params::check_or_exit("validate-spec", "SPEC_FILES...", m, VALIDATE_SPEC_PARAMS)
+        }
+        _ => {}
+    }
+}
+
 // ── Entry point ───────────────────────────────────────────────────────────────
 
 #[tokio::main]
 async fn main() {
-    let cli = Cli::parse();
+    let matches = Cli::command().get_matches();
+    let cli = Cli::from_arg_matches(&matches).unwrap_or_else(|e| e.exit());
+    check_click_params(&matches);
 
     // Install the logger and apply the verbosity flags before dispatch.
     let filter = resolve_log_level(cli.verbose, cli.quiet);
@@ -514,7 +675,7 @@ async fn main() {
 
     let result = match cli.command {
         Commands::MapData(args) => dispatch_map_data(args).await,
-        Commands::DeriveSchema(args) => dispatch_derive_schema(&args),
+        Commands::DeriveSchema(args) => dispatch_derive_schema(args),
         Commands::Invert(args) => dispatch_invert(args),
         Commands::Validate(args) => dispatch_validate(args),
     };
@@ -535,6 +696,13 @@ fn report_error(err: &anyhow::Error) {
     // `SystemExit(1)`: no `Error:` prefix.
     if let Some(count) = err.downcast_ref::<linkml_map_pipeline::TransformationErrorCount>() {
         eprintln!("\n{count}");
+        return;
+    }
+    // PARITY: cli.py `_map_data_single` L404-408: under `--continue-on-error` the object's
+    // `TransformationError` is reported as the one error, then `SystemExit(1)`.
+    if let Some(error) = err.downcast_ref::<linkml_map_pipeline::SingleObjectTransformationError>()
+    {
+        eprintln!("\n1 transformation error:\n  - {error}");
         return;
     }
     eprintln!(
@@ -621,7 +789,8 @@ mod tests {
             }
             _ => panic!("expected Validate"),
         }
-        assert!(Cli::try_parse_from(["linkml-tr-rs", "validate-spec"]).is_err());
+        // A missing `SPEC_FILES` is click's usage error, given by `check_click_params`.
+        assert!(Cli::try_parse_from(["linkml-tr-rs", "validate-spec"]).is_ok());
     }
 
     /// Each of `-q`, `--quiet`, `-v`, `--verbose` placed BEFORE a subcommand
@@ -722,6 +891,85 @@ mod tests {
         }
     }
 
+    /// Upstream's `map-data -T` is repeatable (`multiple=True`), its long name is
+    /// `--transformer-specification` and the schema option is `-s/--schema`; the earlier Rust
+    /// names stay as aliases. `--emit-spec` and `-F/--functions` (repeatable) parse.
+    #[test]
+    fn test_map_data_upstream_option_names() {
+        let args = parse_map_data(&[
+            "--transformer-specification",
+            "b.yaml",
+            "--specification",
+            "dir/",
+            "--emit-spec",
+            "out.yaml",
+            "-F",
+            "f.py",
+            "--functions",
+            "g.py",
+        ]);
+        assert_eq!(args.spec, ["t.yaml", "b.yaml", "dir/"]);
+        assert_eq!(args.emit_spec.as_deref(), Some("out.yaml"));
+        assert_eq!(args.functions, ["f.py", "g.py"]);
+        for flag in ["-s", "--schema", "--source-schema"] {
+            let cli = Cli::try_parse_from(["linkml-tr-rs", "map-data", flag, "x.yaml", "in.tsv"])
+                .unwrap();
+            match cli.command {
+                Commands::MapData(m) => assert_eq!(m.source_schema.as_deref(), Some("x.yaml")),
+                _ => panic!("expected MapData"),
+            }
+        }
+        // As click, an option given twice keeps its last value.
+        let args = parse_map_data(&["-f", "json", "-f", "csv"]);
+        assert_eq!(args.output_format.as_deref(), Some("csv"));
+    }
+
+    /// `-v`/`-q` belong to the group, as upstream's click group options: after the
+    /// subcommand they are unknown options.
+    #[test]
+    fn test_logging_flags_after_subcommand_are_refused() {
+        for flag in ["-v", "-q"] {
+            let err =
+                Cli::try_parse_from(["linkml-tr-rs", "validate", flag, "spec.yaml"]).unwrap_err();
+            assert_eq!(err.exit_code(), 2, "{flag}");
+        }
+    }
+
+    /// `derive-schema` takes the schema as upstream's positional `SCHEMA` (`-s` stays).
+    #[test]
+    fn test_derive_schema_positional_schema() {
+        let cli = Cli::try_parse_from([
+            "linkml-tr-rs",
+            "derive-schema",
+            "-T",
+            "a.yaml",
+            "-T",
+            "b.yaml",
+            "s.yaml",
+        ])
+        .unwrap();
+        match cli.command {
+            Commands::DeriveSchema(d) => {
+                assert_eq!(d.spec, ["a.yaml", "b.yaml"]);
+                assert_eq!(d.schema.as_deref(), Some("s.yaml"));
+            }
+            _ => panic!("expected DeriveSchema"),
+        }
+        let cli = Cli::try_parse_from([
+            "linkml-tr-rs",
+            "derive-schema",
+            "-T",
+            "a.yaml",
+            "-s",
+            "s.yaml",
+        ])
+        .unwrap();
+        match cli.command {
+            Commands::DeriveSchema(d) => assert_eq!(d.schema_option.as_deref(), Some("s.yaml")),
+            _ => panic!("expected DeriveSchema"),
+        }
+    }
+
     /// Upstream names the flag `--source-type`; `--source-class` stays as an alias.
     /// Port of the flag used throughout upstream `tests/test_cli/test_cli_tabular.py`.
     #[test]
@@ -739,7 +987,7 @@ mod tests {
         let args = parse_map_data(&[]);
         assert_eq!(args.output, None, "-o is optional (stdout)");
         assert_eq!(args.chunk_size, 1000);
-        assert_eq!(args.output_format, "auto");
+        assert_eq!(args.output_format, None);
         assert!(args.additional_output.is_empty());
 
         let args = parse_map_data(&[
@@ -755,7 +1003,7 @@ mod tests {
             "b.json",
         ]);
         assert_eq!(args.output.as_deref(), Some("out.jsonl"));
-        assert_eq!(args.output_format, "csv");
+        assert_eq!(args.output_format.as_deref(), Some("csv"));
         assert_eq!(args.chunk_size, 7);
         assert_eq!(args.additional_output, ["a.tsv", "b.json"]);
     }

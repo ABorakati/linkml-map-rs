@@ -44,8 +44,9 @@ pub fn parse_format_str(s: &str) -> Result<Option<Format>> {
 
 /// Configuration for a `map-data` invocation (mirroring the CLI flags).
 pub struct MapDataConfig {
-    /// Path to the transformation spec YAML (-T).
-    pub spec: String,
+    /// The transformation spec files and directories (`-T`, repeatable), merged into one
+    /// spec as upstream's `_load_specs` does.
+    pub specs: Vec<String>,
     /// Path to the source LinkML schema YAML (-s).
     pub source_schema: String,
     /// Path to the target LinkML schema YAML. `None` → same as `source_schema`.
@@ -90,6 +91,9 @@ pub struct MapDataConfig {
     pub input: String,
     /// Output-writer options: `--table-name`, `--chunk-size`, `-O/--additional-output`.
     pub write_options: WriteOptions,
+    /// Upstream `--emit-spec`: write the resolved spec here; see
+    /// [`linkml_map_pipeline::PipelineConfig::emit_spec`].
+    pub emit_spec: Option<String>,
 }
 
 impl MapDataConfig {
@@ -101,7 +105,7 @@ impl MapDataConfig {
         output: impl Into<String>,
     ) -> Self {
         Self {
-            spec: spec.into(),
+            specs: vec![spec.into()],
             source_schema: source_schema.into(),
             target_schema: None,
             output: output.into(),
@@ -116,6 +120,7 @@ impl MapDataConfig {
             entity: None,
             input: input.into(),
             write_options: WriteOptions::default(),
+            emit_spec: None,
         }
     }
 }
@@ -144,7 +149,8 @@ pub async fn run_map_data_config_with_options(
         source_format,
         schema_path: cfg.source_schema.clone(),
         target_schema_path: cfg.target_schema.clone(),
-        spec_path: cfg.spec.clone(),
+        spec_paths: cfg.specs.clone(),
+        emit_spec: cfg.emit_spec.clone(),
         out_path: cfg.output.clone(),
         out_format,
         source_class: cfg.source_class.clone(),
@@ -160,7 +166,9 @@ pub async fn run_map_data_config_with_options(
 
     eprintln!(
         "linkml-tr-rs map-data: {} -> {} (spec: {})",
-        cfg.input, cfg.output, cfg.spec
+        cfg.input,
+        cfg.output,
+        cfg.specs.join(", ")
     );
 
     let stats =

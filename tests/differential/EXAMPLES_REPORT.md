@@ -51,9 +51,9 @@ RS-ERR = upstream ok, Rust failed; UP-ERR = upstream failed, Rust succeeded; PAN
 | tabular/person_to_agent.transform.yaml | derive-schema | ok |
 | tabular/person_to_agent.transform.yaml | validate-spec | ok |
 | type_coercion/type_coercion.transform.yaml | derive-schema | ok |
-| type_coercion/type_coercion.transform.yaml | validate-spec | E(o) |
+| type_coercion/type_coercion.transform.yaml | validate-spec | E(s) |
 | attic/transform-s1-to-s2.yaml | derive-schema | UP-ERR |
-| attic/transform-s1-to-s2.yaml | validate-spec | E(o) |
+| attic/transform-s1-to-s2.yaml | validate-spec | E(s) |
 
 ## map-data with `-o FILE` (unrestricted eval)
 

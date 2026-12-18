@@ -1,0 +1,7 @@
+- class_derivations:
+    Agent:
+      populated_from: Person
+      slot_derivations:
+        id: {}
+        nick:
+          populated_from: name

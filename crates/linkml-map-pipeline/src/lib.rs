@@ -28,6 +28,7 @@ mod data_loader;
 mod driver;
 mod join_order;
 mod join_rows;
+pub mod spec_merge;
 
 use std::{
     collections::BTreeSet,
@@ -98,8 +99,14 @@ pub struct PipelineConfig {
     /// `target_schema=None`: no target-schema-driven behaviour (target-range
     /// coercion, enum resolution, induced target slots) is applied.
     pub target_schema_path: Option<String>,
-    /// Path to the transformation specification YAML.
-    pub spec_path: String,
+    /// The transformation specification files and directories (upstream's repeatable `-T`),
+    /// loaded and merged into one spec as upstream's `_load_specs` does (see
+    /// [`load_transform_specs_with`]).
+    pub spec_paths: Vec<String>,
+    /// Upstream `--emit-spec`: write the resolved spec (merged, `--entity` applied, not yet
+    /// derived) here as YAML once the identifier check has passed (see
+    /// [`dump_specification_yaml`]). `None` writes nothing.
+    pub emit_spec: Option<String>,
     /// Output file path.
     pub out_path: String,
     /// Format for the output file; if `None`, auto-detected from extension.
@@ -158,7 +165,8 @@ impl PipelineConfig {
             source_format: None,
             schema_path: schema_path.into(),
             target_schema_path: target_schema_path.map(Into::into),
-            spec_path: spec_path.into(),
+            spec_paths: vec![spec_path.into()],
+            emit_spec: None,
             out_path: out_path.into(),
             out_format: None,
             source_class: None,
@@ -249,6 +257,9 @@ pub struct CompiledPlan {
     /// join synthesis), when the plan was loaded to raise it where upstream first reads the
     /// derived spec (see [`CompiledPlan::check_derived_specification`]).
     derived_spec_error: Option<String>,
+    /// Upstream's `tr.specification`: the spec as loaded and normalised, `--entity` applied,
+    /// before `derived_specification` (`induce_missing_values`, join synthesis) runs on a copy.
+    specification: TransformationSpecification,
 }
 
 /// Upstream's `Transformer.derived_specification` failed: `induce_missing_values` or join
@@ -283,6 +294,21 @@ impl std::fmt::Display for TransformationErrorCount {
 
 impl std::error::Error for TransformationErrorCount {}
 
+/// A `--continue-on-error` run on single-object input whose one object failed with a
+/// `TransformationError`: upstream's `_map_data_single` (cli.py L401-408) prints
+/// `\n1 transformation error:` and `  - {err}` on stderr and exits with status 1. Its
+/// `Display` is `str(err)`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SingleObjectTransformationError(pub String);
+
+impl std::fmt::Display for SingleObjectTransformationError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for SingleObjectTransformationError {}
+
 /// The last line of the traceback upstream prints for `err`: `Type: str(exc)` of
 /// the innermost error, without the Rust context prefixes (`compiling plan: ...`,
 /// `writing output to -: ...`).
@@ -299,6 +325,12 @@ pub fn upstream_error_message(err: &anyhow::Error) -> String {
     }
     if let Some(import) = root.downcast_ref::<linkml_map_schemaview::ImportError>() {
         return import.py_line();
+    }
+    if let Some(merge) = root.downcast_ref::<spec_merge::SpecMergeError>() {
+        return format!("SpecMergeError: {merge}");
+    }
+    if let Some(missing) = root.downcast_ref::<spec_merge::SpecPathNotFound>() {
+        return format!("FileNotFoundError: {missing}");
     }
     // `derive-schema` and `invert` load the imports closure through the inference `SchemaView`.
     if let Some(metamodel) = root.downcast_ref::<linkml_map_core::inference::MetamodelError>()
@@ -416,7 +448,7 @@ impl CompiledPlan {
         source_class_hint: Option<&str>,
     ) -> Result<Self> {
         Self::load_with(
-            spec_path,
+            &[spec_path.to_string_lossy().into_owned()],
             schema_path,
             target_schema_path,
             source_class_hint,
@@ -437,7 +469,7 @@ impl CompiledPlan {
         source_class_hint: Option<&str>,
     ) -> Result<Self> {
         Self::load_with(
-            spec_path,
+            &[spec_path.to_string_lossy().into_owned()],
             schema_path,
             target_schema_path,
             source_class_hint,
@@ -453,7 +485,7 @@ impl CompiledPlan {
     /// `rust_extensions`, the spec is loaded and run with the port's own extensions.
     /// `entity` is the CLI's `--entity` (see [`filter_spec_to_entity`]).
     fn load_with(
-        spec_path: &Path,
+        spec_paths: &[String],
         schema_path: &Path,
         target_schema_path: Option<&Path>,
         source_class_hint: Option<&str>,
@@ -463,8 +495,26 @@ impl CompiledPlan {
     ) -> Result<Self> {
         // Load + normalise the transformation spec first so we can extract
         // source_schema_patches before loading the source schema.
-        let (mut spec, spec_messages) = load_transform_spec_scanned(spec_path, rust_extensions)
-            .with_context(|| format!("loading spec {}", spec_path.display()))?;
+        let spec_label = spec_paths.join(", ");
+        let (mut spec, spec_messages) =
+            match load_transform_specs_scanned(spec_paths, rust_extensions) {
+                Ok(loaded) => loaded,
+                Err(e) => {
+                    // PARITY: cli.py builds `SchemaView(schema)` (L379, L494), which reads the
+                    // schema file, before `_load_specs`; its imports are read later. So a schema
+                    // file that cannot be loaded is the error, not the spec.
+                    if let Err(schema_error) = load_schema(schema_path, None)
+                        && !schema_error
+                            .chain()
+                            .any(|c| c.is::<linkml_map_schemaview::ImportError>())
+                    {
+                        return Err(schema_error).with_context(|| {
+                            format!("loading source schema {}", schema_path.display())
+                        });
+                    }
+                    return Err(e).with_context(|| format!("loading spec {spec_label}"));
+                }
+            };
 
         // Load source schema, applying any source_schema_patches from the spec
         // (e.g. FK range augmentation). `SchemaViewProvider` now resolves builtin
@@ -503,6 +553,9 @@ impl CompiledPlan {
         // sees only the kept derivations. The filter is applied here, before the derived spec
         // is built.
         filter_spec_to_entity(&mut spec, entity).map_err(anyhow::Error::msg)?;
+        // Upstream's `tr.specification`: the loaded spec once `--entity` has filtered it.
+        // `derived_specification` works on a deep copy, so this is what `--emit-spec` writes.
+        let specification = spec.clone();
 
         // PARITY: `Transformer.derived_specification` (transformer.py L316-338) runs
         // `induce_missing_values`, whose range inference raises `ValueError` for a slot
@@ -525,12 +578,7 @@ impl CompiledPlan {
                         &mut spec,
                         source_provider.as_ref(),
                     )
-                    .with_context(|| {
-                        format!(
-                            "synthesizing implicit joins for spec {}",
-                            spec_path.display()
-                        )
-                    })
+                    .with_context(|| format!("synthesizing implicit joins for spec {}", spec_label))
                 }) {
                 Ok(()) => None,
                 Err(e) if lazy => Some(upstream_error_message(&e)),
@@ -554,7 +602,7 @@ impl CompiledPlan {
             Err(_) if derived_spec_error.is_some() => CompiledExprs::default(),
             Err(e) => {
                 return Err(anyhow::anyhow!("compiling expr ASTs: {e}"))
-                    .with_context(|| format!("compiling exprs from spec {}", spec_path.display()));
+                    .with_context(|| format!("compiling exprs from spec {spec_label}"));
             }
         };
 
@@ -579,7 +627,7 @@ impl CompiledPlan {
         // streams anything: merge `is_a`/`mixins`, then tell constants-only
         // blocks (emitted once, reading no input) from row blocks.
         let blocks = classify_blocks(&spec, &source_classes)
-            .with_context(|| format!("resolving is_a/mixins in spec {}", spec_path.display()))?;
+            .with_context(|| format!("resolving is_a/mixins in spec {spec_label}"))?;
 
         // Resolve the source class once, for single-object input (YAML / JSON /
         // JSONL), which has one class and so one derivation: the explicit hint,
@@ -620,7 +668,14 @@ impl CompiledPlan {
             content_ids,
             emit_without_identifiers: false,
             derived_spec_error,
+            specification,
         })
+    }
+
+    /// Upstream's `tr.specification`: the spec as loaded, `--entity` applied, not derived.
+    // gate:internal — pipeline entry, not part of the binding-consumed surface.
+    pub fn specification(&self) -> &TransformationSpecification {
+        &self.specification
     }
 
     /// Fail as upstream's `Transformer.derived_specification` does for this spec, if it does.
@@ -698,20 +753,31 @@ impl CompiledPlan {
             let source_type = self.source_class_hint.as_deref().unwrap_or(&cd.name);
             match engine.map_object_with_derivation(&empty_row, Some(source_type), cd) {
                 Ok(v) => out.values[i] = Some(v),
-                Err(e) if continue_on_error => {
-                    // PARITY: transform_spec routes the error to `on_error` with
-                    // `row_index = 0` and the class derivation's name.
-                    eprintln!(
-                        "transform error at row 0; class_derivation={}: {e:#}",
-                        cd.name
-                    );
-                    out.failed += 1;
-                }
                 Err(e) => {
-                    return Err(anyhow::anyhow!(
-                        "transform error in constant block '{}': {e}",
-                        cd.name
-                    ));
+                    let e = anyhow::Error::from(e);
+                    // PARITY: transform_spec routes a `TransformationError` to `on_error`
+                    // with `row_index = 0` and the class derivation's name (engine.py
+                    // L164, L86-93); any other exception ends the run.
+                    match driver::transformation_error(&e).filter(|_| continue_on_error) {
+                        Some(mut te) => {
+                            te.row_index = Some(0);
+                            if te
+                                .class_derivation_name
+                                .as_deref()
+                                .is_none_or(str::is_empty)
+                            {
+                                te.class_derivation_name = Some(cd.name.clone());
+                            }
+                            eprintln!("  - {te}");
+                            out.failed += 1;
+                        }
+                        None => {
+                            return Err(e.context(format!(
+                                "transform error in constant block '{}'",
+                                cd.name
+                            )));
+                        }
+                    }
                 }
             }
         }
@@ -739,8 +805,9 @@ impl CompiledPlan {
     ) -> Result<Vec<Step>> {
         let tables = self.row_tables();
         if !tables.is_empty() && !tables.iter().any(|table| loader.contains(table)) {
+            // PARITY: engine.py `transform_spec` L148-152 raises this as `FileNotFoundError`.
             anyhow::bail!(
-                "No input data for any class derivation: expected one of {}, found {}",
+                "FileNotFoundError: No input data for any class derivation: expected one of {}, found {}",
                 py_str_list(tables.iter()),
                 py_str_list(loader.describe_available()?.iter()),
             );
@@ -1127,7 +1194,7 @@ pub async fn run_pipeline_with_options(
     // The plan keeps a failure of the derived specification for the points where
     // upstream reads it (see `CompiledPlan::check_derived_specification`).
     let mut plan = CompiledPlan::load_with(
-        Path::new(&config.spec_path),
+        &config.spec_paths,
         Path::new(&config.schema_path),
         config.target_schema_path.as_deref().map(Path::new),
         config.source_class.as_deref(),
@@ -1152,6 +1219,23 @@ pub async fn run_pipeline_with_options(
     }
     plan.set_emit_without_identifiers(!identifier_problems.is_empty());
     let identifier_errors = identifier_problems.len();
+
+    // PARITY: cli.py `_map_data_streaming` / `_map_data_single` (L502-503, L387-388) write
+    // `--emit-spec` once `_require_identifiers` has passed, before the input is opened, so
+    // the file is written even when the input then fails. `_emit_spec_to_file` (L354-360)
+    // opens the path itself: a missing directory is `FileNotFoundError`.
+    if let Some(path) = &config.emit_spec {
+        let text = dump_specification_yaml(plan.specification());
+        std::fs::write(path, text).map_err(|e| py_open_error(&e, path))?;
+        log::info!("Wrote resolved spec to {path}");
+    }
+
+    // PARITY: cli.py `_map_data_single` L391 opens the input with `open(input_data)` next, so
+    // a file that cannot be opened is that `OSError` (`DataLoader` raises its own for table
+    // and directory input, below).
+    if !streaming_input && let Err(e) = std::fs::File::open(&config.source_path) {
+        return Err(py_open_error(&e, &config.source_path));
+    }
 
     // PARITY: cli.py::_map_data_streaming — `DataLoader(input_path, ...)` follows
     // `_require_identifiers` and raises `Path not found` before any output check, whether or
@@ -1534,6 +1618,369 @@ pub fn filter_spec_to_entity(
     Ok(())
 }
 
+/// `linkml_runtime.dumpers.yaml_dumper.dumps(spec)` of a `TransformationSpecification`:
+/// `model_dump()`, `remove_empty_items` (no `None`, empty list or empty dict), then
+/// `yaml.dump(..., SafeDumper, sort_keys=False, allow_unicode=True)`. The keys of every
+/// model are in pydantic's field order ([`pydantic_field_order`]).
+///
+/// PARITY gap: the Rust datamodel does not keep everything pydantic does, so the text still
+/// differs from upstream's for some specs: an `Agent` in `creator` / `author` / `reviewer` is
+/// written with the base class's fields (`type: Agent`, not `Person`), `publication_date` is a
+/// quoted string rather than a date, `mirror_source: true` is dropped, and a permissible value
+/// derivation's `populated_from` list collapses to its one item.
+// gate:internal — CLI output, not part of the binding-consumed surface.
+pub fn dump_specification_yaml(spec: &TransformationSpecification) -> String {
+    use serde_json::{Map, Value as Json};
+    fn strip(v: Json) -> Option<Json> {
+        match v {
+            Json::Null => None,
+            Json::Array(items) => {
+                let items: Vec<Json> = items.into_iter().filter_map(strip).collect();
+                (!items.is_empty()).then_some(Json::Array(items))
+            }
+            Json::Object(map) => {
+                let map: Map<String, Json> = map
+                    .into_iter()
+                    .filter_map(|(k, v)| strip(v).map(|v| (k, v)))
+                    .collect();
+                (!map.is_empty()).then_some(Json::Object(map))
+            }
+            other => Some(other),
+        }
+    }
+    let json = serde_json::to_value(spec).unwrap_or(Json::Null);
+    let mut json = strip(json).unwrap_or_else(|| Json::Object(Map::new()));
+    pydantic_field_order(&mut json, "TransformationSpecification");
+    linkml_map_io::pyyaml::dump_yaml(
+        &Value::from(&json),
+        linkml_map_io::pyyaml::DumpOptions {
+            sort_keys: false,
+            ..Default::default()
+        },
+    )
+}
+
+/// The fields every element derivation has (`SpecificationComponent`, then `ElementDerivation`),
+/// in `transformer_model.py`'s order.
+const ELEMENT_DERIVATION_FIELDS: [&str; 13] = [
+    "description",
+    "implements",
+    "comments",
+    "name",
+    "copy_directives",
+    "overrides",
+    "is_a",
+    "mixins",
+    "value_mappings",
+    "expression_mappings",
+    "expression_to_value_mappings",
+    "expression_to_expression_mappings",
+    "mirror_source",
+];
+
+/// How a field holds instances of a model: one, a list of them, or a dict of them by name.
+#[derive(Clone, Copy)]
+enum Holds {
+    One(&'static str),
+    List(&'static str),
+    Dict(&'static str),
+}
+
+/// A model's own fields after [`ELEMENT_DERIVATION_FIELDS`] (or all of them), in pydantic's
+/// order (`Model.model_fields`), and the fields that hold other models.
+fn model_fields(
+    model: &str,
+) -> (
+    bool,
+    &'static [&'static str],
+    &'static [(&'static str, Holds)],
+) {
+    const MAPPINGS: [(&str, Holds); 5] = [
+        ("copy_directives", Holds::Dict("CopyDirective")),
+        ("value_mappings", Holds::Dict("KeyVal")),
+        ("expression_mappings", Holds::Dict("KeyVal")),
+        ("expression_to_value_mappings", Holds::Dict("KeyVal")),
+        ("expression_to_expression_mappings", Holds::Dict("KeyVal")),
+    ];
+    match model {
+        "TransformationSpecification" => (
+            false,
+            &[
+                "description",
+                "implements",
+                "comments",
+                "id",
+                "title",
+                "publication_date",
+                "license",
+                "version",
+                "prefixes",
+                "copy_directives",
+                "source_schema",
+                "target_schema",
+                "source_schema_patches",
+                "creator",
+                "author",
+                "reviewer",
+                "mapping_method",
+                "documentation",
+                "content_url",
+                "mint_ids",
+                "class_defaults",
+                "class_derivations",
+                "enum_derivations",
+                "slot_derivations",
+            ],
+            &[
+                ("prefixes", Holds::Dict("KeyVal")),
+                ("copy_directives", Holds::Dict("CopyDirective")),
+                ("source_schema", Holds::One("SchemaReference")),
+                ("target_schema", Holds::One("SchemaReference")),
+                ("class_defaults", Holds::Dict("ClassDefault")),
+                ("class_derivations", Holds::List("ClassDerivation")),
+                ("enum_derivations", Holds::Dict("EnumDerivation")),
+                ("slot_derivations", Holds::Dict("SlotDerivation")),
+            ],
+        ),
+        "ClassDerivation" => (
+            true,
+            &[
+                "populated_from",
+                "sources",
+                "joins",
+                "slot_derivations",
+                "target_definition",
+                "pivot_operation",
+                "mint_ids",
+            ],
+            &[
+                MAPPINGS[0],
+                MAPPINGS[1],
+                MAPPINGS[2],
+                MAPPINGS[3],
+                MAPPINGS[4],
+                ("joins", Holds::Dict("AliasedClass")),
+                ("slot_derivations", Holds::Dict("SlotDerivation")),
+                ("pivot_operation", Holds::One("PivotOperation")),
+            ],
+        ),
+        "SlotDerivation" => (
+            true,
+            &[
+                "populated_from",
+                "sources",
+                "class_derivations",
+                "object_derivations",
+                "derived_from",
+                "expr",
+                "value",
+                "missing_values",
+                "range",
+                "unit_conversion",
+                "inverse_of",
+                "hide",
+                "type_designator",
+                "target_definition",
+                "cast_collection_as",
+                "dictionary_key",
+                "stringification",
+                "aggregation_operation",
+                "pivot_operation",
+                "offset",
+            ],
+            &[
+                MAPPINGS[0],
+                MAPPINGS[1],
+                MAPPINGS[2],
+                MAPPINGS[3],
+                MAPPINGS[4],
+                ("class_derivations", Holds::List("ClassDerivation")),
+                ("object_derivations", Holds::List("ObjectDerivation")),
+                ("unit_conversion", Holds::One("UnitConversionConfiguration")),
+                ("inverse_of", Holds::One("Inverse")),
+                (
+                    "stringification",
+                    Holds::One("StringificationConfiguration"),
+                ),
+                ("aggregation_operation", Holds::One("AggregationOperation")),
+                ("pivot_operation", Holds::One("PivotOperation")),
+                ("offset", Holds::One("Offset")),
+            ],
+        ),
+        "EnumDerivation" => (
+            true,
+            &[
+                "populated_from",
+                "sources",
+                "expr",
+                "hide",
+                "permissible_value_derivations",
+            ],
+            &[
+                MAPPINGS[0],
+                MAPPINGS[1],
+                MAPPINGS[2],
+                MAPPINGS[3],
+                MAPPINGS[4],
+                (
+                    "permissible_value_derivations",
+                    Holds::Dict("PermissibleValueDerivation"),
+                ),
+            ],
+        ),
+        "PermissibleValueDerivation" => (
+            true,
+            &["expr", "populated_from", "sources", "hide"],
+            &MAPPINGS,
+        ),
+        "ObjectDerivation" => (
+            true,
+            &["class_derivations"],
+            &[
+                MAPPINGS[0],
+                MAPPINGS[1],
+                MAPPINGS[2],
+                MAPPINGS[3],
+                MAPPINGS[4],
+                ("class_derivations", Holds::Dict("ClassDerivation")),
+            ],
+        ),
+        "CopyDirective" => (
+            false,
+            &[
+                "element_name",
+                "copy_all",
+                "exclude_all",
+                "exclude",
+                "include",
+                "add",
+            ],
+            &[],
+        ),
+        "AliasedClass" => (
+            false,
+            &[
+                "alias",
+                "class_named",
+                "source_key",
+                "lookup_key",
+                "join_on",
+            ],
+            &[],
+        ),
+        "PivotOperation" => (
+            false,
+            &[
+                "direction",
+                "variable_slot",
+                "value_slot",
+                "unmelt_to_class",
+                "unmelt_to_slots",
+                "unit_slot",
+                "slot_name_template",
+                "source_slots",
+                "id_slots",
+            ],
+            &[],
+        ),
+        "UnitConversionConfiguration" => (
+            false,
+            &[
+                "target_unit",
+                "target_unit_scheme",
+                "source_unit",
+                "source_unit_scheme",
+                "source_unit_slot",
+                "source_magnitude_slot",
+                "target_unit_slot",
+                "target_magnitude_slot",
+                "none_if_non_numeric",
+            ],
+            &[],
+        ),
+        "StringificationConfiguration" => (
+            false,
+            &["delimiter", "reversed", "over_slots", "syntax"],
+            &[],
+        ),
+        "AggregationOperation" => (
+            false,
+            &["operator", "null_handling", "invalid_value_handling"],
+            &[],
+        ),
+        "KeyVal" => (false, &["key", "value"], &[]),
+        "SchemaReference" => (
+            false,
+            &["name", "version", "schema_uri", "source_file"],
+            &[],
+        ),
+        "ClassDefault" => (false, &["name", "mint_ids"], &[]),
+        "Inverse" => (false, &["slot_name", "class_name"], &[]),
+        "Offset" => (
+            false,
+            &["offset_value", "offset_field", "offset_reverse"],
+            &[],
+        ),
+        _ => (false, &[], &[]),
+    }
+}
+
+/// Put the keys of `value`, a `model_dump()` of `model`, in pydantic's field order (a key the
+/// model does not declare keeps its place after them), and do the same for the models it holds.
+fn pydantic_field_order(value: &mut serde_json::Value, model: &str) {
+    use serde_json::{Map, Value as Json};
+    let Json::Object(map) = value else {
+        return;
+    };
+    let (element, own, nested) = model_fields(model);
+    let inherited: &[&str] = if element {
+        &ELEMENT_DERIVATION_FIELDS
+    } else {
+        &[]
+    };
+    let order = inherited.iter().chain(own);
+    let mut out = Map::new();
+    for key in order {
+        if let Some(v) = map.shift_remove(*key) {
+            out.insert((*key).to_owned(), v);
+        }
+    }
+    out.extend(std::mem::take(map));
+    for (field, holds) in nested {
+        let Some(v) = out.get_mut(*field) else {
+            continue;
+        };
+        match (holds, v) {
+            (Holds::One(m), v) => pydantic_field_order(v, m),
+            (Holds::List(m), Json::Array(items)) => {
+                items.iter_mut().for_each(|i| pydantic_field_order(i, m));
+            }
+            (Holds::Dict(m), Json::Object(items)) => {
+                items.values_mut().for_each(|i| pydantic_field_order(i, m));
+            }
+            _ => {}
+        }
+    }
+    *map = out;
+}
+
+/// The `OSError` Python's `open(path)` raises, as the last line of its traceback.
+fn py_open_error(e: &std::io::Error, path: &str) -> anyhow::Error {
+    let class = match e.kind() {
+        std::io::ErrorKind::NotFound => "FileNotFoundError",
+        std::io::ErrorKind::PermissionDenied => "PermissionError",
+        std::io::ErrorKind::IsADirectory => "IsADirectoryError",
+        _ => "OSError",
+    };
+    let errno = e.raw_os_error().unwrap_or(0);
+    let text = e.to_string();
+    let reason = text.split(" (os error").next().unwrap_or(&text);
+    anyhow::anyhow!(
+        "{class}: [Errno {errno}] {reason}: {}",
+        linkml_map_core::pyfmt::py_repr_str(path)
+    )
+}
+
 /// Load and normalise a transformation spec YAML (map → list for class_derivations), as
 /// upstream's model does.
 pub fn load_transform_spec(path: &Path) -> Result<TransformationSpecification> {
@@ -1547,38 +1994,53 @@ pub fn load_transform_spec_with(
     path: &Path,
     rust_extensions: bool,
 ) -> Result<TransformationSpecification> {
-    load_transform_spec_scanned(path, rust_extensions).map(|(spec, _)| spec)
+    load_transform_specs_with(&[path.to_string_lossy()], rust_extensions)
 }
 
-/// [`load_transform_spec_with`], also returning the findings of the deprecated-field scan
-/// that upstream's loader keeps as `Transformer.spec_messages` for the CLI pre-flight.
+/// Load the `-T` specification files and directories as one spec: upstream's
+/// `cli.py::_load_specs`, i.e. `Transformer.load_transformer_specifications` (transformer.py
+/// L276-290): [`spec_merge::load_and_merge_specs`], `normalize_spec`, then
+/// `TransformationSpecification(**obj)`. Every CLI command that takes `-T` goes through it,
+/// so even a single file may be a YAML list of partial specs, and an empty one is a
+/// `SpecMergeError`.
+///
+/// With `rust_extensions`, the spec may also set the port's own fields (see
+/// [`linkml_map_core::datamodel::mark_rust_extension_fields`]).
 ///
 /// # Errors
-/// As [`load_transform_spec_with`]; also upstream's `SpecificationError` when the scan finds
-/// an ambiguous combination of fields (`normalize_spec` raises before pydantic builds the
-/// model).
-fn load_transform_spec_scanned(
-    path: &Path,
+/// A path that does not exist, a merge failure, a file that is not YAML, an ambiguous
+/// combination of deprecated fields (`SpecificationError`), or a spec the datamodel rejects.
+// gate:internal — pipeline entry, not part of the binding-consumed surface.
+pub fn load_transform_specs_with(
+    paths: &[impl AsRef<str>],
+    rust_extensions: bool,
+) -> Result<TransformationSpecification> {
+    load_transform_specs_scanned(paths, rust_extensions).map(|(spec, _)| spec)
+}
+
+/// [`load_transform_specs_with`], also returning the findings of the deprecated-field scan
+/// that upstream's loader keeps as `Transformer.spec_messages` for the CLI pre-flight. They
+/// are computed from the merged, not yet normalised, spec, as upstream's are.
+fn load_transform_specs_scanned(
+    paths: &[impl AsRef<str>],
     rust_extensions: bool,
 ) -> Result<(TransformationSpecification, Vec<ValidationMessage>)> {
-    let text = std::fs::read_to_string(path)
-        .with_context(|| format!("reading spec {}", path.display()))?;
-    // `yaml.safe_load` (`transformer.py::load_transformer_specification`): YAML 1.1,
-    // so an unquoted `yes`, `017`, `1_000` or `2024-01-01` in a `value:` is not a string.
-    let mut obj = match linkml_map_io::yaml_load::safe_load_all(&text)
-        .with_context(|| format!("parsing transform YAML {}", path.display()))?
-        .as_slice()
-    {
-        [] => serde_json::Value::Null,
-        [doc] => serde_json::Value::from(doc),
-        _ => anyhow::bail!(
-            "parsing transform YAML {}: expected a single document in the stream",
-            path.display()
-        ),
-    };
-    linkml_map_core::datamodel::check_keyval_mappings(&obj)
-        .map_err(anyhow::Error::msg)
-        .with_context(|| format!("parsing spec {}", path.display()))?;
+    let label = paths
+        .iter()
+        .map(AsRef::as_ref)
+        .collect::<Vec<_>>()
+        .join(", ");
+    let obj = serde_json::Value::Object(spec_merge::load_and_merge_specs(paths)?);
+    spec_from_merged_json(obj, rust_extensions).with_context(|| format!("parsing spec {label}"))
+}
+
+/// `normalize_spec(obj)` and `TransformationSpecification(**obj)` of a loaded (merged) spec
+/// dict, with the scan's findings.
+fn spec_from_merged_json(
+    mut obj: serde_json::Value,
+    rust_extensions: bool,
+) -> Result<(TransformationSpecification, Vec<ValidationMessage>)> {
+    linkml_map_core::datamodel::check_keyval_mappings(&obj).map_err(anyhow::Error::msg)?;
     // PARITY: `spec_normalizer.normalize_spec` scans the shaped dict and, unless `silent`,
     // raises `SpecificationError("; ".join(...))` for its errors (spec_normalizer.py L83-86).
     let messages = check_deprecated_fields(&obj);
@@ -1608,7 +2070,7 @@ fn load_transform_spec_scanned(
         {
             Some(text) => anyhow::bail!("pydantic_core._pydantic_core.ValidationError: {text}"),
             None => {
-                return Err(e).with_context(|| format!("parsing spec {}", path.display()));
+                return Err(e.into());
             }
         },
     };
@@ -1724,11 +2186,14 @@ mod tests {
                     .unwrap()
                     .to_owned(),
             ),
-            spec_path: fixture
-                .join("transform/qv-to-scalar.transform.yaml")
-                .to_str()
-                .unwrap()
-                .to_owned(),
+            spec_paths: vec![
+                fixture
+                    .join("transform/qv-to-scalar.transform.yaml")
+                    .to_str()
+                    .unwrap()
+                    .to_owned(),
+            ],
+            emit_spec: None,
             out_path: out_path.to_str().unwrap().to_owned(),
             out_format: Some(Format::Jsonl),
             source_class: Some("Person".to_owned()),
@@ -1966,7 +2431,8 @@ class_derivations:
             source_format: None,
             schema_path: schema.to_str().unwrap().to_owned(),
             target_schema_path: Some(target.to_str().unwrap().to_owned()),
-            spec_path: spec.to_str().unwrap().to_owned(),
+            spec_paths: vec![spec.to_str().unwrap().to_owned()],
+            emit_spec: None,
             out_path: out_path.to_str().unwrap().to_owned(),
             out_format: Some(Format::Jsonl),
             source_class: Some("Measurement".to_owned()),
@@ -2057,7 +2523,8 @@ class_derivations:
             source_format: Some(Format::Jsonl),
             schema_path: schema.to_str().unwrap().to_owned(),
             target_schema_path: Some(target.to_str().unwrap().to_owned()),
-            spec_path: spec.to_str().unwrap().to_owned(),
+            spec_paths: vec![spec.to_str().unwrap().to_owned()],
+            emit_spec: None,
             out_path: out_path.to_str().unwrap().to_owned(),
             out_format: Some(Format::Jsonl),
             source_class: Some("Measurement".to_owned()),
@@ -2129,11 +2596,14 @@ class_derivations:
                     .unwrap()
                     .to_owned(),
             ),
-            spec_path: fixture
-                .join("transform/qv-to-scalar.transform.yaml")
-                .to_str()
-                .unwrap()
-                .to_owned(),
+            spec_paths: vec![
+                fixture
+                    .join("transform/qv-to-scalar.transform.yaml")
+                    .to_str()
+                    .unwrap()
+                    .to_owned(),
+            ],
+            emit_spec: None,
             out_path: out_path.to_str().unwrap().to_owned(),
             out_format: Some(Format::Jsonl),
             source_class: Some("Person".to_owned()),
@@ -2219,7 +2689,8 @@ classes:
             source_format: Some(Format::Yaml),
             schema_path: path("schema.yaml", PERSON_SCHEMA),
             target_schema_path: None,
-            spec_path: path("spec.yaml", spec),
+            spec_paths: vec![path("spec.yaml", spec)],
+            emit_spec: None,
             out_path: out_path.to_str().unwrap().to_owned(),
             out_format: Some(Format::Yaml),
             source_class: Some("Person".to_owned()),
@@ -2310,11 +2781,14 @@ classes:
                     .unwrap()
                     .to_owned(),
             ),
-            spec_path: fixture
-                .join("transform/denormalize.transform.yaml")
-                .to_str()
-                .unwrap()
-                .to_owned(),
+            spec_paths: vec![
+                fixture
+                    .join("transform/denormalize.transform.yaml")
+                    .to_str()
+                    .unwrap()
+                    .to_owned(),
+            ],
+            emit_spec: None,
             out_path: out_path.to_str().unwrap().to_owned(),
             out_format: Some(Format::Yaml),
             source_class: Some("MappingSet".to_owned()),
@@ -2330,7 +2804,7 @@ classes:
 
         // Verify the plan detects FK need.
         let plan = CompiledPlan::load(
-            std::path::Path::new(&cfg.spec_path),
+            std::path::Path::new(&cfg.spec_paths[0]),
             std::path::Path::new(&cfg.schema_path),
             cfg.target_schema_path.as_deref().map(std::path::Path::new),
             cfg.source_class.as_deref(),

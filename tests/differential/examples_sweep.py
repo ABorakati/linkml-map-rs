@@ -105,7 +105,7 @@ def sweep(up: Path, mode: str) -> tuple[list[dict], list[dict]]:
                 # -o FILE variant (one format that exercises the file writer path)
         # derive-schema
         up_run = H.run_upstream(["derive-schema", "-T", str(fx["spec"]), str(fx["schema"])], mode)
-        rs_run = H.run_rust(["derive-schema", "-T", str(fx["spec"]), "-s", str(fx["schema"])])
+        rs_run = H.run_rust(["derive-schema", "-T", str(fx["spec"]), str(fx["schema"])])
         other.append({"fixture": fx["name"], "cmd": "derive-schema", "res": H.classify("-", up_run, rs_run)})
         vargs_up = ["validate-spec", str(fx["spec"]), "--source-schema", str(fx["schema"])]
         vargs_rs = ["validate-spec", str(fx["spec"]), "--source-schema", str(fx["schema"])]

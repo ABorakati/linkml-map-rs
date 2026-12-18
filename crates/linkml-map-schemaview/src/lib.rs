@@ -1015,15 +1015,47 @@ impl SchemaViewProvider {
         values
     }
 
+    /// `SchemaView.class_slots(class_name)` as a set: the `slots` and `attributes` keys of
+    /// the class and of every `is_a` / `mixins` ancestor.
+    fn class_slot_names(&self, class_name: &str) -> HashSet<String> {
+        let mut names = HashSet::new();
+        let mut seen = HashSet::new();
+        let mut todo = vec![class_name.to_owned()];
+        while let Some(name) = todo.pop() {
+            if !seen.insert(name.clone()) {
+                continue;
+            }
+            let Ok(Some((class, _))) = self
+                .sv
+                .get_classdefinition(&Identifier::Name(name), &self.cache.converter)
+            else {
+                continue;
+            };
+            names.extend(class.slots.iter().flatten().cloned());
+            names.extend(class.attributes.iter().flat_map(|a| a.keys().cloned()));
+            todo.extend(class.is_a.iter().cloned());
+            todo.extend(class.mixins.iter().flatten().cloned());
+        }
+        names
+    }
+
     /// Derive everything the provider answers about `class_name` from its
     /// `ClassView`. Errors are those of [`Self::get_class_view`].
     fn build_class_cache(&self, class_name: &str) -> SchemaResult<ClassCache> {
         let cv = self.get_class_view(class_name)?;
         let class_def = cv.def();
-        // PARITY: the backend's induced slots come in hash-map order; upstream's
-        // `class_induced_slots` follows `class_slots`.
+        // PARITY: `SchemaView.class_induced_slots` induces `class_slots(class_name)`: the
+        // `slots` and `attributes` of the class and its ancestors, in that order. The
+        // backend's view also lists a `slot_usage` key no ancestor declares (e.g.
+        // personinfo_s2's `FamilialRelationship` refines `related to` but uses
+        // `related_to`), which upstream does not, and comes in hash-map order.
+        let declared = self.class_slot_names(class_name);
         let order = self.class_slot_order(class_name);
-        let mut views: Vec<&linkml_schemaview::slotview::SlotView> = cv.slots().iter().collect();
+        let mut views: Vec<&linkml_schemaview::slotview::SlotView> = cv
+            .slots()
+            .iter()
+            .filter(|sv| declared.contains(&sv.name))
+            .collect();
         views.sort_by_key(|view| {
             order
                 .iter()
