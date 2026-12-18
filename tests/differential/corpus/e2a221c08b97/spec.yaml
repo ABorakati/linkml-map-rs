@@ -1,0 +1,11 @@
+class_derivations:
+  Person:
+    populated_from: Person
+    value_mappings: {a: b}
+    slot_derivations:
+      id: {}
+      name: {}
+enum_derivations:
+  Col:
+    populated_from: Col
+    value_mappings: {red: blue}

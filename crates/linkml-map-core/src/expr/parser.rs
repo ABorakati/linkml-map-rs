@@ -145,6 +145,17 @@ pub enum Ast {
     DictUnpack,
     /// `lambda params: body`.
     Lambda(Box<Lambda>),
+    /// A node `simpleeval` has no handler for: `Yield` (`(yield x)`, `value`
+    /// `None` for a bare `yield`), `YieldFrom` (`(yield from x)`) and `Await`
+    /// (`await x`). `ast.parse` accepts them anywhere its grammar does (whether
+    /// they sit inside a function is the compiler's check, which upstream never
+    /// runs), so they are parsed, walked like upstream's tree, and refused
+    /// (`FeatureNotAvailable`) when evaluated.
+    Refused {
+        /// The `ast` class name.
+        class: &'static str,
+        value: Option<Box<Ast>>,
+    },
     /// A call whose callee is not a bare name: `x.method(..)`, `f(..)(..)`,
     /// `(lambda: 1)()`.
     CallValue {
@@ -251,6 +262,11 @@ impl Ast {
             | Ast::DictUnpack
             | Ast::Name(_) => {}
             Ast::Brace(inner) | Ast::Starred(inner) => f(inner),
+            Ast::Refused { value, .. } => {
+                if let Some(value) = value {
+                    f(value);
+                }
+            }
             Ast::NamedExpr { value, .. } => f(value),
             Ast::FString(parts) => fstring(parts, f),
             Ast::Slice { lower, upper, step } => {
@@ -428,7 +444,16 @@ pub fn parse(src: &str) -> ExprResult<Ast> {
         depth: DepthTracker::new(MAX_AST_DEPTH),
         lambda_depth: DepthTracker::new(MAX_LAMBDA_NESTING),
     };
-    let ast = p.parse_expr()?;
+    // `star_expressions` (a bare `1, 2` is a tuple) or a `yield_expr`: what an
+    // expression statement or an assignment's right-hand side holds, which is
+    // what `simpleeval` evaluates (`ast.parse(expr.strip()).body[0]`). Eval
+    // mode accepts less (no `yield`, no starred element); callers that parse
+    // a single expression check that with CPython's grammar.
+    let ast = if p.peek_keyword("yield") {
+        p.parse_yield()?
+    } else {
+        p.parse_star_expressions()?
+    };
     // A trailing newline ends the expression, as in `ast.parse(.., mode="eval")`.
     while *p.peek() == Token::Newline {
         p.next();
@@ -804,7 +829,7 @@ impl Parser {
                     return Err(too_deep());
                 }
             }
-            let base = self.parse_postfix()?;
+            let base = self.parse_await_primary()?;
             if *self.peek() == Token::DoubleStar {
                 self.next();
                 pending.push((ops, base));
@@ -826,6 +851,74 @@ impl Parser {
             }
             return Ok(result);
         }
+    }
+
+    // await_primary := 'await' primary | primary
+    fn parse_await_primary(&mut self) -> ExprResult<Ast> {
+        if !self.peek_keyword("await") {
+            return self.parse_postfix();
+        }
+        self.next(); // await
+        let value = self.parse_postfix()?;
+        Ok(Ast::Refused {
+            class: "Await",
+            value: Some(Box::new(value)),
+        })
+    }
+
+    // yield_expr := 'yield' 'from' expression | 'yield' [star_expressions]
+    fn parse_yield(&mut self) -> ExprResult<Ast> {
+        self.next(); // yield
+        if self.peek_keyword("from") {
+            self.next();
+            let value = self.parse_expr()?;
+            return Ok(Ast::Refused {
+                class: "YieldFrom",
+                value: Some(Box::new(value)),
+            });
+        }
+        let value = if matches!(
+            self.peek(),
+            Token::RParen | Token::RBrace | Token::Eof | Token::Newline
+        ) {
+            None
+        } else {
+            Some(Box::new(self.parse_star_expressions()?))
+        };
+        Ok(Ast::Refused {
+            class: "Yield",
+            value,
+        })
+    }
+
+    // star_expressions := star_expression (',' star_expression)* [',']
+    // star_expression := '*' bitwise_or | expression
+    //
+    // More than one element, or a trailing comma, makes a tuple.
+    fn parse_star_expressions(&mut self) -> ExprResult<Ast> {
+        let star_expression = |p: &mut Self| -> ExprResult<Ast> {
+            if *p.peek() == Token::Star {
+                p.next();
+                return Ok(Ast::Starred(Box::new(p.parse_bitor()?)));
+            }
+            p.parse_expr()
+        };
+        let first = star_expression(self)?;
+        if *self.peek() != Token::Comma {
+            return Ok(first);
+        }
+        let mut elts = vec![first];
+        while *self.peek() == Token::Comma {
+            self.next();
+            if matches!(
+                self.peek(),
+                Token::Eof | Token::Newline | Token::RParen | Token::RBrace
+            ) {
+                break;
+            }
+            elts.push(star_expression(self)?);
+        }
+        Ok(Ast::Tuple(elts))
     }
 
     // postfix := atom ('.' NAME | call_args | '[' subscript ']')*
@@ -1069,6 +1162,12 @@ impl Parser {
                 if *self.peek() == Token::RParen {
                     self.next();
                     return Ok(Ast::Tuple(vec![]));
+                }
+                // group := '(' (yield_expr | named_expression) ')'
+                if self.peek_keyword("yield") {
+                    let value = self.parse_yield()?;
+                    self.expect(Token::RParen)?;
+                    return Ok(value);
                 }
                 let first = self.parse_star_named()?;
                 if self.peek_keyword("for") {
@@ -1455,8 +1554,12 @@ fn fstring_parts(parts: Vec<FStrPart>) -> ExprResult<Vec<FPart>> {
                     depth: DepthTracker::new(MAX_AST_DEPTH),
                     lambda_depth: DepthTracker::new(MAX_LAMBDA_NESTING),
                 };
-                // `star_expressions`: `f"{1, 2}"` is a tuple.
-                let first = parser.parse_star_named()?;
+                // `yield_expr | star_expressions`: `f"{1, 2}"` is a tuple.
+                let first = if parser.peek_keyword("yield") {
+                    parser.parse_yield()?
+                } else {
+                    parser.parse_star_named()?
+                };
                 let value = if *parser.peek() == Token::Comma {
                     let mut elts = vec![first];
                     while *parser.peek() == Token::Comma {

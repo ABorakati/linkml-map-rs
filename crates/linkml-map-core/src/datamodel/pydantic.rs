@@ -787,13 +787,18 @@ fn py_type_name(v: &Json) -> &'static str {
     }
 }
 
+/// `repr(value)` of a YAML-loaded value.
+pub(crate) fn json_repr(v: &Json) -> String {
+    datetime_repr(v).map_or_else(
+        || crate::expr::eval::py_repr(&Value::from(v)),
+        ToOwned::to_owned,
+    )
+}
+
 /// `repr(value)` as pydantic-core shows it: longer than 50 bytes, its first 25 and last 24
 /// bytes (each kept to whole characters) around `...`.
 fn truncated_repr(v: &Json) -> String {
-    let repr = datetime_repr(v).map_or_else(
-        || crate::expr::eval::py_repr(&Value::from(v)),
-        ToOwned::to_owned,
-    );
+    let repr = json_repr(v);
     if repr.len() <= 50 {
         return repr;
     }

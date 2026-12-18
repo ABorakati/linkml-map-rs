@@ -66,6 +66,12 @@ impl EvalMode {
 /// PARITY: `simpleeval` evaluates only the first statement of a block (see
 /// [`super::stmt::Program`]), and the bindings carry no `src`.
 pub(super) fn eval_restricted(parsed: &ParsedExpr, vars: &Bindings) -> ExprResult<Value> {
+    // `_parse_cached(expr)`, after the `expr == "None"` short-circuit.
+    if let Some(w) = &parsed.warnings
+        && !matches!(parsed.inner, ParsedInner::NoneLiteral)
+    {
+        w.parse_cached();
+    }
     super::eval::with_warned_unbound_scope(|| match &parsed.inner {
         ParsedInner::NoneLiteral => Ok(Value::Null),
         ParsedInner::Single(ast) => super::eval::eval_ast_public(ast, vars).map(record_form),
@@ -103,16 +109,24 @@ pub fn eval_parsed_gated(
     mode: EvalMode,
 ) -> ExprResult<Value> {
     let gate_mode = mode.gate_mode();
+    // `self.unrestricted_eval and _is_statement_block(expr)`.
+    if mode.unrestricted
+        && let Some(w) = &parsed.warnings
+    {
+        w.is_statement_block();
+    }
     if slot_pre_dispatch(gate_mode, matches!(&parsed.inner, ParsedInner::Program(_)))
         == SlotPreDispatch::RunUnrestrictedProgram
         && let ParsedInner::Program(program) = &parsed.inner
     {
+        asteval_parse(parsed);
         return program.eval_vars(vars, true);
     }
     match with_strict_mode(mode.strict, || eval_restricted(parsed, vars)) {
         Err(e)
             if on_eval_error(gate_mode, e.kind()) == ErrorDisposition::FallbackToUnrestricted =>
         {
+            asteval_parse(parsed);
             unrestricted_fallback(parsed, Fallback::Vars(vars))
         }
         other => other,
@@ -139,9 +153,18 @@ pub fn eval_enum_parsed(
         Err(e)
             if on_eval_error(gate_mode, e.kind()) == ErrorDisposition::FallbackToUnrestricted =>
         {
+            asteval_parse(parsed);
             unrestricted_fallback(parsed, Fallback::Src(src))
         }
         other => other,
+    }
+}
+
+/// `_unrestricted_eval` builds an `asteval.Interpreter` and parses the text
+/// again, every time.
+fn asteval_parse(parsed: &ParsedExpr) {
+    if let Some(w) = &parsed.warnings {
+        w.asteval_parse();
     }
 }
 

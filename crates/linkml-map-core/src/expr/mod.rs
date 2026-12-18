@@ -18,6 +18,7 @@ mod pegen;
 mod pyformat;
 mod pymethods;
 pub(crate) mod pystr;
+pub mod pywarn;
 #[cfg(test)]
 mod semantics_tests;
 #[cfg(test)]
@@ -70,12 +71,12 @@ pub fn python_syntax_error(text: &str) -> Option<PySyntaxError> {
     })
 }
 pub use error::{ExprError, ExprResult};
+pub use eval::WarnedUnbound;
 pub use eval::{
     Bindings, DeclaredSlots, FUNCTION_NAMES, INJECTED_EVAL_NAMES, ParsedExpr, eval_expr,
     eval_expr_with_mapping, eval_expr_with_mapping_strict, eval_parsed, eval_parsed_strict,
     expression_asts, parse_expr,
 };
-pub use eval::WarnedUnbound;
 pub(crate) use eval::{with_ambiguous_names, with_declared_slots, with_warned_unbound};
 pub use gate::{EvalMode, eval_enum_parsed, eval_parsed_gated};
 pub use parser::Ast;

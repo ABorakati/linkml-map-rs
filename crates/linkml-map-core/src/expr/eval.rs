@@ -365,6 +365,9 @@ fn resolve_name(name: &str, vars: &Bindings) -> ExprResult<Value> {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ParsedExpr {
     pub(super) inner: ParsedInner,
+    /// The `SyntaxWarning`s upstream prints each time it parses this text
+    /// (none for nearly every expression).
+    pub(super) warnings: Option<Arc<super::pywarn::ExprWarnings>>,
 }
 
 /// Internal representation: a single cached expression (the fast path), the
@@ -449,6 +452,7 @@ pub fn parse_expr(expr: &str) -> ExprResult<ParsedExpr> {
     if expr == "None" {
         return Ok(ParsedExpr {
             inner: ParsedInner::NoneLiteral,
+            warnings: None,
         });
     }
     // Statement blocks route to the statement parser; single expressions keep
@@ -459,6 +463,7 @@ pub fn parse_expr(expr: &str) -> ExprResult<ParsedExpr> {
             SingleOrProgram::Single(ast) => ParsedInner::Single(ast),
             SingleOrProgram::Program(program) => ParsedInner::Program(program),
         },
+        warnings: super::pywarn::ExprWarnings::of(expr),
     })
 }
 
@@ -702,6 +707,7 @@ pub(super) fn eval_ast(node: &Ast, vars: &Bindings) -> ExprResult<Value> {
         | Ast::Starred(_)
         | Ast::DictUnpack
         | Ast::Lambda(_)
+        | Ast::Refused { .. }
         | Ast::NamedExpr { .. }
         | Ast::CallValue { .. } => syntax::eval_syntax(node, vars),
 

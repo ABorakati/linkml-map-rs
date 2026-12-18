@@ -151,21 +151,15 @@ fn map_data_fails_on_a_missing_import() {
 
 #[test]
 fn derive_schema_follows_relative_and_curie_imports() {
-    let args = ["derive-schema", "-T", "spec.yaml", "-s", "src/main.yaml"];
+    let args = ["derive-schema", "-T", "spec.yaml", "src/main.yaml"];
     assert_eq!(stdout_of(&args), expected("derive.yaml"));
-    let args = ["derive-schema", "-T", "spec_curie.yaml", "-s", "curie.yaml"];
+    let args = ["derive-schema", "-T", "spec_curie.yaml", "curie.yaml"];
     assert_eq!(stdout_of(&args), expected("derive_curie.yaml"));
 }
 
 #[test]
 fn derive_schema_fails_on_a_missing_import() {
-    assert_missing_import(&[
-        "derive-schema",
-        "-T",
-        "spec_id.yaml",
-        "-s",
-        "missing_import.yaml",
-    ]);
+    assert_missing_import(&["derive-schema", "-T", "spec_id.yaml", "missing_import.yaml"]);
 }
 
 #[test]

@@ -141,8 +141,8 @@ format inferred from the output extension (upstream's list: `.yaml`, `.yml`, `.j
 `.jsonl`, `.tsv`, `.csv`, `.parquet`, `.duckdb`; YAML for any other or none), `-O FILE`
 (repeatable) writes further copies in other formats, and `--chunk-size N` sets the
 records written per chunk (as upstream, `0` writes only each output's empty framing and a
-negative size fails with `islice`'s `ValueError`). `--source-class` is accepted as an alias of
-`--source-type`. `--entity NAME` runs only the class derivations whose `name` is
+negative size fails with `islice`'s `ValueError`; the size is read as click's `INT`, so
+` 7 `, `+7` and `1_0` are sizes and `0x10` a usage error). `--entity NAME` runs only the class derivations whose `name` is
 `NAME` (not their `populated_from`); a name that matches none is an error listing the
 names there are, raised before the input or the outputs are checked.
 
@@ -150,8 +150,11 @@ The options are upstream's: `-T/--transformer-specification` is repeatable and t
 directories, which are merged into one spec as upstream's `_load_specs` does (a directory's
 `.yaml` and `.yml` files sorted by path, class derivations appended in order, so a name may
 be derived twice, and enum, slot and class-default derivations united by name; a file may
-also be a YAML list of partial specs), and `-s/--schema` names the source schema
-(`--specification` and `--source-schema` are kept as aliases). `--emit-spec FILE` writes the
+also be a YAML list of partial specs), and `-s/--schema` names the source schema. No other
+spelling is accepted: as upstream, `derive-schema` and `invert` take the schema only as the
+positional `SCHEMA`, `validate-spec` has no `-s` or `-T`, and the command is not called
+`validate`. The port's own options (`--input-format`, `--workers`, `--unordered`,
+`--rust-extensions`) are the only ones upstream lacks. `--emit-spec FILE` writes the
 resolved spec (merged, `--entity` applied, not yet derived) as YAML before the input is read,
 as pydantic dumps it: keys in pydantic's field order, each `creator`/`author`/`reviewer` typed as
 the first of `Person`, `Organization` and `Software` that accepts its fields, `publication_date`
@@ -489,7 +492,7 @@ class derivation of that class must either derive the slot or mint it:
 
 A derivation that does neither is an error: `map-data` refuses to run before it
 opens any output (with `--continue-on-error` it reports each problem once, writes
-the records without ids and exits non-zero), the engine raises, and `validate`
+the records without ids and exits non-zero), the engine raises, and `validate-spec`
 reports it. Without a target schema nothing is checked or minted.
 
 The canonical form sorts keys, drops nulls and empty lists/objects, sorts list

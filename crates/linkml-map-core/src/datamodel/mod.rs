@@ -8,6 +8,7 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Deserializer, Serialize};
 
 mod pydantic;
+pub(crate) use pydantic::json_repr;
 mod reference_strings;
 mod rust_extensions;
 
@@ -1313,6 +1314,7 @@ pub fn normalise_spec_json(root: &mut serde_json::Value) {
                     if !eo.contains_key("name") {
                         eo.insert("name".into(), serde_json::Value::String(enum_name.clone()));
                     }
+                    normalise_keyval_mappings(eo);
                     if let Some(pvds) = eo.get_mut("permissible_value_derivations")
                         && let Some(pvm) = pvds.as_object_mut()
                     {
@@ -1328,6 +1330,7 @@ pub fn normalise_spec_json(root: &mut serde_json::Value) {
                                     );
                                 }
                                 migrate_pv_sources(po);
+                                normalise_keyval_mappings(po);
                             }
                         }
                     }
@@ -1605,6 +1608,7 @@ fn inject_copy_directive_names(node: &mut serde_json::Value) {
 /// `class_derivations` (v0.6.0 nested objects). The class's own `name` is
 /// expected to be set by the caller (from the mapping key).
 fn normalise_class_derivation_body(o: &mut serde_json::Map<String, serde_json::Value>) {
+    normalise_keyval_mappings(o);
     if let Some(sd) = o.get_mut("slot_derivations")
         && let Some(sdm) = sd.as_object_mut()
     {
@@ -1643,8 +1647,7 @@ fn normalise_slot_derivations(sdm: &mut serde_json::Map<String, serde_json::Valu
             so.entry("name")
                 .or_insert_with(|| serde_json::Value::String(slot_name.clone()));
             flatten_object_derivations(so);
-            normalise_keyval_mapping(so, "value_mappings");
-            normalise_keyval_mapping(so, "expression_mappings");
+            normalise_keyval_mappings(so);
             // Slot-level nested class_derivations are a list (`- name: Project
             // ...`; entries may repeat a name). The mapping form
             // (`{Project: ...}`) and the compact-key list form
@@ -1774,6 +1777,23 @@ pub fn check_keyval_mappings(root: &serde_json::Value) -> Result<(), String> {
         }
         Value::Array(items) => items.iter().try_for_each(check_keyval_mappings),
         _ => Ok(()),
+    }
+}
+
+/// Normalise every `KeyVal` mapping an `ElementDerivation` carries.
+///
+/// PARITY: `ReferenceValidator.normalize` expands the `{key: value}` short form of
+/// `value_mappings`, `expression_mappings`, `expression_to_value_mappings` and
+/// `expression_to_expression_mappings` on every element derivation (class, slot, enum and
+/// permissible-value derivations alike), not only on slot derivations.
+fn normalise_keyval_mappings(obj: &mut serde_json::Map<String, serde_json::Value>) {
+    for field in [
+        "value_mappings",
+        "expression_mappings",
+        "expression_to_value_mappings",
+        "expression_to_expression_mappings",
+    ] {
+        normalise_keyval_mapping(obj, field);
     }
 }
 

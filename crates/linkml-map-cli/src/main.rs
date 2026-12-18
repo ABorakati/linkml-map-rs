@@ -5,7 +5,7 @@
 //! - `map-data` — run the concurrent pipeline over a source data file.
 //! - `derive-schema` — derive a target schema from a transformation spec.
 //! - `invert` — invert a transformation spec (upstream `linkml-map invert`).
-//! - `validate-spec` (alias `validate`) — read-only check of spec files, structurally and
+//! - `validate-spec` — read-only check of spec files, structurally and
 //!   against their source/target schemas (no transform is run); upstream's `validate-spec`.
 
 mod click_params;
@@ -101,7 +101,7 @@ impl log::Log for StderrLogger {
 #[derive(Subcommand, Debug)]
 enum Commands {
     /// Transform a source data file using a LinkML transformation spec.
-    MapData(MapDataArgs),
+    MapData(Box<MapDataArgs>),
     /// Derive a target schema from a transformation spec.
     DeriveSchema(DeriveSchemaArgs),
     /// Compiles a schema to another representation (upstream `linkml-map compile`).
@@ -114,7 +114,9 @@ enum Commands {
     /// and/or target schema is given or detectable from the spec, that class names, slot
     /// names and populated_from references resolve against them. Exits with code 1 if
     /// any file has validation errors.
-    #[command(visible_alias = "validate-spec")]
+    // PARITY: click knows the command only as `validate-spec`; `validate` is
+    // `No such command 'validate'.` (cli.py L657).
+    #[command(name = "validate-spec")]
     Validate(ValidateArgs),
 }
 
@@ -126,22 +128,18 @@ struct MapDataArgs {
     /// Path to transformer specification file or directory. Can be repeated: the files are
     /// merged into one specification (class derivations appended in order, enum, slot and
     /// class-default derivations united by name), as upstream's `_load_specs`.
+    // PARITY: click declares only the names upstream gives each option (cli.py L72-143);
+    // any other spelling is `No such option`.
     #[arg(
         short = 'T',
         long = "transformer-specification",
-        visible_alias = "specification",
         value_name = "SPEC",
         action = clap::ArgAction::Append
     )]
     spec: Vec<String>,
 
-    /// Path to source schema. (`--source-schema` is the earlier Rust name of this option.)
-    #[arg(
-        short = 's',
-        long = "schema",
-        visible_alias = "source-schema",
-        value_name = "SCHEMA"
-    )]
+    /// Path to source schema.
+    #[arg(short = 's', long = "schema", value_name = "SCHEMA")]
     source_schema: Option<String>,
 
     /// Path to target schema (required for nested object_derivations). When omitted no
@@ -160,12 +158,7 @@ struct MapDataArgs {
     /// source type used for every class derivation (default: each one's own table).
     /// For YAML/JSON input, when omitted the engine resolves it from the first
     /// class_derivation.
-    /// `--source-class` is the earlier Rust name for this flag.
-    #[arg(
-        long = "source-type",
-        visible_alias = "source-class",
-        value_name = "CLASS"
-    )]
+    #[arg(long = "source-type", value_name = "CLASS")]
     source_class: Option<String>,
 
     /// Input format override (a flag of this port only; upstream has none).
@@ -185,15 +178,16 @@ struct MapDataArgs {
     output_format: Option<String>,
 
     /// Number of records to process per chunk (for streaming output).
-    // PARITY: click's `INT` accepts any integer; `0` and negative sizes reach
-    // `more_itertools.chunked` (see `MultiStreamWriter::write_all`).
+    // PARITY: click's `INT` is Python's `int(value)` (whitespace, `+`, `_` between digits
+    // and any Unicode decimal digits accepted; checked in `check_click_params`); `0` and
+    // negative sizes reach `more_itertools.chunked` (see `MultiStreamWriter::write_all`).
     #[arg(
         long = "chunk-size",
         value_name = "N",
-        default_value_t = 1000,
+        default_value = "1000",
         allow_negative_numbers = true
     )]
-    chunk_size: i64,
+    chunk_size: String,
 
     /// Table name for DuckDB output. Defaults to the output file's stem.
     #[arg(long = "table-name", value_name = "NAME")]
@@ -292,26 +286,16 @@ struct DeriveSchemaArgs {
     #[arg(
         short = 'T',
         long = "transformer-specification",
-        visible_alias = "specification",
         value_name = "SPEC",
         action = clap::ArgAction::Append
     )]
     spec: Vec<String>,
 
     /// The source schema (upstream's positional `SCHEMA`).
-    // PARITY: click reports a missing argument itself (`check_click_params`).
+    // PARITY: click reports a missing argument itself (`check_click_params`); upstream
+    // has no `-s` for it (cli.py L590-600).
     #[arg(value_name = "SCHEMA")]
     schema: Option<String>,
-
-    /// Source schema, the earlier Rust spelling of `SCHEMA` (upstream's `derive-schema` has
-    /// no `-s`, so it cannot collide).
-    #[arg(
-        short = 's',
-        long = "source-schema",
-        value_name = "SCHEMA_YAML",
-        hide = true
-    )]
-    schema_option: Option<String>,
 
     /// Output file. Defaults to stdout.
     #[arg(short = 'o', long = "output", value_name = "OUT_YAML")]
@@ -354,25 +338,16 @@ struct InvertArgs {
     #[arg(
         short = 'T',
         long = "transformer-specification",
-        visible_alias = "specification",
         value_name = "SPEC",
         action = clap::ArgAction::Append
     )]
     spec: Vec<String>,
 
     /// Source LinkML schema (upstream's positional `SCHEMA`).
-    // PARITY: click reports a missing argument itself (`check_click_params`).
+    // PARITY: click reports a missing argument itself (`check_click_params`); upstream
+    // has no `-s` for it (cli.py L625-640).
     #[arg(value_name = "SCHEMA")]
     schema: Option<String>,
-
-    /// Source schema, spelled as the other subcommands do.
-    #[arg(
-        short = 's',
-        long = "source-schema",
-        value_name = "SCHEMA_YAML",
-        hide = true
-    )]
-    schema_option: Option<String>,
 
     /// Output file. Defaults to stdout.
     #[arg(short = 'o', long = "output", value_name = "OUT_YAML")]
@@ -399,20 +374,11 @@ struct ValidateArgs {
     #[arg(value_name = "SPEC_FILES")]
     spec_files: Vec<String>,
 
-    /// A spec file (the earlier Rust spelling of the positional `SPEC_FILES`; repeatable).
-    #[arg(
-        short = 'T',
-        long = "specification",
-        value_name = "SPEC_YAML",
-        hide = true,
-        action = clap::ArgAction::Append
-    )]
-    specification: Vec<String>,
-
     /// Source LinkML schema YAML file. Overrides the spec's own `source_schema`
     /// (auto-detected from paths and URLs only). Validation can run source-only,
     /// target-only, or both.
-    #[arg(short = 's', long = "source-schema", value_name = "SCHEMA_YAML")]
+    // PARITY: no `-s` upstream (cli.py L668).
+    #[arg(long = "source-schema", value_name = "SCHEMA_YAML")]
     source_schema: Option<String>,
 
     /// Target LinkML schema YAML file. Overrides the spec's own `target_schema`.
@@ -461,6 +427,13 @@ const MAP_DATA_PARAMS: &[Param] = &[
         check: Check::Choice(OUTPUT_FORMATS),
     },
     Param {
+        ids: &["chunk_size"],
+        hint: "'--chunk-size'",
+        argument: false,
+        required: false,
+        check: Check::Int,
+    },
+    Param {
         ids: &["emit_spec"],
         hint: "'--emit-spec'",
         argument: false,
@@ -494,7 +467,7 @@ const MAP_DATA_PARAMS: &[Param] = &[
 /// `derive-schema`'s and `invert`'s positional `SCHEMA` (cli.py L596, L631); `-s` is the
 /// port's spelling of it.
 const SCHEMA_ARGUMENT: &[Param] = &[Param {
-    ids: &["schema", "schema_option"],
+    ids: &["schema"],
     hint: "'SCHEMA'",
     argument: true,
     required: true,
@@ -536,9 +509,8 @@ const VALIDATE_SPEC_PARAMS: &[Param] = &[
             writable: false,
         },
     },
-    // The hidden `-T` is the port's spelling of `SPEC_FILES`, so it is checked with them.
     Param {
-        ids: &["spec_files", "specification"],
+        ids: &["spec_files"],
         hint: "'SPEC_FILES...'",
         argument: true,
         required: true,
@@ -549,6 +521,17 @@ const VALIDATE_SPEC_PARAMS: &[Param] = &[
         },
     },
 ];
+
+/// The `--chunk-size` click's `INT` has accepted, clamped to an `i64` (a size beyond that
+/// never ends a chunk either way).
+fn chunk_size(text: &str) -> i64 {
+    use linkml_map_core::value::Value;
+    match linkml_map_core::expr::python_int_value(text) {
+        Some(Value::Int(n)) => n,
+        Some(Value::BigInt(_)) if text.trim_start().starts_with('-') => i64::MIN,
+        _ => i64::MAX,
+    }
+}
 
 async fn dispatch_map_data(args: MapDataArgs) -> Result<()> {
     // PARITY: cli.py `map_data` L190-195 loads `-F` modules first, by importing them. This
@@ -583,7 +566,7 @@ async fn dispatch_map_data(args: MapDataArgs) -> Result<()> {
         input: args.input.unwrap_or_default(),
         write_options: WriteOptions {
             table_name: args.table_name,
-            chunk_size: Some(args.chunk_size),
+            chunk_size: Some(chunk_size(&args.chunk_size)),
             additional_outputs: args.additional_output.iter().map(PathBuf::from).collect(),
             ..WriteOptions::default()
         },
@@ -632,7 +615,7 @@ fn dispatch_derive_schema(args: DeriveSchemaArgs) -> Result<()> {
     // loaded fails first.
     let (spec, messages) = load_transform_specs_scanned(&args.spec, false)?;
     // `check_click_params` has refused a run without a schema.
-    let schema = args.schema.or(args.schema_option).unwrap_or_default();
+    let schema = args.schema.unwrap_or_default();
     linkml_map_cli::validate_spec::pre_flight_validate(&spec, messages, &schema)?;
     linkml_map_pipeline::check_schema_loadable(std::path::Path::new(&schema))?;
     // PARITY: cli.py `derive_schema` builds `SchemaMapper` over a plain
@@ -662,7 +645,7 @@ fn dispatch_derive_schema(args: DeriveSchemaArgs) -> Result<()> {
 fn dispatch_invert(args: InvertArgs) -> Result<()> {
     let opts = InvertOptions {
         spec_files: args.spec,
-        schema: args.schema.or(args.schema_option).unwrap_or_default(),
+        schema: args.schema.unwrap_or_default(),
         output: args.output,
         strict: !args.no_strict,
     };
@@ -685,10 +668,8 @@ fn dispatch_invert(args: InvertArgs) -> Result<()> {
 
 /// `validate-spec`: upstream `cli.py::validate_spec_cmd` (see `linkml_map_cli::validate_spec`).
 fn dispatch_validate(args: ValidateArgs) -> Result<()> {
-    let mut spec_files = args.spec_files;
-    spec_files.extend(args.specification);
     let opts = ValidateSpecOptions {
-        spec_files,
+        spec_files: args.spec_files,
         source_schema: args.source_schema,
         target_schema: args.target_schema,
         strict: args.strict,
@@ -719,7 +700,7 @@ fn check_click_params(matches: &clap::ArgMatches) {
             click_params::check_or_exit("derive-schema", "SCHEMA", m, SCHEMA_ARGUMENT);
         }
         Some(("invert", m)) => click_params::check_or_exit("invert", "SCHEMA", m, SCHEMA_ARGUMENT),
-        Some(("validate", m)) => {
+        Some(("validate-spec", m)) => {
             click_params::check_or_exit("validate-spec", "SPEC_FILES...", m, VALIDATE_SPEC_PARAMS)
         }
         _ => {}
@@ -767,7 +748,7 @@ async fn main() {
     log::set_max_level(filter);
 
     let result = match cli.command {
-        Commands::MapData(args) => dispatch_map_data(args).await,
+        Commands::MapData(args) => dispatch_map_data(*args).await,
         Commands::Compile(args) => dispatch_compile(args),
         Commands::DeriveSchema(args) => dispatch_derive_schema(args),
         Commands::Invert(args) => dispatch_invert(args),
@@ -809,32 +790,22 @@ mod tests {
     use super::*;
     use clap::Parser;
 
-    /// Both `validate` and `validate-spec` MUST parse as the Validate subcommand
-    /// and dispatch to the same handler.  This keeps the CLI a drop-in
-    /// replacement for upstream `linkml-tr`.  The alias is `visible_alias` so
-    /// `--help` advertises the upstream-compatible name.
+    /// The command is `validate-spec` only, as upstream's click group knows it.
     #[test]
-    fn test_validate_and_validate_spec_both_parse() {
-        let args1 = Cli::try_parse_from(["linkml-tr-rs", "validate", "-T", "spec.yaml"]);
-        assert!(args1.is_ok(), "`validate` should parse: {args1:?}");
-        let cli1 = args1.unwrap();
-        assert!(matches!(cli1.command, Commands::Validate(_)));
-
-        let args2 = Cli::try_parse_from(["linkml-tr-rs", "validate-spec", "-T", "spec.yaml"]);
-        assert!(args2.is_ok(), "`validate-spec` should parse: {args2:?}");
-        let cli2 = args2.unwrap();
-        assert!(matches!(cli2.command, Commands::Validate(_)));
+    fn test_validate_spec_is_the_only_name() {
+        let cli = Cli::try_parse_from(["linkml-tr-rs", "validate-spec", "spec.yaml"]).unwrap();
+        assert!(matches!(cli.command, Commands::Validate(_)));
+        assert!(Cli::try_parse_from(["linkml-tr-rs", "validate", "spec.yaml"]).is_err());
     }
 
-    /// `validate-spec` with the same flags as `validate` must parse identically.
+    /// `validate-spec`'s schema options are long-only and the specs are positional.
     #[test]
     fn test_validate_spec_full_flags() {
         let args = Cli::try_parse_from([
             "linkml-tr-rs",
             "validate-spec",
-            "-T",
             "spec.yaml",
-            "-s",
+            "--source-schema",
             "source.yaml",
             "--target-schema",
             "target.yaml",
@@ -844,12 +815,18 @@ mod tests {
         let cli = args.unwrap();
         match cli.command {
             Commands::Validate(v) => {
-                assert_eq!(v.specification, ["spec.yaml"]);
+                assert_eq!(v.spec_files, ["spec.yaml"]);
                 assert_eq!(v.source_schema.unwrap(), "source.yaml");
                 assert_eq!(v.target_schema.unwrap(), "target.yaml");
                 assert!(v.strict);
             }
             _ => panic!("expected Validate, got something else"),
+        }
+        for flag in ["-s", "-T", "--specification"] {
+            assert!(
+                Cli::try_parse_from(["linkml-tr-rs", "validate-spec", flag, "x.yaml"]).is_err(),
+                "{flag}"
+            );
         }
     }
 
@@ -893,7 +870,7 @@ mod tests {
     #[test]
     fn test_logging_flags_do_not_consume_subcommand() {
         for flag in ["-q", "--quiet", "-v", "--verbose"] {
-            let args = Cli::try_parse_from(["linkml-tr-rs", flag, "validate", "-T", "spec.yaml"]);
+            let args = Cli::try_parse_from(["linkml-tr-rs", flag, "validate-spec", "spec.yaml"]);
             assert!(
                 args.is_ok(),
                 "{flag} before a subcommand should parse: {args:?}"
@@ -925,7 +902,7 @@ mod tests {
                 .expect("map-data should parse")
                 .command
             {
-                Commands::MapData(m) => m,
+                Commands::MapData(m) => *m,
                 _ => panic!("expected MapData"),
             }
         };
@@ -950,7 +927,7 @@ mod tests {
     /// `-v` accumulates: `-vv` yields `verbose == 2`.
     #[test]
     fn test_verbose_counts() {
-        let cli = Cli::try_parse_from(["linkml-tr-rs", "-vv", "validate", "-T", "spec.yaml"])
+        let cli = Cli::try_parse_from(["linkml-tr-rs", "-vv", "validate-spec", "spec.yaml"])
             .expect("-vv should parse");
         assert_eq!(cli.verbose, 2);
         assert!(!cli.quiet);
@@ -979,20 +956,20 @@ mod tests {
             .expect("map-data args should parse")
             .command
         {
-            Commands::MapData(args) => args,
+            Commands::MapData(args) => *args,
             other => panic!("expected MapData, got {other:?}"),
         }
     }
 
     /// Upstream's `map-data -T` is repeatable (`multiple=True`), its long name is
-    /// `--transformer-specification` and the schema option is `-s/--schema`; the earlier Rust
-    /// names stay as aliases. `--emit-spec` and `-F/--functions` (repeatable) parse.
+    /// `--transformer-specification` and the schema option is `-s/--schema`; no other
+    /// spelling parses. `--emit-spec` and `-F/--functions` (repeatable) parse.
     #[test]
     fn test_map_data_upstream_option_names() {
         let args = parse_map_data(&[
             "--transformer-specification",
             "b.yaml",
-            "--specification",
+            "-T",
             "dir/",
             "--emit-spec",
             "out.yaml",
@@ -1004,13 +981,19 @@ mod tests {
         assert_eq!(args.spec, ["t.yaml", "b.yaml", "dir/"]);
         assert_eq!(args.emit_spec.as_deref(), Some("out.yaml"));
         assert_eq!(args.functions, ["f.py", "g.py"]);
-        for flag in ["-s", "--schema", "--source-schema"] {
+        for flag in ["-s", "--schema"] {
             let cli = Cli::try_parse_from(["linkml-tr-rs", "map-data", flag, "x.yaml", "in.tsv"])
                 .unwrap();
             match cli.command {
                 Commands::MapData(m) => assert_eq!(m.source_schema.as_deref(), Some("x.yaml")),
                 _ => panic!("expected MapData"),
             }
+        }
+        for flag in ["--source-schema", "--specification", "--source-class"] {
+            assert!(
+                Cli::try_parse_from(["linkml-tr-rs", "map-data", flag, "x", "in.tsv"]).is_err(),
+                "{flag}"
+            );
         }
         // As click, an option given twice keeps its last value.
         let args = parse_map_data(&["-f", "json", "-f", "csv"]);
@@ -1022,13 +1005,13 @@ mod tests {
     #[test]
     fn test_logging_flags_after_subcommand_are_refused() {
         for flag in ["-v", "-q"] {
-            let err =
-                Cli::try_parse_from(["linkml-tr-rs", "validate", flag, "spec.yaml"]).unwrap_err();
+            let err = Cli::try_parse_from(["linkml-tr-rs", "validate-spec", flag, "spec.yaml"])
+                .unwrap_err();
             assert_eq!(err.exit_code(), 2, "{flag}");
         }
     }
 
-    /// `derive-schema` takes the schema as upstream's positional `SCHEMA` (`-s` stays).
+    /// `derive-schema` and `invert` take the schema as upstream's positional `SCHEMA` only.
     #[test]
     fn test_derive_schema_positional_schema() {
         let cli = Cli::try_parse_from([
@@ -1048,29 +1031,23 @@ mod tests {
             }
             _ => panic!("expected DeriveSchema"),
         }
-        let cli = Cli::try_parse_from([
-            "linkml-tr-rs",
-            "derive-schema",
-            "-T",
-            "a.yaml",
-            "-s",
-            "s.yaml",
-        ])
-        .unwrap();
-        match cli.command {
-            Commands::DeriveSchema(d) => assert_eq!(d.schema_option.as_deref(), Some("s.yaml")),
-            _ => panic!("expected DeriveSchema"),
+        for command in ["derive-schema", "invert"] {
+            for flag in ["-s", "--source-schema", "--specification"] {
+                assert!(
+                    Cli::try_parse_from(["linkml-tr-rs", command, "-T", "a.yaml", flag, "s.yaml"])
+                        .is_err(),
+                    "{command} {flag}"
+                );
+            }
         }
     }
 
-    /// Upstream names the flag `--source-type`; `--source-class` stays as an alias.
+    /// Upstream names the flag `--source-type`.
     /// Port of the flag used throughout upstream `tests/test_cli/test_cli_tabular.py`.
     #[test]
-    fn test_source_type_and_source_class_both_parse() {
-        for flag in ["--source-type", "--source-class"] {
-            let args = parse_map_data(&[flag, "Person"]);
-            assert_eq!(args.source_class.as_deref(), Some("Person"), "{flag}");
-        }
+    fn test_source_type_parses() {
+        let args = parse_map_data(&["--source-type", "Person"]);
+        assert_eq!(args.source_class.as_deref(), Some("Person"));
         assert_eq!(parse_map_data(&[]).source_class, None);
     }
 
@@ -1079,7 +1056,7 @@ mod tests {
     fn test_output_options_match_upstream() {
         let args = parse_map_data(&[]);
         assert_eq!(args.output, None, "-o is optional (stdout)");
-        assert_eq!(args.chunk_size, 1000);
+        assert_eq!(chunk_size(&args.chunk_size), 1000);
         assert_eq!(args.output_format, None);
         assert!(args.additional_output.is_empty());
 
@@ -1097,7 +1074,9 @@ mod tests {
         ]);
         assert_eq!(args.output.as_deref(), Some("out.jsonl"));
         assert_eq!(args.output_format.as_deref(), Some("csv"));
-        assert_eq!(args.chunk_size, 7);
+        assert_eq!(chunk_size(&args.chunk_size), 7);
+        assert_eq!(chunk_size(" +1_0 "), 10);
+        assert_eq!(chunk_size("-99999999999999999999999"), i64::MIN);
         assert_eq!(args.additional_output, ["a.tsv", "b.json"]);
     }
 }

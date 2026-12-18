@@ -555,14 +555,13 @@ impl CompiledPlan {
         // PARITY: cli.py `_map_data_single` / `_map_data_streaming` (L384, L499) run
         // `_pre_flight_validate` once the source, spec and target schema are loaded, on the
         // whole spec, before anything else.
-        if lazy {
-            pre_flight_validate(
+        let pre_flight_derived = lazy
+            && pre_flight_validate(
                 &spec,
                 spec_messages,
                 source_provider.as_ref(),
                 target_provider.as_deref(),
             )?;
-        }
 
         // PARITY: cli.py `_map_data_single` / `_map_data_streaming` (L385, L500) run
         // `_filter_spec_to_entity` next, and it resets `_derived_specification`, so everything
@@ -591,10 +590,20 @@ impl CompiledPlan {
             match linkml_map_core::normalize::check_induced_ranges(&spec, source_provider.as_ref())
                 .map_err(anyhow::Error::from)
                 .and_then(|()| {
-                    linkml_map_core::normalize::synthesize_implicit_joins(
-                        &mut spec,
-                        source_provider.as_ref(),
-                    )
+                    let mut synthesize = || {
+                        linkml_map_core::normalize::synthesize_implicit_joins(
+                            &mut spec,
+                            source_provider.as_ref(),
+                        )
+                    };
+                    // PARITY: the pre-flight's derived spec is cached (`_derived_specification`)
+                    // unless it failed or `--entity` reset it, so only then does upstream parse
+                    // the expressions (and print their `SyntaxWarning`s) again.
+                    if pre_flight_derived && entity.is_none_or(str::is_empty) {
+                        linkml_map_core::expr::pywarn::muted(synthesize)
+                    } else {
+                        synthesize()
+                    }
                     .with_context(|| format!("synthesizing implicit joins for spec {}", spec_label))
                 }) {
                 Ok(()) => None,
@@ -2316,8 +2325,14 @@ pub fn load_derived_specification(
         .with_context(|| format!("loading spec {label}"))?;
     let source = load_schema(schema_path, spec.source_schema_patches.as_ref())
         .with_context(|| format!("loading source schema {}", schema_path.display()))?;
-    pre_flight_validate(&spec, messages, &source, None)?;
-    let derived = linkml_map_core::normalize::derived_specification(&spec, &source)?;
+    let derive = || linkml_map_core::normalize::derived_specification(&spec, &source);
+    // PARITY: a derived spec the pre-flight built is cached, so its expressions are not
+    // parsed (nor their `SyntaxWarning`s printed) again.
+    let derived = if pre_flight_validate(&spec, messages, &source, None)? {
+        linkml_map_core::expr::pywarn::muted(derive)
+    } else {
+        derive()
+    }?;
     Ok((derived, source))
 }
 
@@ -2475,12 +2490,13 @@ fn schema_load_exc_str(exc: &anyhow::Error) -> String {
 /// An exception upstream does not catch here: deriving the specification fails with anything
 /// but a `ValueError` or `SyntaxError` (a `KeyError` for an `is_a` naming no class
 /// derivation), or the validator reads a class whose ancestry names a class the schema lacks.
+/// Returns whether the derived specification was built (upstream then caches it).
 fn pre_flight_validate(
     spec: &TransformationSpecification,
     mut messages: Vec<ValidationMessage>,
     source: &dyn SchemaProvider,
     target: Option<&dyn SchemaProvider>,
-) -> Result<()> {
+) -> Result<bool> {
     // `_pre_flight_validate` imports `linkml_map.validator` (cli.py L274).
     linkml_map_schemaview::note_rawloader_imported();
     let derived = match linkml_map_core::normalize::derived_specification(spec, source) {
@@ -2519,7 +2535,7 @@ fn pre_flight_validate(
     for message in &messages {
         eprintln!("{message}");
     }
-    Ok(())
+    Ok(derived.is_some())
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────────

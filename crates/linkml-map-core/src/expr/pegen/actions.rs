@@ -12,10 +12,12 @@ use super::ast::{
     Const, Loc, NO_LOC, V, Val, cnst, constant, en, fld, int, items, mk, node, s, seq,
     seq_last_item, text, truthy,
 };
-use super::parser::{DOT, ELLIPSIS};
+use super::parser::{DOT, ELLIPSIS, FSTRING_END, FSTRING_MIDDLE};
 pub(crate) use super::runtime::ErrKind;
 use super::runtime::{Parser, PyErr};
-use super::strings::{DecodeError, Decoded, decode_string, parse_string};
+use super::strings::{
+    DecodeError, Decoded, InvalidEscape, decode_string_noting, parse_string_noting,
+};
 
 // ── Values of tokens and nodes ────────────────────────────────────────────
 
@@ -746,6 +748,25 @@ fn raise_decode_error(p: &mut Parser, e: DecodeError) {
     p.raise_error(ErrKind::Syntax, false, msg);
 }
 
+/// `warn_invalid_escape_sequence` (`Parser/string_parser.c`): the literal's
+/// first invalid escape is a `SyntaxWarning` at the line of token `t`, except
+/// in the second (error-reporting) pass, and for a `\{` or `\}` of an
+/// f-string, which the tokenizer has already reported.
+fn warn_invalid_escape(p: &mut Parser, invalid: Option<InvalidEscape>, t: usize) {
+    let Some(invalid) = invalid else {
+        return;
+    };
+    if p.call_invalid_rules {
+        return;
+    }
+    let tok = &p.tokens[t];
+    if (tok.ty == FSTRING_MIDDLE || tok.ty == FSTRING_END) && invalid.brace {
+        return;
+    }
+    let lineno = tok.lineno;
+    p.tok.warn(lineno, invalid.msg);
+}
+
 fn str_const(p: &mut Parser, value: String, loc: Loc) -> V {
     mk(p, "Constant", vec![cnst(Const::Str(value)), None], loc)
 }
@@ -767,7 +788,10 @@ pub(crate) fn decoded_constant_from_token(p: &mut Parser, t: V) -> V {
     let Some(Val::Tok(i)) = t else {
         return None;
     };
-    match decode_string(false, p.bytes(i)) {
+    let mut invalid = None;
+    let decoded = decode_string_noting(false, p.bytes(i), &mut invalid);
+    warn_invalid_escape(p, invalid, i);
+    match decoded {
         Ok(value) => {
             let loc = p.tokens[i].loc();
             str_const(p, value, loc)
@@ -790,7 +814,10 @@ pub(crate) fn constant_from_string(p: &mut Parser, t: V) -> V {
         return None;
     };
     let tok_loc = p.tokens[i].loc();
-    match parse_string(p.bytes(i)) {
+    let mut invalid = None;
+    let decoded = parse_string_noting(p.bytes(i), &mut invalid);
+    warn_invalid_escape(p, invalid, i);
+    match decoded {
         Ok(Decoded::Str(value)) => str_const(p, value, tok_loc),
         Ok(Decoded::Bytes) => mk(p, "Constant", vec![cnst(Const::Bytes), None], tok_loc),
         Err(DecodeError::NonAsciiBytes) => {
@@ -809,7 +836,7 @@ pub(crate) fn constant_from_string(p: &mut Parser, t: V) -> V {
 }
 
 /// `_PyPegen_decode_fstring_part`.
-fn decode_fstring_part(p: &mut Parser, is_raw: bool, constant_node: &V) -> V {
+fn decode_fstring_part(p: &mut Parser, is_raw: bool, constant_node: &V, token: usize) -> V {
     let value = match constant(constant_node) {
         Some(Const::Str(v)) => v.clone(),
         _ => String::new(),
@@ -821,7 +848,10 @@ fn decode_fstring_part(p: &mut Parser, is_raw: bool, constant_node: &V) -> V {
         bytes
     };
     let is_raw = is_raw || !bytes.contains(&b'\\');
-    match decode_string(is_raw, bytes) {
+    let mut invalid = None;
+    let decoded = decode_string_noting(is_raw, bytes, &mut invalid);
+    warn_invalid_escape(p, invalid, token);
+    match decoded {
         Ok(decoded) => {
             let loc = node_loc(constant_node);
             str_const(p, decoded, loc)
@@ -848,11 +878,14 @@ pub(crate) fn joined_str(p: &mut Parser, a: V, raw_expressions: V, b: V) -> V {
     let Some(Val::Tok(start)) = a else {
         return None;
     };
+    let Some(Val::Tok(end)) = b else {
+        return None;
+    };
     let is_raw = p.bytes(start).iter().any(|c| matches!(c, b'r' | b'R'));
     let mut values = Vec::with_capacity(expressions.len());
     for item in expressions {
         if kind_is(&item, "Constant") {
-            let decoded = decode_fstring_part(p, is_raw, &item);
+            let decoded = decode_fstring_part(p, is_raw, &item, end);
             decoded.as_ref()?;
             if matches!(constant(&decoded), Some(Const::Str(v)) if v.is_empty()) {
                 continue;

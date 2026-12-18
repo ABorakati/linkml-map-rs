@@ -606,6 +606,61 @@ fn a_failure_before_the_first_row_leaves_an_empty_output() {
     }
 }
 
+/// A block that reuses the previous block's joins registers them again (`transform_spec`), so
+/// when the first block ran in the join engine (which quotes the key) and the second reads its
+/// joins row by row, the second's `CREATE INDEX` meets the keyword key. Here `Other` has no
+/// `ref` slot, so its block cannot run in the join engine.
+#[test]
+fn a_keyword_join_key_fails_when_a_later_block_reuses_the_joins() {
+    let dir = tempdir().expect("tempdir");
+    std::fs::write(
+        dir.path().join("schema.yaml"),
+        "id: https://example.org/s\nname: s\nprefixes:\n  linkml: https://w3id.org/linkml/\n\
+         imports: [linkml:types]\ndefault_range: string\nclasses:\n  Person:\n    \
+         attributes:\n      id: {identifier: true}\n      ref: {}\n  Other:\n    \
+         attributes:\n      id: {identifier: true}\n",
+    )
+    .unwrap();
+    let block = |class: &str| {
+        format!(
+            "  {class}:\n    populated_from: {class}\n    joins:\n      Tab:\n        \
+             source_key: ref\n        lookup_key: order\n    slot_derivations:\n      id: {{}}\n"
+        )
+    };
+    let spec = format!("class_derivations:\n{}{}", block("Person"), block("Other"));
+    std::fs::write(dir.path().join("spec.yaml"), spec).unwrap();
+    let data = dir.path().join("data");
+    std::fs::create_dir(&data).unwrap();
+    std::fs::write(data.join("Person.tsv"), "id\tref\np1\to1\n").unwrap();
+    std::fs::write(data.join("Other.tsv"), "id\tref\nq1\to1\n").unwrap();
+    std::fs::write(data.join("Tab.tsv"), "order\tx\no1\ty\n").unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_linkml-tr-rs"))
+        .current_dir(dir.path())
+        .args([
+            "-q",
+            "map-data",
+            "-T",
+            "spec.yaml",
+            "-s",
+            "schema.yaml",
+            "-f",
+            "json",
+            "data",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(
+        stderr,
+        format!(
+            "Error: duckdb.ParserException: Parser Error: syntax error at or near \"order\"\n\n\
+             LINE 1: CREATE INDEX IF NOT EXISTS idx_Tab_order ON Tab (order)\n{}^\n",
+            " ".repeat(57)
+        )
+    );
+}
+
 /// `LookupIndex.register_table` checks a join's name and key against `_IDENTIFIER_RE` and pastes
 /// them into its SQL unquoted, so DuckDB's parser refuses one named like a reserved keyword; the
 /// join engine checks the identifiers but quotes them.

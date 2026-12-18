@@ -665,7 +665,11 @@ fn build_joined_class_map(ctx: &Ctx, cd: &Obj, sds: &[Obj]) -> anyhow::Result<Jo
     for sd in sds {
         let expr = get(sd, "expr");
         let mut bases: BTreeSet<String> = if expr.truthy() {
-            extract_expr_attribute_references(expr_text(&expr)?)
+            let text = expr_text(&expr)?;
+            // `extract_expr_attribute_references` -> `_scan_expr`, which prints the parse's
+            // SyntaxWarnings.
+            linkml_map_core::expr::pywarn::scan_expr(text);
+            extract_expr_attribute_references(text)
                 .into_keys()
                 .collect()
         } else {
@@ -847,6 +851,8 @@ fn validate_slot_derivation(
         return Ok(());
     };
     let expr = expr_text(&expr)?;
+    // `scan = _scan_expr(expr)` (validator.py L1216) prints the parse's SyntaxWarnings.
+    linkml_map_core::expr::pywarn::scan_expr(expr);
     let severity = ctx.expr_severity();
 
     let refs: BTreeSet<String> = extract_expr_slot_references(expr)

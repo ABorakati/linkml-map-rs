@@ -551,7 +551,11 @@ fn build_joined_class_map(
                 .expr
                 .as_deref()
                 .filter(|e| !e.is_empty())
-                .map(|e| extract_expr_attribute_references(e).into_keys().collect())
+                .map(|e| {
+                    // `extract_expr_attribute_references` -> `_scan_expr`.
+                    crate::expr::pywarn::scan_expr(e);
+                    extract_expr_attribute_references(e).into_keys().collect()
+                })
                 .unwrap_or_default();
             if let Some((base, _)) = sd
                 .populated_from
@@ -878,6 +882,8 @@ fn validate_slot_derivation(
     let (Some(expr), Some(source_slots)) = (sd.expr.as_deref(), source_class_slots) else {
         return;
     };
+    // `scan = _scan_expr(expr)`.
+    crate::expr::pywarn::scan_expr(expr);
 
     let expr_severity = if ctx.strict {
         Severity::Error

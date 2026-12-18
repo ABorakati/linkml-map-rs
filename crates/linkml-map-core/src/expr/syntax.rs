@@ -36,6 +36,8 @@ pub(super) fn eval_syntax(node: &Ast, vars: &Bindings) -> ExprResult<Value> {
         Ast::DictUnpack => Err(unavailable("DictUnpack")),
         Ast::NamedExpr { .. } => Err(unavailable("NamedExpr")),
         Ast::Lambda(_) => Err(unavailable("Lambda")),
+        // `_eval` looks the handler up before it looks at any child.
+        Ast::Refused { class, .. } => Err(unavailable(class)),
         Ast::CallValue {
             func,
             args,
@@ -404,11 +406,13 @@ fn join_fstring(parts: &[FPart], vars: &Bindings) -> ExprResult<String> {
                 out.push_str(text);
             }
             FPart::Field(field) => {
-                let value = eval_ast(&field.value, vars)?;
+                // PARITY: `_eval_formattedvalue` evaluates the format spec before the value,
+                // so the spec's warnings and errors come first.
                 let spec = match &field.spec {
                     Some(spec) => Some(join_fstring(spec, vars)?),
                     None => None,
                 };
+                let value = eval_ast(&field.value, vars)?;
                 let text = match spec {
                     None => try_py_str(&value)?,
                     Some(spec) => format_with_spec(&value, &spec)?,

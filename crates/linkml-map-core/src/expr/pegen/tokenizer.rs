@@ -150,6 +150,10 @@ pub(crate) struct TokState {
     /// The exception a tokenizer error raised (`PyErr_Occurred()`), which
     /// the parser takes over.
     pub err: Option<PyErr>,
+    /// The `SyntaxWarning`s issued so far, in order: `(lineno, message)`
+    /// (`PyErr_WarnExplicitObject(PyExc_SyntaxWarning, msg, filename,
+    /// lineno, NULL, NULL)`, by the tokenizer and the string parser).
+    pub warnings: Vec<(i32, String)>,
 }
 
 /// `translate_newlines(s, exec_input, 0)`: `\r\n` and `\r` become `\n`,
@@ -189,6 +193,12 @@ fn translate_newlines(s: &str, exec_input: bool) -> Vec<u8> {
 }
 
 impl TokState {
+    /// Issue a `SyntaxWarning` (`tok->report_warnings` is always set for
+    /// `ast.parse`).
+    pub(crate) fn warn(&mut self, lineno: i32, msg: String) {
+        self.warnings.push((lineno, msg));
+    }
+
     /// `_PyTokenizer_FromUTF8(str, exec_input, 0)`.
     pub(crate) fn from_utf8(text: &str, exec_input: bool) -> TokState {
         TokState {
@@ -217,6 +227,7 @@ impl TokState {
             tok_mode_stack: vec![Mode::regular()],
             tok_mode_stack_index: 0,
             err: None,
+            warnings: Vec::new(),
         }
     }
 
@@ -357,7 +368,9 @@ impl TokState {
             _ => false,
         };
         if r {
-            // `parser_warn(... "invalid %s literal")`: a warning only.
+            // `parser_warn(tok, PyExc_SyntaxWarning, "invalid %s literal", kind)`.
+            let lineno = self.lineno;
+            self.warn(lineno, format!("invalid {kind} literal"));
         } else if c < 128 && is_potential_identifier_char(c) {
             self.backup(c);
             self.syntaxerror(format!("invalid {kind} literal"));
@@ -1484,7 +1497,14 @@ impl TokState {
                 // brace. We have to restore and return the control back to the
                 // loop for the next iteration.
                 if peek == i32::from(b'{') || peek == i32::from(b'}') {
-                    // (`warn_invalid_escape_sequence`: a warning only.)
+                    if !self.tok_mode_stack[ci].f_string_raw {
+                        // `warn_invalid_escape_sequence(tok, peek)`.
+                        let lineno = self.lineno;
+                        self.warn(
+                            lineno,
+                            format!("invalid escape sequence '\\{}'", char::from(peek as u8)),
+                        );
+                    }
                     self.backup(peek);
                     continue;
                 }

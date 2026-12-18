@@ -1,0 +1,7 @@
+class_derivations:
+  Person:
+    populated_from: Person
+    slot_derivations:
+      id: {}
+      name:
+        expr: "f\"{1/0:{[][0]}}\""

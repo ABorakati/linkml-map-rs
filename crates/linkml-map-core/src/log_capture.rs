@@ -7,6 +7,10 @@
 //! hands every record it would print to [`try_capture`] first; the caller
 //! replays the row's records with [`CapturedLogs::replay`] when it emits the
 //! row. A logger that never calls [`try_capture`] prints as before.
+//!
+//! Text upstream writes to stderr outside `logging` (the `warnings` module's
+//! `SyntaxWarning`s, see [`crate::expr::pywarn`]) goes through [`stderr`] and
+//! [`stderr_once`], which are held back and replayed the same way.
 
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -16,10 +20,11 @@ use std::sync::{Arc, Mutex};
 pub type OnceSet = Mutex<HashSet<String>>;
 
 /// One held-back record: its level, target and rendered message, and for a
-/// [`warn_once`] record the set and key that decide whether it is logged.
+/// [`warn_once`] record the set and key that decide whether it is logged. A
+/// `level` of `None` is text for stderr itself ([`stderr`]).
 #[derive(Debug, Clone)]
 struct Held {
-    level: log::Level,
+    level: Option<log::Level>,
     target: String,
     message: String,
     once: Option<(Arc<OnceSet>, String)>,
@@ -61,7 +66,7 @@ pub fn try_capture(record: &log::Record) -> bool {
     BUFFER.with(|b| match b.borrow_mut().as_mut() {
         Some(held) => {
             held.push(Held {
-                level: record.level(),
+                level: Some(record.level()),
                 target: record.target().to_string(),
                 message: record.args().to_string(),
                 once: None,
@@ -81,7 +86,7 @@ pub fn warn_once(seen: &Arc<OnceSet>, key: &str, message: String) {
         Some(held) => {
             if !logged(key) {
                 held.push(Held {
-                    level: log::Level::Warn,
+                    level: Some(log::Level::Warn),
                     target: module_path!().to_string(),
                     message: message.clone(),
                     once: Some((Arc::clone(seen), key.to_owned())),
@@ -94,6 +99,55 @@ pub fn warn_once(seen: &Arc<OnceSet>, key: &str, message: String) {
     if !held && first_time(seen, key) {
         log::warn!("{message}");
     }
+}
+
+/// Write `text` to stderr as it is, as Python's `warnings` module does (not
+/// through the logger, so `-q` does not hide it). Inside a [`capture`] scope it
+/// is held back for the replay.
+pub fn stderr(text: String) {
+    if !hold(None, text.clone()) {
+        eprint!("{text}");
+    }
+}
+
+/// [`stderr`], unless text under `key` was already written with `seen`.
+/// Inside a [`capture`] scope the decision waits for the replay, as for
+/// [`warn_once`].
+pub fn stderr_once(seen: &Arc<OnceSet>, key: &str, text: String) {
+    let logged = |key: &str| seen.lock().map(|set| set.contains(key)).unwrap_or(false);
+    let held = BUFFER.with(|b| match b.borrow_mut().as_mut() {
+        Some(held) => {
+            if !logged(key) {
+                held.push(Held {
+                    level: None,
+                    target: String::new(),
+                    message: text.clone(),
+                    once: Some((Arc::clone(seen), key.to_owned())),
+                });
+            }
+            true
+        }
+        None => false,
+    });
+    if !held && first_time(seen, key) {
+        eprint!("{text}");
+    }
+}
+
+/// Hold `message` back when inside a [`capture`] scope; whether it was.
+fn hold(level: Option<log::Level>, message: String) -> bool {
+    BUFFER.with(|b| match b.borrow_mut().as_mut() {
+        Some(held) => {
+            held.push(Held {
+                level,
+                target: String::new(),
+                message,
+                once: None,
+            });
+            true
+        }
+        None => false,
+    })
 }
 
 /// Record `key` in `seen`; whether it was new (a poisoned set logs again).
@@ -112,7 +166,10 @@ impl CapturedLogs {
             {
                 continue;
             }
-            log::log!(target: &held.target, held.level, "{}", held.message);
+            match held.level {
+                Some(level) => log::log!(target: &held.target, level, "{}", held.message),
+                None => eprint!("{}", held.message),
+            }
         }
     }
 

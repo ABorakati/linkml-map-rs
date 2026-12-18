@@ -70,7 +70,7 @@ fn map_data(
     cmd.arg("map-data")
         .args(["-T", dir.join("spec.yaml").to_str().unwrap()])
         .args(["-s", dir.join("source.yaml").to_str().unwrap()])
-        .args(["--source-class", "Row"])
+        .args(["--source-type", "Row"])
         .args(["-o", output.to_str().unwrap()]);
     if with_target {
         cmd.args(["--target-schema", dir.join("target.yaml").to_str().unwrap()]);

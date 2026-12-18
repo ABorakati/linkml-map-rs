@@ -50,6 +50,9 @@ pub(crate) struct Parsed {
     /// Source (newline-translated) and spans of statement-level expressions.
     pub source: String,
     pub expr_spans: Vec<(usize, usize)>,
+    /// Names bound by statements the module keeps no target for (an annotated
+    /// assignment to a name, a `type` alias): `Store`-context names upstream.
+    pub bound_names: Vec<String>,
     pub first: Option<(&'static str, Option<(usize, usize)>)>,
 }
 
@@ -63,11 +66,13 @@ pub(crate) fn parse_module(text: &str) -> PResult<Parsed> {
         return Err("invalid syntax".into());
     }
     let spans = std::mem::take(&mut p.spans);
+    let bound_names = std::mem::take(&mut p.bound_names);
     let first = p.first;
     Ok(Parsed {
         module: Module { body },
         source: source.clone(),
         expr_spans: spans,
+        bound_names,
         first,
     })
 }
@@ -99,6 +104,11 @@ struct Parser {
     /// not shorten the limit for the retry.
     depth: DepthTracker,
     spans: Vec<(usize, usize)>,
+    /// See [`Parsed::bound_names`].
+    bound_names: Vec<String>,
+    /// Record the span of each argument of the next [`Self::call_arguments`] (a class
+    /// definition's bases and keywords).
+    span_call_args: bool,
     /// Source span of the value of the last assignment / expression statement.
     last_value_span: Option<(usize, usize)>,
     /// What the first statement was: its kind and (for `Expr`/`Assign`) the
@@ -138,6 +148,8 @@ impl Parser {
             pos: 0,
             depth: DepthTracker::new(MAX_DEPTH),
             spans: Vec::new(),
+            bound_names: Vec::new(),
+            span_call_args: false,
             last_value_span: None,
             first: None,
         }
@@ -340,8 +352,12 @@ impl Parser {
     }
 
     fn simple_stmts(&mut self, out: &mut Vec<Stmt>) -> PResult<()> {
+        // The value span of the line's first statement: `statements` records
+        // it for `body[0]`, which `name; 1/0` makes `name`, not `1/0`.
+        let mut first_value_span = None;
         loop {
             out.push(self.simple_stmt()?);
+            first_value_span.get_or_insert(self.last_value_span);
             if self.eat_op(";") {
                 if matches!(self.peek(), Tok::Newline) {
                     break;
@@ -350,6 +366,7 @@ impl Parser {
             }
             break;
         }
+        self.last_value_span = first_value_span.flatten();
         match self.peek() {
             Tok::Newline => {
                 self.advance();
@@ -496,12 +513,15 @@ impl Parser {
                         && (self.is_op_at(2, "=") || self.is_op_at(2, "["))
                     => {
                         self.advance();
+                        if let Some(alias) = ident(self.peek()).map(str::to_owned) {
+                            self.bound_names.push(alias);
+                        }
                         self.advance();
                         if self.is_op("[") {
                             self.type_params()?;
                         }
                         self.expect_op("=")?;
-                        self.expression()?;
+                        self.spanned_expression()?;
                         return Ok(Stmt::Unsupported("TypeAlias"));
                     }
                 _ => {}
@@ -566,14 +586,22 @@ impl Parser {
                 Expr::List(_) => Some("only single target (not list) can be annotated"),
                 _ => Some("illegal target for annotation"),
             };
+            // `ast.walk` meets the target (a `Store`-context name, or an attribute or
+            // subscript whose parts are read), the annotation and the value.
+            match &lhs {
+                Expr::Name(n, _) => self.bound_names.push(n.clone()),
+                _ => self.record_span_range(first, self.pos),
+            }
             self.advance();
             // CPython's rules for these errors need the annotation to parse.
-            self.expression()?;
+            self.spanned_expression()?;
             if let Some(m) = bad {
                 return err(m);
             }
             if self.eat_op("=") {
+                let vf = self.pos;
                 self.star_expressions_or_yield()?;
+                self.record_span(vf);
             }
             return Ok(Stmt::Unsupported("AnnAssign"));
         }
@@ -658,6 +686,14 @@ impl Parser {
         })
     }
 
+    /// An `expression` whose span is recorded.
+    fn spanned_expression(&mut self) -> PResult<Expr> {
+        let f = self.pos;
+        let e = self.expression()?;
+        self.record_span(f);
+        Ok(e)
+    }
+
     fn record_span_range(&mut self, from: usize, to: usize) {
         if to > from {
             let (a, b) = (self.toks[from].start, self.toks[to - 1].end);
@@ -700,8 +736,11 @@ impl Parser {
     fn del_stmt(&mut self) -> PResult<Stmt> {
         let mut targets = Vec::new();
         loop {
+            let f = self.pos;
             let e = self.bitwise_or_star()?;
             check_target(&e, Ctx::Del)?;
+            // A deleted name is read (a `Del`-context name upstream, not a `Store` one).
+            self.record_span(f);
             targets.push(e);
             if self.eat_op(",") {
                 if self.at_stmt_end() {
@@ -824,7 +863,11 @@ impl Parser {
     fn for_stmt(&mut self) -> PResult<Stmt> {
         let line = self.line();
         self.advance();
+        let tf = self.pos;
         let target = self.star_targets()?;
+        if !matches!(target, Expr::Name(..)) {
+            self.record_span(tf);
+        }
         self.expect_kw("in")?;
         let f = self.pos;
         let iter = self.star_expressions()?;
@@ -881,7 +924,7 @@ impl Parser {
                 }
                 (None, None)
             } else {
-                let t = self.expression()?;
+                let t = self.spanned_expression()?;
                 if self.is_op(",") {
                     return err("multiple exception types must be parenthesized");
                 }
@@ -975,7 +1018,11 @@ impl Parser {
         let context_expr = self.expression()?;
         self.record_span(f);
         let optional_vars = if self.eat_kw("as") {
+            let tf = self.pos;
             let t = self.star_target_single()?;
+            if !matches!(t, Expr::Name(..)) {
+                self.record_span(tf);
+            }
             Some(t)
         } else {
             None
@@ -1010,7 +1057,9 @@ impl Parser {
 
     fn decorated(&mut self) -> PResult<Stmt> {
         while self.eat_op("@") {
+            let f = self.pos;
             self.named_expression()?;
+            self.record_span(f);
             if !matches!(self.peek(), Tok::Newline) {
                 return err("invalid syntax");
             }
@@ -1037,15 +1086,15 @@ impl Parser {
             if self.eat_op("**") || self.eat_op("*") {
                 self.name()?;
                 if self.eat_op("=") {
-                    self.expression()?;
+                    self.spanned_expression()?;
                 }
             } else {
                 self.name()?;
                 if self.eat_op(":") {
-                    self.expression()?;
+                    self.spanned_expression()?;
                 }
                 if self.eat_op("=") {
-                    self.expression()?;
+                    self.spanned_expression()?;
                 }
             }
             if !self.eat_op(",") {
@@ -1071,7 +1120,7 @@ impl Parser {
         let params = self.parameters(true, ")")?;
         self.expect_op(")")?;
         if self.eat_op("->") {
-            self.expression()?;
+            self.spanned_expression()?;
         }
         let body = self.block("function definition", line, true)?;
         Ok(Stmt::FunctionDef(Arc::new(FuncDef {
@@ -1091,6 +1140,7 @@ impl Parser {
             self.type_params()?;
         }
         if self.eat_op("(") {
+            self.span_call_args = true;
             self.call_arguments()?;
             self.expect_op(")")?;
         }
@@ -1121,7 +1171,7 @@ impl Parser {
             } else if self.eat_op("**") {
                 let n = self.name()?;
                 if annotations && self.eat_op(":") {
-                    self.expression()?;
+                    self.spanned_expression()?;
                 }
                 if self.is_op("=") {
                     return err("var-keyword argument cannot have default value");
@@ -1146,9 +1196,11 @@ impl Parser {
                     if annotations && self.eat_op(":") {
                         // `*args: *Ts` is allowed.
                         if self.eat_op("*") {
+                            let f = self.pos;
                             self.bitwise_or()?;
+                            self.record_span(f);
                         } else {
-                            self.expression()?;
+                            self.spanned_expression()?;
                         }
                     }
                     if self.is_op("=") {
@@ -1159,10 +1211,16 @@ impl Parser {
             } else {
                 let n = self.name()?;
                 if annotations && self.eat_op(":") {
-                    self.expression()?;
+                    self.spanned_expression()?;
                 }
                 let has_default = if self.eat_op("=") {
+                    let f = self.pos;
                     let d = self.expression()?;
+                    // A `def`'s defaults are statement-level expressions; a lambda's
+                    // are part of the expression that holds it.
+                    if annotations {
+                        self.record_span(f);
+                    }
                     if seen_star {
                         // keyword-only default: ignored by Procedure.
                     } else {
@@ -1195,6 +1253,7 @@ impl Parser {
     /// back so it parses as an ordinary expression statement.
     fn try_match(&mut self) -> PResult<Option<Stmt>> {
         let save = self.pos;
+        let subject = save + 1;
         let attempt = (|| -> PResult<()> {
             self.advance(); // match
             let first = self.star_named_expression()?;
@@ -1225,13 +1284,22 @@ impl Parser {
             self.pos = save;
             return Ok(None);
         }
-        // Committed: parse the case blocks.
+        // Committed: the subject runs up to the `:` before NEWLINE INDENT `case`.
+        if let Some(colon) = (subject..self.pos)
+            .rev()
+            .find(|&k| self.toks[k].tok == Tok::Op(":"))
+        {
+            self.record_span_range(subject, colon);
+        }
+        // Parse the case blocks.
         while self.is_kw("case") {
             let line = self.line();
             self.advance();
             self.patterns()?;
             if self.eat_kw("if") {
+                let f = self.pos;
                 self.named_expression()?;
+                self.record_span(f);
             }
             self.block("'case' statement", line, false)?;
             self.eat_newline_opt();
@@ -1322,11 +1390,17 @@ impl Parser {
                 Ok(())
             }
             Tok::Name(n) if !is_keyword(&n) => {
+                let start = self.pos;
                 self.advance();
                 let mut dotted = false;
                 while self.eat_op(".") {
                     dotted = true;
                     self.name()?;
+                }
+                // A class pattern's class and a value pattern are read (`ast.Name` /
+                // `ast.Attribute` upstream); a capture pattern's name is a plain `str`.
+                if dotted || self.is_op("(") {
+                    self.record_span(start);
                 }
                 if self.eat_op("(") {
                     // class pattern
@@ -1377,10 +1451,12 @@ impl Parser {
                         match self.peek().clone() {
                             Tok::Number(_) | Tok::Str(_) | Tok::Op("-") => self.closed_pattern()?,
                             Tok::Name(_) | Tok::KwName(_) => {
+                                let start = self.pos;
                                 self.advance();
                                 while self.eat_op(".") {
                                     self.name()?;
                                 }
+                                self.record_span(start);
                             }
                             _ => return err("invalid pattern"),
                         }
@@ -1816,10 +1892,13 @@ impl Parser {
         let mut kws: Vec<Keyword> = Vec::new();
         let mut seen_kw = false;
         let mut seen_dstar = false;
+        // Only this call's own arguments: a call nested in one records nothing.
+        let record = std::mem::take(&mut self.span_call_args);
         loop {
             if self.is_op(")") {
                 break;
             }
+            let arg_start = self.pos;
             if self.eat_op("**") {
                 let v = self.expression()?;
                 kws.push(Keyword {
@@ -1868,6 +1947,19 @@ impl Parser {
                     }
                     args.push(e);
                 }
+            }
+            if record {
+                // The value: past a `*` / `**` or a `name=`.
+                let value_start = match &self.toks[arg_start].tok {
+                    Tok::Op("*" | "**") => arg_start + 1,
+                    _ if ident(&self.toks[arg_start].tok).is_some()
+                        && self.toks[arg_start + 1].tok == Tok::Op("=") =>
+                    {
+                        arg_start + 2
+                    }
+                    _ => arg_start,
+                };
+                self.record_span(value_start);
             }
             if !self.eat_op(",") {
                 break;

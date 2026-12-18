@@ -19,7 +19,7 @@ fn derive(spec: &str, schema: &str) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_linkml-tr-rs"))
         .arg("derive-schema")
         .args(["-T", root().join(spec).to_str().unwrap()])
-        .args(["-s", root().join(schema).to_str().unwrap()])
+        .arg(root().join(schema))
         .output()
         .expect("runs")
 }

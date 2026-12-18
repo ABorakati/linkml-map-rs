@@ -130,13 +130,7 @@ fn map_data_slot_name_mapping_prefers_a_clashing_user_attribute() {
 
 #[test]
 fn derive_schema_copies_metamodel_classes_and_slots() {
-    let args = [
-        "derive-schema",
-        "-T",
-        "spec_derive.yaml",
-        "-s",
-        "schema.yaml",
-    ];
+    let args = ["derive-schema", "-T", "spec_derive.yaml", "schema.yaml"];
     assert_eq!(stdout_in(&meta(), &args), expected("meta/derive.yaml"));
 }
 
@@ -297,7 +291,7 @@ fn map_data_fetches_http_curie_and_redirected_imports() {
 fn derive_schema_and_invert_fetch_http_imports() {
     let base = serve_remote();
     let case = remote_case(&base, "{base}/sub/person");
-    let args = ["derive-schema", "-T", "spec.yaml", "-s", "root.yaml"];
+    let args = ["derive-schema", "-T", "spec.yaml", "root.yaml"];
     assert_eq!(
         stdout_in(case.path(), &args),
         expected("remote/derive.yaml").replace("{base}", &base)
@@ -328,7 +322,7 @@ fn an_http_import_that_is_not_there_raises_http_error() {
             "root.yaml",
             "person.yaml",
         ][..],
-        &["derive-schema", "-T", "spec.yaml", "-s", "root.yaml"],
+        &["derive-schema", "-T", "spec.yaml", "root.yaml"],
         &["validate-spec", "--source-schema", "root.yaml", "spec.yaml"],
     ] {
         assert_eq!(error_in(case.path(), args), line, "{args:?}");

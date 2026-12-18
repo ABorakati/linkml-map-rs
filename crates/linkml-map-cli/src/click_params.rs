@@ -16,6 +16,8 @@ use linkml_map_core::pyfmt::py_repr_str;
 pub(crate) enum Check {
     /// `click.Choice(choices)` (case-sensitive).
     Choice(&'static [&'static str]),
+    /// `click.INT`: `int(value)`.
+    Int,
     /// `click.Path(exists=..., dir_okay=..., writable=...)`, with click's defaults otherwise
     /// (`file_okay=True`, `readable=True`, `allow_dash=False`).
     Path {
@@ -98,6 +100,10 @@ fn check(matches: &ArgMatches, params: &[Param]) -> Result<(), String> {
 fn check_value(check: &Check, value: &str) -> Result<(), String> {
     match check {
         Check::None => Ok(()),
+        Check::Int => match linkml_map_core::expr::python_int_value(value) {
+            Some(_) => Ok(()),
+            None => Err(format!("{} is not a valid integer.", py_repr_str(value))),
+        },
         Check::Choice(choices) => {
             if choices.contains(&value) {
                 return Ok(());

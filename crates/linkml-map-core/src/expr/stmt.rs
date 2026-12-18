@@ -115,7 +115,7 @@ impl Program {
                     .filter_map(|&(a, b)| p.source.get(a..b))
                     .filter_map(|t| parse(t).ok())
                     .collect(),
-                assigned_names(&p.module),
+                assigned_names(&p.module, &p.bound_names),
             ),
             Err(_) => (None, Vec::new(), Vec::new()),
         };
@@ -275,7 +275,7 @@ impl Program {
     }
 }
 
-fn assigned_names(module: &asteval::ast::Module) -> Vec<String> {
+fn assigned_names(module: &asteval::ast::Module, bound: &[String]) -> Vec<String> {
     use asteval::ast::{Expr, Stmt};
     fn target(e: &Expr, out: &mut Vec<String>) {
         match e {
@@ -320,7 +320,9 @@ fn assigned_names(module: &asteval::ast::Module) -> Vec<String> {
             }
         }
     }
-    let mut out = Vec::new();
+    // An annotated assignment's or `type` alias's name, which the module keeps no
+    // target for.
+    let mut out = bound.to_vec();
     stmts(&module.body, &mut out);
     out
 }

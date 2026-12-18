@@ -109,6 +109,8 @@ enum JoinAction {
     RejectRoots { roots: BTreeSet<String> },
     /// Raise `error` (the walk reached an expression it cannot read).
     Fail(Error),
+    /// Print the `SyntaxWarning`s of a parse the walk made here.
+    Warn(String),
 }
 
 /// Recursively synthesize joins for cross-table references under `class_deriv`.
@@ -176,6 +178,7 @@ fn walk_and_synthesize_joins(
                 reject_unknown_qualified_roots(class_deriv, parent_source, &roots, &known)?;
             }
             JoinAction::Fail(e) => return Err(e),
+            JoinAction::Warn(text) => crate::expr::pywarn::print_warnings(&text),
         }
     }
 
@@ -225,6 +228,11 @@ fn collect_expression_actions<D: ExpressionBearing>(
             Ok(expression) => expression,
             Err(e) => return fail(actions, e.into()),
         };
+        // `extract_table_references` and `extract_braced_reference_roots` each
+        // run `ast.parse(expression, mode="exec")`, which prints its warnings
+        // (before its `SyntaxError`).
+        let warnings = crate::expr::pywarn::exec_warnings(&expression);
+        actions.push(JoinAction::Warn(warnings.clone()));
         let tables = match table_references(&expression, table_names) {
             Ok(tables) => tables,
             Err(e) => return fail(actions, e),
@@ -237,6 +245,7 @@ fn collect_expression_actions<D: ExpressionBearing>(
                 });
             }
         }
+        actions.push(JoinAction::Warn(warnings));
         match extract_braced_reference_roots(&expression) {
             Ok(roots) => actions.push(JoinAction::RejectRoots { roots }),
             Err(e) => return fail(actions, to_err(e)),
@@ -603,7 +612,9 @@ fn check_unhostable<D: ExpressionBearing>(
 ) -> Result<()> {
     let mut refs: BTreeSet<String> = BTreeSet::new();
     for expression in derivation.expressions() {
-        refs.extend(table_references(&expression?, table_names)?);
+        let expression = expression?;
+        crate::expr::pywarn::ast_parse(&expression);
+        refs.extend(table_references(&expression, table_names)?);
     }
     for pf in pf_values {
         if let Some((table, _)) = pf.split_once('.')

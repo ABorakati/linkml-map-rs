@@ -32,7 +32,7 @@ pub(crate) enum ErrKind {
 
 impl ErrKind {
     /// `PyErr_ExceptionMatches(PyExc_SyntaxError)`.
-    fn is_syntax_error(self) -> bool {
+    pub(crate) fn is_syntax_error(self) -> bool {
         matches!(self, ErrKind::Syntax | ErrKind::Indentation | ErrKind::Tab)
     }
 

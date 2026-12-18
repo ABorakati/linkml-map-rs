@@ -905,16 +905,21 @@ fn derive_schema_takes_a_positional_schema_and_several_specs() {
         text.contains("  Organization:\n") && text.contains("  Agent:\n"),
         "{text}"
     );
+    // Upstream has no `-s` for it (cli.py L590-600).
     let option = f.run(&[
         "derive-schema",
         "-T",
         "specs/a_org.yaml",
-        "-T",
-        "specs/b_person.yaml",
         "-s",
         "schema.yaml",
     ]);
-    assert_eq!(positional.stdout, option.stdout);
+    assert_eq!(option.status.code(), Some(2));
+    assert_eq!(
+        stderr(&option),
+        "Usage: linkml-tr-rs derive-schema [OPTIONS] SCHEMA\n\
+         Try 'linkml-tr-rs derive-schema --help' for help.\n\n\
+         Error: No such option '-s'.\n"
+    );
     let out = f.run(&["derive-schema", "schema.yaml"]);
     assert_eq!(out.status.code(), Some(1));
     assert_eq!(

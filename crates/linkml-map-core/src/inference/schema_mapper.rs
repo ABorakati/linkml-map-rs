@@ -23,8 +23,8 @@ use super::{
 };
 use crate::{
     datamodel::{
-        ClassDerivation, CollectionType, CopyDirective, EnumDerivation, SlotDerivation,
-        TransformationSpecification,
+        ClassDerivation, CollectionType, CopyDirective, EnumDerivation, KeyVal,
+        PermissibleValueDerivation, SlotDerivation, TransformationSpecification,
     },
     value::Value,
 };
@@ -568,8 +568,8 @@ impl SchemaMapper {
             let sources = pv_derivation.populated_from.as_deref().unwrap_or_default();
             if sources.is_empty() {
                 return err(format!(
-                    "Missing populated_from or sources for {}",
-                    pv_derivation.name
+                    "ValueError: Missing populated_from or sources for {}",
+                    pv_derivation_str(pv_derivation)
                 ));
             }
             target_enum.require_field("permissible_values")?;
@@ -788,4 +788,83 @@ fn apply_overrides(class: &str, target: &Object, overrides: &Json) -> MetamodelR
     }
     let kwargs = curr.borrow().clone();
     Object::construct(class, kwargs)
+}
+
+/// `str(pv_derivation)`: pydantic's `field=repr(value)` for every field, in the model's
+/// field order (inherited fields first), unset lists and dicts as their empty defaults.
+///
+/// PARITY: the port folds `sources` into `populated_from` at load, so `sources` shows as
+/// its default; a value that reaches here has neither, so both are empty upstream too
+/// (barring an explicit `null`, which upstream shows as `None` and the port as `[]`).
+fn pv_derivation_str(pv: &PermissibleValueDerivation) -> String {
+    use crate::{datamodel::json_repr, pyfmt::py_repr_str};
+    fn opt_str(s: Option<&str>) -> String {
+        s.map_or_else(|| "None".to_owned(), py_repr_str)
+    }
+    fn opt_bool(b: Option<bool>) -> String {
+        b.map_or("None", |b| if b { "True" } else { "False" })
+            .to_owned()
+    }
+    fn opt_json(v: Option<&Json>) -> String {
+        v.map_or_else(|| "None".to_owned(), json_repr)
+    }
+    fn strs(v: Option<&Vec<String>>) -> String {
+        let items: Vec<String> = v.into_iter().flatten().map(|s| py_repr_str(s)).collect();
+        format!("[{}]", items.join(", "))
+    }
+    fn keyvals(m: Option<&IndexMap<String, KeyVal>>) -> String {
+        let items: Vec<String> = m
+            .into_iter()
+            .flatten()
+            .map(|(k, kv)| {
+                format!(
+                    "{}: KeyVal(key={}, value={})",
+                    py_repr_str(k),
+                    py_repr_str(&kv.key),
+                    opt_json(kv.value.as_ref())
+                )
+            })
+            .collect();
+        format!("{{{}}}", items.join(", "))
+    }
+    let copy_directives: Vec<String> = pv
+        .copy_directives
+        .iter()
+        .flatten()
+        .map(|(k, cd)| {
+            format!(
+                "{}: CopyDirective(element_name={}, copy_all={}, exclude_all={}, exclude={}, \
+                 include={}, add={})",
+                py_repr_str(k),
+                py_repr_str(&cd.element_name),
+                opt_bool(cd.copy_all),
+                opt_bool(cd.exclude_all),
+                opt_json(cd.exclude.as_ref()),
+                opt_json(cd.include.as_ref()),
+                opt_json(cd.add.as_ref())
+            )
+        })
+        .collect();
+    format!(
+        "description={} implements={} comments={} name={} copy_directives={{{}}} overrides={} \
+         is_a={} mixins={} value_mappings={} expression_mappings={} \
+         expression_to_value_mappings={} expression_to_expression_mappings={} mirror_source={} \
+         expr={} populated_from={} sources=[] hide={}",
+        opt_str(pv.description.as_deref()),
+        strs(pv.implements.as_ref()),
+        strs(pv.comments.as_ref()),
+        py_repr_str(&pv.name),
+        copy_directives.join(", "),
+        opt_json(pv.overrides.as_ref()),
+        opt_str(pv.is_a.as_deref()),
+        strs(pv.mixins.as_ref()),
+        keyvals(pv.value_mappings.as_ref()),
+        keyvals(pv.expression_mappings.as_ref()),
+        keyvals(pv.expression_to_value_mappings.as_ref()),
+        keyvals(pv.expression_to_expression_mappings.as_ref()),
+        opt_bool(pv.mirror_source),
+        opt_str(pv.expr.as_deref()),
+        strs(pv.populated_from.as_ref()),
+        opt_bool(pv.hide),
+    )
 }

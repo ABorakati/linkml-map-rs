@@ -2,8 +2,9 @@
 //! errors `_PyUnicode_DecodeUnicodeEscapeInternal` and `_PyBytes_DecodeEscape`
 //! raise (`Objects/unicodeobject.c`, `Objects/bytesobject.c`).
 //!
-//! The invalid-escape `SyntaxWarning`s are only warnings under `ast.parse`'s
-//! default warning filters, so they are not reported.
+//! The first invalid escape of a literal is reported as the
+//! [`InvalidEscape`] that `warn_invalid_escape_sequence` turns into a
+//! `SyntaxWarning`.
 
 use std::fmt::Write as _;
 
@@ -26,18 +27,64 @@ pub(crate) enum Decoded {
     Bytes,
 }
 
+/// The first invalid escape sequence of a decoded literal (the codecs'
+/// `first_invalid_escape`), which `warn_invalid_escape_sequence`
+/// (`Parser/string_parser.c`) reports.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct InvalidEscape {
+    /// The warning's text: `invalid escape sequence '\d'`, or for an octal
+    /// escape above `\377` `invalid octal escape sequence '\777'`.
+    pub msg: String,
+    /// Whether the escaped character is `{` or `}` (which the tokenizer has
+    /// already reported inside an f-string).
+    pub brace: bool,
+}
+
+impl InvalidEscape {
+    /// `first_invalid_escape` pointing at `at` (the escaped character, or the
+    /// first of three octal digits).
+    fn at(at: &[u8]) -> Self {
+        let c = at[0];
+        let msg = if (b'4'..=b'7').contains(&c) {
+            format!(
+                "invalid octal escape sequence '\\{}'",
+                String::from_utf8_lossy(&at[..at.len().min(3)])
+            )
+        } else {
+            format!("invalid escape sequence '\\{}'", char::from(c))
+        };
+        InvalidEscape {
+            msg,
+            brace: c == b'{' || c == b'}',
+        }
+    }
+}
+
 /// `_PyPegen_decode_string`.
+#[cfg(test)]
 pub(crate) fn decode_string(raw: bool, s: &[u8]) -> Result<String, DecodeError> {
+    decode_string_noting(raw, s, &mut None)
+}
+
+/// [`decode_string`], noting the literal's first invalid escape in `invalid`.
+pub(crate) fn decode_string_noting(
+    raw: bool,
+    s: &[u8],
+    invalid: &mut Option<InvalidEscape>,
+) -> Result<String, DecodeError> {
     if raw {
         return Ok(String::from_utf8_lossy(s).into_owned());
     }
-    decode_unicode_with_escapes(s)
+    decode_unicode_with_escapes(s, invalid)
 }
 
 /// `decode_unicode_with_escapes`: non-ASCII characters become `\UXXXXXXXX`
 /// (and a backslash before one `\u005c`) before the `unicode_escape` codec
 /// runs, so error positions count in that buffer.
-fn decode_unicode_with_escapes(s: &[u8]) -> Result<String, DecodeError> {
+fn decode_unicode_with_escapes(
+    s: &[u8],
+    invalid: &mut Option<InvalidEscape>,
+) -> Result<String, DecodeError> {
     let mut buf: Vec<u8> = Vec::with_capacity(s.len() * 6);
     let end = s.len();
     let mut i = 0;
@@ -67,7 +114,9 @@ fn decode_unicode_with_escapes(s: &[u8]) -> Result<String, DecodeError> {
             i += 1;
         }
     }
-    unicode_escape(&buf).map_err(|(start, end, reason)| {
+    // The warning is only given for a literal that decodes.
+    unicode_escape(&buf, invalid).map_err(|(start, end, reason)| {
+        *invalid = None;
         DecodeError::Unicode(unicode_decode_error_str(&buf, start, end, reason))
     })
 }
@@ -93,7 +142,10 @@ fn hex_digit(c: u8) -> Option<u32> {
 
 /// `_PyUnicode_DecodeUnicodeEscapeInternal` with the `strict` handler: the
 /// decoded text, or the error's `(start, end, reason)`.
-fn unicode_escape(buf: &[u8]) -> Result<String, (usize, usize, &'static str)> {
+fn unicode_escape(
+    buf: &[u8],
+    invalid: &mut Option<InvalidEscape>,
+) -> Result<String, (usize, usize, &'static str)> {
     let end = buf.len();
     let mut out = String::with_capacity(end);
     let mut i = 0;
@@ -132,6 +184,9 @@ fn unicode_escape(buf: &[u8]) -> Result<String, (usize, usize, &'static str)> {
                         }
                         _ => break,
                     }
+                }
+                if ch > 0o377 && invalid.is_none() {
+                    *invalid = Some(InvalidEscape::at(&buf[i - 3..]));
                 }
                 out.push(char::from_u32(ch).unwrap_or('\u{fffd}'));
             }
@@ -185,6 +240,9 @@ fn unicode_escape(buf: &[u8]) -> Result<String, (usize, usize, &'static str)> {
                 return Err((start, i, message));
             }
             _ => {
+                if invalid.is_none() {
+                    *invalid = Some(InvalidEscape::at(&buf[i - 1..]));
+                }
                 out.push('\\');
                 out.push(char::from(c));
             }
@@ -263,7 +321,10 @@ fn lookup_name(name: &[u8]) -> Option<char> {
 
 /// `_PyBytes_DecodeEscape` with the `strict` handler: `ValueError` text on
 /// failure.
-fn decode_bytes_with_escapes(s: &[u8]) -> Result<(), DecodeError> {
+fn decode_bytes_with_escapes(
+    s: &[u8],
+    invalid: &mut Option<InvalidEscape>,
+) -> Result<(), DecodeError> {
     let end = s.len();
     let mut i = 0;
     while i < end {
@@ -274,30 +335,42 @@ fn decode_bytes_with_escapes(s: &[u8]) -> Result<(), DecodeError> {
         let backslash = i;
         i += 1;
         if i == end {
+            *invalid = None;
             return Err(DecodeError::Value("Trailing \\ in string".into()));
         }
         let c = s[i];
         i += 1;
         match c {
             b'0'..=b'7' => {
+                let mut value = u32::from(c - b'0');
                 for _ in 0..2 {
                     if i < end && (b'0'..=b'7').contains(&s[i]) {
+                        value = (value << 3) + u32::from(s[i] - b'0');
                         i += 1;
                     } else {
                         break;
                     }
+                }
+                if value > 0o377 && invalid.is_none() {
+                    *invalid = Some(InvalidEscape::at(&s[i - 3..]));
                 }
             }
             b'x' => {
                 if i + 1 < end && s[i].is_ascii_hexdigit() && s[i + 1].is_ascii_hexdigit() {
                     i += 2;
                 } else {
+                    *invalid = None;
                     return Err(DecodeError::Value(format!(
                         "invalid \\x escape at position {backslash}"
                     )));
                 }
             }
-            _ => {}
+            b'\n' | b'\\' | b'\'' | b'"' | b'b' | b'f' | b't' | b'n' | b'r' | b'v' | b'a' => {}
+            _ => {
+                if invalid.is_none() {
+                    *invalid = Some(InvalidEscape::at(&s[i - 1..]));
+                }
+            }
         }
     }
     Ok(())
@@ -305,7 +378,16 @@ fn decode_bytes_with_escapes(s: &[u8]) -> Result<(), DecodeError> {
 
 /// `_PyPegen_parse_string`: a `STRING` token's text (prefix, quotes and
 /// body) decoded.
+#[cfg(test)]
 pub(crate) fn parse_string(tok: &[u8]) -> Result<Decoded, DecodeError> {
+    parse_string_noting(tok, &mut None)
+}
+
+/// [`parse_string`], noting the literal's first invalid escape in `invalid`.
+pub(crate) fn parse_string_noting(
+    tok: &[u8],
+    invalid: &mut Option<InvalidEscape>,
+) -> Result<Decoded, DecodeError> {
     let mut i = 0;
     let mut quote = tok[0];
     let mut bytesmode = false;
@@ -339,11 +421,11 @@ pub(crate) fn parse_string(tok: &[u8]) -> Result<Decoded, DecodeError> {
             return Err(DecodeError::NonAsciiBytes);
         }
         if !rawmode {
-            decode_bytes_with_escapes(body)?;
+            decode_bytes_with_escapes(body, invalid)?;
         }
         return Ok(Decoded::Bytes);
     }
-    decode_string(rawmode, body).map(Decoded::Str)
+    decode_string_noting(rawmode, body, invalid).map(Decoded::Str)
 }
 
 #[cfg(test)]
