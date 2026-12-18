@@ -3,9 +3,9 @@
 
 The expression built-ins mirror upstream `linkml-map`, whose string functions are
 CPython's own (`str.upper`, `str.title`, `repr`, `int()`, `float()`...). Rust's
-standard library follows a newer Unicode version than CPython 3.13 (Unicode 15.1),
-so the case mappings and the printable/cased/decimal sets are taken from the
-interpreter itself instead of from `std`. Everything is read through the public
+standard library follows a newer Unicode version than CPython 3.12 (Unicode 15.0), the
+interpreter of the frozen upstream oracle that CI compares against, so the case mappings
+and the printable/cased/decimal sets are taken from the interpreter itself instead of from `std`. Everything is read through the public
 `str` API (`upper`, `lower`, `isprintable`, `isdecimal`, ...) and `unicodedata`.
 
 Regenerate with the interpreter whose behaviour should be matched, for instance
