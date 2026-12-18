@@ -1,0 +1,5 @@
+{
+  "exit_code": 1,
+  "class": "SyntaxError",
+  "message": "expected 'else' after 'if' expression (<unknown>, line 1)"
+}

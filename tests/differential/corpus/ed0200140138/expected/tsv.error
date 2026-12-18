@@ -1,0 +1,5 @@
+{
+  "exit_code": 1,
+  "class": "TypeError",
+  "message": "expected string or bytes-like object, got 'dict'"
+}

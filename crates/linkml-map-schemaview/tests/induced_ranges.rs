@@ -227,3 +227,50 @@ fn a_top_level_slot_resolves_to_its_own_definition() {
         .expect("known shape");
     assert_eq!(own.name, "base_attr");
 }
+
+/// A class whose `slots:` (or an ancestor's) name a slot the schema defines nowhere:
+/// `class_induced_slots` raises `ValueError: No such slot ...` for the first such name in
+/// `class_slots` order (schemaview.py L1871-1876), so the provider leaves it out of the
+/// induced slots and reports it, rather than indexing the empty definition list.
+#[test]
+fn undefined_listed_slot_is_reported_not_induced() {
+    let schema = r"
+id: https://example.org/src
+name: src
+prefixes:
+  linkml: https://w3id.org/linkml/
+default_prefix: src
+imports: [linkml:types]
+slots:
+  id: {identifier: true}
+classes:
+  Base:
+    slots: [zz, aa]
+  Person:
+    is_a: Base
+    slots: [id]
+    attributes:
+      name: {}
+  Other:
+    attributes:
+      x: {}
+";
+    let sv = SchemaViewProvider::from_yaml_str(schema).expect("schema loads");
+    let names: Vec<String> = sv
+        .induced_slots("Person")
+        .expect("induced slots")
+        .into_iter()
+        .map(|s| s.name)
+        .collect();
+    assert_eq!(names, ["id", "name"]);
+    assert_eq!(sv.undefined_class_slot("Person").as_deref(), Some("zz"));
+    assert_eq!(sv.undefined_class_slot("Base").as_deref(), Some("zz"));
+    assert_eq!(sv.undefined_class_slot("Other"), None);
+    assert_eq!(
+        sv.identifier_slot("Person")
+            .expect("identifier")
+            .map(|s| s.name)
+            .as_deref(),
+        Some("id")
+    );
+}

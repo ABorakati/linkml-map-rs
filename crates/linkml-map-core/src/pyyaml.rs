@@ -38,8 +38,14 @@
 //! identity, so this port always writes the value out twice.
 
 mod constructor;
+mod load;
+mod parser;
+mod scanner;
 
 pub use constructor::{KeyRole, LoadError, construct_scalar, key_role};
+pub use load::{safe_load, safe_load_all};
+pub use parser::resolve_scalar_tag;
+pub use scanner::YamlSource;
 
 use std::borrow::Cow;
 

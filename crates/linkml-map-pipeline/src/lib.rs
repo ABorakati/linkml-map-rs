@@ -2156,6 +2156,10 @@ fn spec_from_merged_json(
     rust_extensions: bool,
 ) -> Result<(TransformationSpecification, Vec<ValidationMessage>)> {
     linkml_map_core::datamodel::check_keyval_mappings(&obj).map_err(anyhow::Error::msg)?;
+    // PARITY: `ReferenceValidator` (spec_normalizer.py L80) checks `publication_date` with
+    // `XSDDate`, which raises a `TypeError` for a value that is not a string or date.
+    linkml_map_core::datamodel::reference_validate_publication_date(&mut obj)
+        .map_err(|e| anyhow::anyhow!("TypeError: {e}"))?;
     // PARITY: `spec_normalizer.normalize_spec` scans the shaped dict and, unless `silent`,
     // raises `SpecificationError("; ".join(...))` for its errors (spec_normalizer.py L83-86).
     let messages = check_deprecated_fields(&obj);
@@ -2175,7 +2179,16 @@ fn spec_from_merged_json(
         linkml_map_core::datamodel::mark_rust_extension_fields(&mut obj);
     }
     let spec = match serde_json::from_value::<TransformationSpecification>(obj.clone()) {
-        Ok(spec) => spec,
+        // PARITY: the port holds `publication_date` as a string; pydantic parses it as a
+        // `date` and rejects what does not parse.
+        Ok(spec) => match (!rust_extensions
+            && linkml_map_core::datamodel::publication_date_rejected(&obj))
+        .then(|| linkml_map_core::datamodel::pydantic_validation_error(&obj))
+        .flatten()
+        {
+            Some(text) => anyhow::bail!("pydantic_core._pydantic_core.ValidationError: {text}"),
+            None => spec,
+        },
         // PARITY: `TransformationSpecification(**obj)` raises pydantic's `ValidationError`,
         // whose `str` lists every error (see `pydantic_validation_error`). The port's own
         // fields are not in upstream's model, so a spec using them keeps serde's message.
@@ -2345,7 +2358,7 @@ fn pre_flight_validate(
         Err(err)
             if matches!(
                 err.py_class().as_deref(),
-                None | Some("ValueError" | "SyntaxError")
+                None | Some("ValueError" | "SyntaxError" | "IndentationError" | "TabError")
             ) =>
         {
             messages.push(ValidationMessage::new(

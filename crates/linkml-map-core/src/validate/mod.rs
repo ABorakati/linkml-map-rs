@@ -256,9 +256,17 @@ fn class_name_set(sv: &dyn SchemaProvider) -> BTreeSet<String> {
 /// lookup error. Mirrors `{s.name for s in sv.class_induced_slots(class_name)}`.
 ///
 /// # Errors
-/// As [`check_class_ancestors`], which `class_induced_slots` runs first.
+/// As [`check_class_ancestors`], which `class_induced_slots` runs first; then the
+/// `ValueError` its `induced_slot` raises for a listed slot the schema does not define
+/// (validator.py L691/L724, schemaview.py L1871-1876).
 fn induced_slot_names(sv: &dyn SchemaProvider, class_name: &str) -> Result<BTreeSet<String>> {
     check_class_ancestors(sv, class_name)?;
+    if let Some(name) = sv.undefined_class_slot(class_name) {
+        return Err(Error::Python(format!(
+            "ValueError: No such slot {name} as an attribute of {class_name} ancestors or as a \
+             slot definition in the schema"
+        )));
+    }
     Ok(sv
         .induced_slots(class_name)
         .map(|slots| slots.into_iter().map(|s| s.name).collect())

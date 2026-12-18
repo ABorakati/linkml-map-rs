@@ -29,7 +29,6 @@ pub mod columnar;
 mod delimited;
 pub use delimited::{parse_numeric, parse_numeric_owned};
 pub mod format;
-mod libyaml;
 pub mod loaders;
 pub mod pycompat;
 /// The PyYAML-compatible emitter (re-exported from `linkml-map-core`, where the

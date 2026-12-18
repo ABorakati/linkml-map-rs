@@ -148,7 +148,10 @@ fn builtin_types_come_only_from_an_imported_types_yaml() {
             RangeKind::Type("integer".into()),
             "{imports}"
         );
-        assert_eq!(coercible_datatype(&p, Some("integer")).unwrap(), Some("integer"));
+        assert_eq!(
+            coercible_datatype(&p, Some("integer")).unwrap(),
+            Some("integer")
+        );
         assert_eq!(p.all_type_names().len(), 19, "{imports}");
     }
 }
@@ -327,5 +330,56 @@ fn a_failed_fetch_raises_urllib_errors() {
     assert_eq!(
         import_error(&importing(&format!("http://127.0.0.1:{port}/x"))),
         "urllib.error.URLError: <urlopen error [Errno 111] Connection refused>"
+    );
+}
+
+/// A server that reads one request per connection and writes `answer` (`None`: closes
+/// without a response).
+fn serve_raw(answer: Option<&'static [u8]>) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut buf = [0u8; 4096];
+            let _ = std::io::Read::read(&mut stream, &mut buf);
+            if let Some(bytes) = answer {
+                let _ = stream.write_all(bytes);
+            }
+        }
+    });
+    format!("127.0.0.1:{}", addr.port())
+}
+
+/// What `urllib` raises for a server that fails in other ways: a connection closed before
+/// any response (`http.client.RemoteDisconnected`, which `urlopen` does not wrap), a redirect
+/// loop (`HTTPError` for the 302 that would repeat), and a TLS handshake against a plain HTTP
+/// server (OpenSSL's `WRONG_VERSION_NUMBER`) or one that closes the connection. Probed with
+/// the frozen upstream against loopback servers.
+#[test]
+fn a_failing_server_raises_what_urllib_raises() {
+    let closed = serve_raw(None);
+    assert_eq!(
+        import_error(&importing(&format!("http://{closed}/x"))),
+        "http.client.RemoteDisconnected: Remote end closed connection without response"
+    );
+    let looping = serve_raw(Some(
+        b"HTTP/1.1 302 Found\r\nLocation: /again\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+    ));
+    assert_eq!(
+        import_error(&importing(&format!("http://{looping}/x"))),
+        format!("urllib.error.HTTPError: HTTP Error 302: http://{looping}/again")
+    );
+    let plain = serve_raw(Some(
+        b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+    ));
+    assert_eq!(
+        import_error(&importing(&format!("https://{plain}/x"))),
+        "urllib.error.URLError: <urlopen error [SSL: WRONG_VERSION_NUMBER] wrong version number (_ssl.c:1000)>"
+    );
+    // Closed during the handshake: `URLError`, as `h.request` raised it.
+    assert_eq!(
+        import_error(&importing(&format!("https://{closed}/x"))),
+        "urllib.error.URLError: <urlopen error [SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1000)>"
     );
 }

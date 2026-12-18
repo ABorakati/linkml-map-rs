@@ -32,7 +32,9 @@ use linkml_schemaview::Converter;
 use linkml_schemaview::identifier::{Identifier, converter_from_schema};
 use linkml_schemaview::schemaview::SchemaView;
 
+mod cyaml;
 mod imports;
+mod libyaml;
 // gate:internal — error type for the CLI; the Python binding sees it as text.
 pub use imports::ImportError;
 
@@ -124,6 +126,8 @@ struct ClassCache {
     identifier_name: Option<String>,
     abstract_or_mixin: bool,
     ordered_slots: Vec<String>,
+    /// `SchemaProvider::undefined_class_slot`.
+    undefined_slot: Option<String>,
 }
 
 // ── Constructors ──────────────────────────────────────────────────────────────
@@ -205,8 +209,14 @@ impl SchemaViewProvider {
         path: &Path,
         patch: Option<&serde_json::Value>,
     ) -> anyhow::Result<Self> {
-        let loaded = load_schema_definition_from_path(path)
-            .map_err(|e| anyhow::anyhow!("failed to load schema from {}: {}", path.display(), e))?;
+        let loaded = load_schema_definition_from_path(path).map_err(|e| {
+            // A YAML error is upstream's own exception; keep it as the root cause.
+            if e.is::<SchemaYamlError>() {
+                e.context(format!("failed to load schema from {}", path.display()))
+            } else {
+                anyhow::anyhow!("failed to load schema from {}: {}", path.display(), e)
+            }
+        })?;
         Self::from_loaded(loaded, Some(path.to_string_lossy().into_owned()), patch)
     }
 
@@ -388,7 +398,38 @@ impl SlotOrder {
 
 fn load_schema_definition_from_path(path: &Path) -> anyhow::Result<LoadedSchema> {
     let yaml = std::fs::read_to_string(path)?;
+    check_schema_yaml(&yaml, &path.to_string_lossy())?;
     load_schema_definition_from_str(&yaml)
+}
+
+/// A schema file that `yaml.load(..., DupCheckYamlLoader)` rejects: the last line of
+/// upstream's traceback, `Type: str(exc)` (see [`cyaml`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SchemaYamlError(pub String);
+
+impl std::fmt::Display for SchemaYamlError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for SchemaYamlError {}
+
+/// What `yaml.load(StringIO(text), DupCheckYamlLoader)` raises for a stream named `name`,
+/// as `Type: str(exc)`; `None` when the text loads (see [`cyaml`]).
+// gate:internal — schema loading helper, used by the YAML differential example.
+pub fn schema_yaml_error(text: &str, name: &str) -> Option<String> {
+    cyaml::check(text, name)
+}
+
+/// Load `text` as linkml-runtime does, which names the stream after the file
+/// (`os.path.relpath(source_file, base_path)` is its base name).
+fn check_schema_yaml(text: &str, location: &str) -> Result<(), SchemaYamlError> {
+    let name = location.rsplit('/').next().unwrap_or(location);
+    match cyaml::check(text, name) {
+        Some(error) => Err(SchemaYamlError(error)),
+        None => Ok(()),
+    }
 }
 
 fn load_schema_definition_from_str(yaml: &str) -> anyhow::Result<LoadedSchema> {
@@ -1051,10 +1092,30 @@ impl SchemaViewProvider {
         // `related_to`), which upstream does not, and comes in hash-map order.
         let declared = self.class_slot_names(class_name);
         let order = self.class_slot_order(class_name);
+        // PARITY: a name the class (or an ancestor) lists under `slots:` that the schema
+        // defines nowhere has a view with no definition; upstream's `induced_slot` raises
+        // `ValueError: No such slot ...` for it when `class_induced_slots` reaches it (unless
+        // `slot_name_mappings` names a canonical slot), so it is kept out of the induced slots
+        // and reported by `undefined_class_slot`.
+        let undefined: HashSet<&str> = cv
+            .slots()
+            .iter()
+            .filter(|sv| sv.definitions().is_empty())
+            .map(|sv| sv.name.as_str())
+            .collect();
+        let undefined_slot = order
+            .iter()
+            .find(|name| {
+                undefined.contains(name.as_str())
+                    && self
+                        .slot_name_mapping(name)
+                        .is_none_or(|canonical| canonical == **name)
+            })
+            .cloned();
         let mut views: Vec<&linkml_schemaview::slotview::SlotView> = cv
             .slots()
             .iter()
-            .filter(|sv| declared.contains(&sv.name))
+            .filter(|sv| declared.contains(&sv.name) && !sv.definitions().is_empty())
             .collect();
         views.sort_by_key(|view| {
             order
@@ -1086,10 +1147,23 @@ impl SchemaViewProvider {
             },
             slots,
             slot_index,
+            // `ClassView::key_or_identifier_slot` / `identifier_slot`, skipping a view with no
+            // definition (which they would index out of bounds).
             key_or_identifier: cv
-                .key_or_identifier_slot()
+                .slots()
+                .iter()
+                .filter(|sv| !sv.definitions().is_empty())
+                .find(|sv| {
+                    let d = sv.definition();
+                    d.identifier.unwrap_or(false) || d.key.unwrap_or(false)
+                })
                 .map(|sv| self.slot_view_to_def(sv)),
-            identifier_name: cv.identifier_slot().map(|sv| sv.name.clone()),
+            identifier_name: cv
+                .slots()
+                .iter()
+                .filter(|sv| !sv.definitions().is_empty())
+                .find(|sv| sv.definition().identifier.unwrap_or(false))
+                .map(|sv| sv.name.clone()),
             abstract_or_mixin: class_def.abstract_.unwrap_or(false)
                 || class_def.mixin.unwrap_or(false),
             ordered_slots: views
@@ -1097,6 +1171,7 @@ impl SchemaViewProvider {
                 .filter(|sv| sv.definition().list_elements_ordered.unwrap_or(false))
                 .map(|sv| sv.name.clone())
                 .collect(),
+            undefined_slot,
         })
     }
 
@@ -1164,6 +1239,12 @@ impl SchemaProvider for SchemaViewProvider {
 
     fn induced_slots(&self, class_name: &str) -> SchemaResult<Vec<SlotDef>> {
         self.with_class(class_name, |c| c.slots.clone())
+    }
+
+    fn undefined_class_slot(&self, class_name: &str) -> Option<String> {
+        self.with_class(class_name, |c| c.undefined_slot.clone())
+            .ok()
+            .flatten()
     }
 
     fn identifier_slot(&self, class_name: &str) -> SchemaResult<Option<SlotDef>> {

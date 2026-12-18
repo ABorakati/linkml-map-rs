@@ -1,0 +1,5 @@
+{
+  "exit_code": 1,
+  "class": "SyntaxError",
+  "message": "'(' was never closed (<unknown>, line 1)"
+}

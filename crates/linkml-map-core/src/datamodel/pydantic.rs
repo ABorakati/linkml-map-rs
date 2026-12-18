@@ -28,8 +28,14 @@
 //! named by its key ([`shape`]). It does not reach into a union's members, so neither does
 //! [`shape`]; the shaped value is what an error quotes.
 //!
-//! Not modelled: `date` parsing (`publication_date` passes whatever it holds), and anything
-//! `ReferenceValidator` itself raises on.
+//! A `date` field is validated as pydantic-core validates one in lax mode ([`date_error`]): the
+//! string must parse as a date with `speedate`, the parser pydantic-core uses, or else as a
+//! datetime (or a Unix timestamp) at midnight. A `datetime.datetime` PyYAML built from the spec
+//! reaches it as the object [`datetime_json`] makes of it.
+//!
+//! Not modelled: anything `ReferenceValidator` itself raises on, but for the `TypeError` its
+//! `XSDDate` check raises on a `publication_date` that is not a string
+//! ([`reference_validate_publication_date`]).
 //!
 //! The table below is generated from the frozen venv's model (field order, types and whether a
 //! field is required); regenerate it when the pinned upstream changes its model.
@@ -47,7 +53,7 @@ enum Ty {
     Str,
     Bool,
     Float,
-    /// `datetime.date`; not validated (see the module docs).
+    /// `datetime.date` (see [`date_error`]).
     Date,
     Any,
     /// A `str` enum's values (`use_enum_values`).
@@ -170,7 +176,12 @@ fn validate(ty: &Ty, input: &Json, shaping: bool, loc: &mut Vec<Loc>, errors: &m
         });
     };
     match ty {
-        Ty::Any | Ty::Date => {}
+        Ty::Any => {}
+        Ty::Date => {
+            if let Some((kind, message)) = date_error(input) {
+                fail(kind, message);
+            }
+        }
         Ty::Nullable(_) if input.is_null() => {}
         Ty::Nullable(inner) => validate(inner, input, shaping, loc, errors),
         Ty::Str => {
@@ -308,6 +319,171 @@ fn validate(ty: &Ty, input: &Json, shaping: bool, loc: &mut Vec<Loc>, errors: &m
     }
 }
 
+/// The key of the object [`datetime_json`] stands a `datetime.datetime` in with.
+const DATETIME_KEY: &str = "\u{0}datetime";
+
+/// The JSON a spec's `publication_date` PyYAML built as a date or datetime is carried in: a
+/// date (or a datetime at midnight, which pydantic takes as its date) is its ISO text; any
+/// other datetime an object holding its `repr`, which [`date_error`] rejects as pydantic does.
+// gate:internal — spec loading, not part of the binding-consumed surface.
+pub fn datetime_json(t: &crate::value::Temporal) -> Json {
+    match t.midnight_date() {
+        Some(date) => Json::String(date.to_string()),
+        None => {
+            let mut map = serde_json::Map::new();
+            map.insert(DATETIME_KEY.to_owned(), Json::String(t.repr()));
+            Json::Object(map)
+        }
+    }
+}
+
+/// The `repr` a [`datetime_json`] object carries.
+fn datetime_repr(v: &Json) -> Option<&str> {
+    match v.as_object()?.get(DATETIME_KEY)? {
+        Json::String(repr) => Some(repr),
+        _ => None,
+    }
+}
+
+/// `ReferenceValidator`'s handling of the spec's `publication_date` (`xsd:date`): a list is
+/// its first item (`None` when empty), and a value that is neither a string, a date nor
+/// `None` makes `XSDDate`'s `re.match` raise.
+///
+/// PARITY: `referencevalidator.py` L809-875 normalises the value to `(str, date, XSDDate)`;
+/// `XSDDate.__new__` (`metamodelcore.py` L258-295) matches a non-string with a `str` pattern,
+/// and the `TypeError` escapes (it catches only `ValueError`). A string or a date passes
+/// through: an invalid one is left for pydantic.
+///
+/// # Errors
+/// The `TypeError`'s text, `expected string or bytes-like object, got 'int'`.
+// gate:internal — spec loading, not part of the binding-consumed surface.
+pub fn reference_validate_publication_date(obj: &mut Json) -> Result<(), String> {
+    let Some(value) = obj.get_mut("publication_date") else {
+        return Ok(());
+    };
+    if let Json::Array(items) = value {
+        *value = items.first().cloned().unwrap_or(Json::Null);
+    }
+    match value {
+        Json::Null | Json::String(_) => Ok(()),
+        v if datetime_repr(v).is_some() => Ok(()),
+        v => Err(format!(
+            "expected string or bytes-like object, got '{}'",
+            py_type_name(v)
+        )),
+    }
+}
+
+/// Whether pydantic would reject the spec's `publication_date`, which the port's own model
+/// holds as a string (see [`date_error`]).
+// gate:internal — spec loading, not part of the binding-consumed surface.
+pub fn publication_date_rejected(obj: &Json) -> bool {
+    obj.get("publication_date")
+        .is_some_and(|v| !v.is_null() && date_error(v).is_some())
+}
+
+/// pydantic-core's lax validation of a `date` field: the error type and message it raises for
+/// `input`, or `None` when it accepts it.
+///
+/// PARITY: pydantic-core 2.50 `validators/date.rs`: a string is parsed with
+/// `speedate::Date::parse_bytes` (an ISO date, else an integer Unix timestamp of a midnight);
+/// failing that, `date_from_datetime` parses it as a datetime (`DateTime::parse_bytes_with_config`,
+/// microseconds beyond six digits truncated), whose parse error becomes
+/// `date_from_datetime_parsing` and whose time must be zero (`date_from_datetime_inexact`).
+/// Converting the date to `datetime.date` fails for year 0 (`date_parsing`).
+fn date_error(input: &Json) -> Option<(&'static str, String)> {
+    const INEXACT: (&str, &str) = (
+        "date_from_datetime_inexact",
+        "Datetimes provided to dates should have zero time - e.g. be exact dates",
+    );
+    if datetime_repr(input).is_some() {
+        return Some((INEXACT.0, INEXACT.1.to_owned()));
+    }
+    let Json::String(text) = input else {
+        return Some(("date_type", "Input should be a valid date".to_owned()));
+    };
+    let bytes = text.as_bytes();
+    let year = match speedate::Date::parse_bytes(bytes) {
+        Ok(date) => date.year,
+        Err(_) => {
+            let config = speedate::DateTimeConfig::builder()
+                .time_config(
+                    speedate::TimeConfig::builder()
+                        .microseconds_precision_overflow_behavior(
+                            speedate::MicrosecondsPrecisionOverflowBehavior::Truncate,
+                        )
+                        .build(),
+                )
+                .build();
+            match speedate::DateTime::parse_bytes_with_config(bytes, &config) {
+                Err(e) => {
+                    return Some((
+                        "date_from_datetime_parsing",
+                        format!(
+                            "Input should be a valid date or datetime, {}",
+                            parse_error_doc(&e)
+                        ),
+                    ));
+                }
+                Ok(dt) => {
+                    let t = &dt.time;
+                    if (t.hour, t.minute, t.second, t.microsecond) != (0, 0, 0, 0) {
+                        return Some((INEXACT.0, INEXACT.1.to_owned()));
+                    }
+                    dt.date.year
+                }
+            }
+        }
+    };
+    (year == 0).then(|| {
+        (
+            "date_parsing",
+            "Input should be a valid date in the format YYYY-MM-DD, year 0 is out of range"
+                .to_owned(),
+        )
+    })
+}
+
+/// `ParseError::get_documentation()`: the text pydantic-core puts in a parsing error.
+fn parse_error_doc(e: &speedate::ParseError) -> &'static str {
+    use speedate::ParseError as E;
+    match e {
+        E::TooShort => "input is too short",
+        E::ExtraCharacters => "unexpected extra characters at the end of the input",
+        E::InvalidCharDateTimeSep => "invalid datetime separator, expected `T`, `t`, `_` or space",
+        E::InvalidCharDateSep => "invalid date separator, expected `-`",
+        E::DateNotExact => "Timestamp is not an exact date",
+        E::InvalidCharYear => "invalid character in year",
+        E::InvalidCharMonth => "invalid character in month",
+        E::InvalidCharDay => "invalid character in day",
+        E::InvalidCharTimeSep => "invalid time separator, expected `:`",
+        E::InvalidCharHour => "invalid character in hour",
+        E::InvalidCharMinute => "invalid character in minute",
+        E::InvalidCharSecond => "invalid character in second",
+        E::InvalidCharSecondFraction => "invalid character in second fraction",
+        E::InvalidCharTzSign => "invalid timezone sign",
+        E::InvalidCharTzHour => "invalid timezone hour",
+        E::InvalidCharTzMinute => "invalid timezone minute",
+        E::OutOfRangeTzMinute => "timezone minute value is outside expected range of 0-59",
+        E::OutOfRangeTz => "timezone offset must be less than 24 hours",
+        E::TzRequired => "timezone is required to adjust to a new timezone",
+        E::SystemTimeError => "Error getting system time",
+        E::OutOfRangeMonth => "month value is outside expected range of 1-12",
+        E::OutOfRangeDay => "day value is outside expected range",
+        E::OutOfRangeHour => "hour value is outside expected range of 0-23",
+        E::OutOfRangeMinute => "minute value is outside expected range of 0-59",
+        E::OutOfRangeSecond => "second value is outside expected range of 0-59",
+        E::SecondFractionTooLong => "second fraction value is more than 6 digits long",
+        E::SecondFractionMissing => "second fraction digits missing after `.`",
+        E::MillisecondFractionTooLong => "millisecond fraction value is more than 3 digits long",
+        E::DateTooSmall => "dates before 0000 are not supported as unix timestamps",
+        E::DateTooLarge => "dates after 9999 are not supported as unix timestamps",
+        E::TimeTooLarge => "numeric times may not exceed 86,399 seconds",
+        // Durations: never parsed here.
+        _ => "",
+    }
+}
+
 /// `ReferenceValidator`'s shaping of the value `key` maps to in a dict of `ty`: a scalar where a
 /// `ClassDefault` may be (`class_defaults: {Person: true}`) is that class's `mint_ids`.
 fn shape_dict_value(ty: &Ty, key: &str, v: &Json) -> Json {
@@ -384,6 +560,9 @@ fn expected_list(values: &[&str]) -> String {
 
 /// `type(value).__name__` of a YAML-loaded value.
 fn py_type_name(v: &Json) -> &'static str {
+    if datetime_repr(v).is_some() {
+        return "datetime";
+    }
     match v {
         Json::Null => "NoneType",
         Json::Bool(_) => "bool",
@@ -398,7 +577,10 @@ fn py_type_name(v: &Json) -> &'static str {
 /// `repr(value)` as pydantic-core shows it: longer than 50 bytes, its first 25 and last 24
 /// bytes (each kept to whole characters) around `...`.
 fn truncated_repr(v: &Json) -> String {
-    let repr = crate::expr::eval::py_repr(&Value::from(v));
+    let repr = datetime_repr(v).map_or_else(
+        || crate::expr::eval::py_repr(&Value::from(v)),
+        ToOwned::to_owned,
+    );
     if repr.len() <= 50 {
         return repr;
     }
@@ -1572,5 +1754,101 @@ mod tests {
         let one = validation_error(&json!({"x": "y".repeat(48)})).unwrap();
         assert!(one.starts_with("1 validation error for TransformationSpecification\n"));
         assert!(one.contains(&format!("input_value='{}'", "y".repeat(48))));
+    }
+
+    #[test]
+    fn publication_date_is_parsed_as_pydantic_parses_a_date() {
+        // Messages from the frozen pydantic 2.14 (`TypeAdapter(Optional[date])`).
+        let cases = [
+            ("2024-01-01", None),
+            ("2024-01-01T00:00:00Z", None),
+            ("86400", None),
+            (
+                "2024-01-01T10:00:00",
+                Some(
+                    "Datetimes provided to dates should have zero time - e.g. be exact dates [type=date_from_datetime_inexact",
+                ),
+            ),
+            (
+                "1.5",
+                Some(
+                    "Datetimes provided to dates should have zero time - e.g. be exact dates [type=date_from_datetime_inexact",
+                ),
+            ),
+            (
+                "2024/01/01",
+                Some(
+                    "Input should be a valid date or datetime, invalid date separator, expected `-` [type=date_from_datetime_parsing",
+                ),
+            ),
+            (
+                "2024-02-30",
+                Some(
+                    "Input should be a valid date or datetime, day value is outside expected range [type=date_from_datetime_parsing",
+                ),
+            ),
+            (
+                "abc",
+                Some(
+                    "Input should be a valid date or datetime, input is too short [type=date_from_datetime_parsing",
+                ),
+            ),
+            (
+                "2024-01-01T00:00:00+01:00:00",
+                Some(
+                    "Input should be a valid date or datetime, unexpected extra characters at the end of the input [type=date_from_datetime_parsing",
+                ),
+            ),
+            (
+                "0000-01-01",
+                Some(
+                    "Input should be a valid date in the format YYYY-MM-DD, year 0 is out of range [type=date_parsing",
+                ),
+            ),
+        ];
+        for (text, want) in cases {
+            let obj = json!({"publication_date": text});
+            assert_eq!(publication_date_rejected(&obj), want.is_some(), "{text}");
+            let got = lines(obj);
+            match want {
+                None => assert!(got.is_empty(), "{text}: {got:?}"),
+                Some(w) => assert!(
+                    got.len() == 1 && got[0].starts_with(&format!("publication_date |  {w}")),
+                    "{text}: {got:?}"
+                ),
+            }
+        }
+    }
+
+    #[test]
+    fn publication_date_datetime_and_non_strings_follow_reference_validator() {
+        let dt = crate::value::Temporal::from_yaml_timestamp("2024-01-01 10:00:00").unwrap();
+        let midnight = crate::value::Temporal::from_yaml_timestamp("2024-01-01 00:00:00").unwrap();
+        assert_eq!(datetime_json(&midnight), json!("2024-01-01"));
+        let obj = json!({"publication_date": datetime_json(&dt)});
+        assert_eq!(
+            lines(obj),
+            [
+                "publication_date |  Datetimes provided to dates should have zero time - e.g. be exact dates [type=date_from_datetime_inexact, input_value=datetime.datetime(2024, 1, 1, 10, 0), input_type=datetime]"
+            ]
+        );
+        for (v, ty) in [
+            (json!(5), "int"),
+            (json!(1.5), "float"),
+            (json!(true), "bool"),
+            (json!({"a": 1}), "dict"),
+        ] {
+            let mut obj = json!({"publication_date": v});
+            assert_eq!(
+                reference_validate_publication_date(&mut obj),
+                Err(format!("expected string or bytes-like object, got '{ty}'"))
+            );
+        }
+        let mut obj = json!({"publication_date": ["2024-01-01", 5]});
+        assert_eq!(reference_validate_publication_date(&mut obj), Ok(()));
+        assert_eq!(obj, json!({"publication_date": "2024-01-01"}));
+        let mut obj = json!({"publication_date": []});
+        assert_eq!(reference_validate_publication_date(&mut obj), Ok(()));
+        assert_eq!(obj, json!({"publication_date": null}));
     }
 }

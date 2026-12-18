@@ -27,7 +27,7 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 
 use crate::delimited::{CsvError, CsvReader, DictReader, NewlineTranslator};
 use crate::format::Format;
-use crate::yaml_load::safe_load;
+use crate::yaml_load::{safe_load, safe_load_file};
 
 // ─── Public API ─────────────────────────────────────────────────────────────
 
@@ -358,14 +358,17 @@ async fn read_text(path: &Path) -> Result<String> {
 /// `yaml.safe_load`, so a multi-document stream (including what upstream's own
 /// `YAMLStreamWriter` emits) is PyYAML's `ComposerError: expected a single
 /// document in the stream`, as it is for single-object input.
-fn yaml_documents(text: &str) -> std::result::Result<Vec<Value>, LoadError> {
-    Ok(values_of(safe_load(text)?))
+///
+/// `name` is `str(self.source)`, which PyYAML's error marks print (`in "<name>", line N`).
+fn yaml_documents(text: &str, name: &str) -> std::result::Result<Vec<Value>, LoadError> {
+    Ok(values_of(safe_load_file(text, name)?))
 }
 
 async fn yaml_stream(path: impl AsRef<Path>) -> Result<BoxStream<'static, Result<Value>>> {
     let path = path.as_ref();
     let text = read_text(path).await?;
-    let items = yaml_documents(&text).map_err(|e| anyhow::anyhow!("{path:?}: {e}"))?;
+    // The error is upstream's last traceback line, `Type: str(exc)`.
+    let items = yaml_documents(&text, &py_path_str(path)).map_err(|e| anyhow::anyhow!("{e}"))?;
     Ok(stream::iter(items.into_iter().map(Ok)).boxed())
 }
 
@@ -401,9 +404,11 @@ pub async fn load_stream_single_object(
         return load_stream_with_numeric_hints(path, format, NumericColumnHints::new()).await;
     }
     let text = read_text(path).await?;
-    let value = match safe_load(&text) {
+    // `file.read()` hands `yaml.safe_load` the text with universal newlines.
+    let value = match safe_load(&universal_newlines(&text)) {
         Ok(value) => value,
-        Err(LoadError::Value(msg)) => anyhow::bail!("{path:?}: {msg}"),
+        // A plain Python exception from a constructor ends the run as it is.
+        Err(LoadError::Value(msg)) => anyhow::bail!("{msg}"),
         Err(LoadError::Yaml(yaml_error)) => {
             linkml_map_core::value::parse_json(&text).map_err(|json_error| {
                 // PARITY: cli.py `_map_data_single` L391-398 — the `json.loads` failure is what
@@ -416,6 +421,25 @@ pub async fn load_stream_single_object(
         }
     };
     Ok(stream::iter([Ok(value)]).boxed())
+}
+
+/// `str(pathlib.Path(p))`: no leading `./`, no repeated or trailing separators.
+// gate:internal — path text in upstream's messages, not part of the binding-consumed surface.
+pub fn py_path_str(path: &Path) -> String {
+    use std::path::Component;
+    let parts: Vec<String> = path
+        .components()
+        .filter(|c| !matches!(c, Component::CurDir))
+        .map(|c| match c {
+            Component::RootDir => String::new(),
+            other => other.as_os_str().to_string_lossy().into_owned(),
+        })
+        .collect();
+    match parts.as_slice() {
+        [] => ".".to_owned(),
+        [root] if root.is_empty() => "/".to_owned(),
+        _ => parts.join("/").replacen("//", "/", 1),
+    }
 }
 
 /// Text as `open()` in text mode hands it over: `\r\n` and a lone `\r` become `\n`.

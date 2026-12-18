@@ -1,0 +1,5 @@
+{
+  "exit_code": 1,
+  "class": "ParserError",
+  "message": "while parsing a flow sequence\n  in \"schema.yaml\", line 16, column 12\ndid not find expected ',' or ']'\n  in \"schema.yaml\", line 17, column 1"
+}

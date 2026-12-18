@@ -498,3 +498,309 @@ fn nan_identity_follows_the_object() {
         assert_eq!(run_with(text, src.clone()).unwrap(), want, "{text}");
     }
 }
+
+/// `syntax_error` reports what CPython 3.12's `ast.parse(text, mode="exec")`
+/// raises: class, `msg` and `lineno` (expected values from running it).
+/// A source and the class, message and line its `SyntaxError` has (`None`: it parses).
+type SyntaxCase<'a> = (&'a str, Option<(&'a str, &'a str, u32)>);
+
+#[test]
+fn syntax_error_matches_cpython() {
+    let cases: &[SyntaxCase] = &[
+        ("name +", Some(("SyntaxError", "invalid syntax", 1))),
+        ("(name", Some(("SyntaxError", "'(' was never closed", 1))),
+        ("name)", Some(("SyntaxError", "unmatched ')'", 1))),
+        ("1abc", Some(("SyntaxError", "invalid decimal literal", 1))),
+        (
+            "'abc",
+            Some((
+                "SyntaxError",
+                "unterminated string literal (detected at line 1)",
+                1,
+            )),
+        ),
+        (
+            "\"\"\"a\nb",
+            Some((
+                "SyntaxError",
+                "unterminated triple-quoted string literal (detected at line 2)",
+                1,
+            )),
+        ),
+        (
+            "f(x for x in y, 1)",
+            Some((
+                "SyntaxError",
+                "Generator expression must be parenthesized",
+                1,
+            )),
+        ),
+        ("[1, 2", Some(("SyntaxError", "'[' was never closed", 1))),
+        ("{'a': 1", Some(("SyntaxError", "'{' was never closed", 1))),
+        (
+            "1 = name",
+            Some((
+                "SyntaxError",
+                "cannot assign to literal here. Maybe you meant '==' instead of '='?",
+                1,
+            )),
+        ),
+        (
+            "x + 1 = 2",
+            Some((
+                "SyntaxError",
+                "cannot assign to expression here. Maybe you meant '==' instead of '='?",
+                1,
+            )),
+        ),
+        (
+            "x + 1 = y = 2",
+            Some(("SyntaxError", "cannot assign to expression", 1)),
+        ),
+        (
+            "True = 1",
+            Some(("SyntaxError", "cannot assign to True", 1)),
+        ),
+        (
+            "f() += 1",
+            Some((
+                "SyntaxError",
+                "'function call' is an illegal expression for augmented assignment",
+                1,
+            )),
+        ),
+        (
+            "del f()",
+            Some(("SyntaxError", "cannot delete function call", 1)),
+        ),
+        (
+            "f(a b)",
+            Some((
+                "SyntaxError",
+                "invalid syntax. Perhaps you forgot a comma?",
+                1,
+            )),
+        ),
+        ("a b", Some(("SyntaxError", "invalid syntax", 1))),
+        ("x = [a b", Some(("SyntaxError", "'[' was never closed", 1))),
+        (
+            "[x for x i y]",
+            Some((
+                "SyntaxError",
+                "invalid syntax. Perhaps you forgot a comma?",
+                1,
+            )),
+        ),
+        ("f(lambda a b)", Some(("SyntaxError", "invalid syntax", 1))),
+        (
+            "a if b",
+            Some(("SyntaxError", "expected 'else' after 'if' expression", 1)),
+        ),
+        ("a if b :else c", Some(("SyntaxError", "invalid syntax", 1))),
+        (
+            "print x",
+            Some((
+                "SyntaxError",
+                "Missing parentheses in call to 'print'. Did you mean print(...)?",
+                1,
+            )),
+        ),
+        ("if x", Some(("SyntaxError", "expected ':'", 1))),
+        ("if x y", Some(("SyntaxError", "invalid syntax", 1))),
+        ("try x", Some(("SyntaxError", "expected ':'", 1))),
+        ("def f x", Some(("SyntaxError", "expected '('", 1))),
+        (
+            "if x:",
+            Some((
+                "IndentationError",
+                "expected an indented block after 'if' statement on line 1",
+                1,
+            )),
+        ),
+        (
+            "for x in y:\n",
+            Some((
+                "IndentationError",
+                "expected an indented block after 'for' statement on line 1",
+                1,
+            )),
+        ),
+        ("  x", Some(("IndentationError", "unexpected indent", 1))),
+        ("x $ y", Some(("SyntaxError", "invalid syntax", 1))),
+        ("(\n1 $ 2", Some(("SyntaxError", "'(' was never closed", 1))),
+        ("1 +\n(\n2 $", Some(("SyntaxError", "invalid syntax", 1))),
+        (
+            "a \\ b",
+            Some((
+                "SyntaxError",
+                "unexpected character after line continuation character",
+                1,
+            )),
+        ),
+        (
+            "x\n\"abc\\\ndef",
+            Some((
+                "SyntaxError",
+                "unterminated string literal (detected at line 3)",
+                2,
+            )),
+        ),
+        ("(1 = 2", Some(("SyntaxError", "'(' was never closed", 1))),
+        (
+            "f(k=)",
+            Some(("SyntaxError", "expected argument value expression", 1)),
+        ),
+        (
+            "f(a.b=1)",
+            Some((
+                "SyntaxError",
+                "expression cannot contain assignment, perhaps you meant \"==\"?",
+                1,
+            )),
+        ),
+        (
+            "f(**a=1)",
+            Some((
+                "SyntaxError",
+                "cannot assign to keyword argument unpacking",
+                1,
+            )),
+        ),
+        ("f(*)", Some(("SyntaxError", "Invalid star expression", 1))),
+        (
+            "{1:}",
+            Some((
+                "SyntaxError",
+                "expression expected after dictionary key and ':'",
+                1,
+            )),
+        ),
+        (
+            "{1: 2, 3}",
+            Some(("SyntaxError", "':' expected after dictionary key", 1)),
+        ),
+        (
+            "(a = 1)",
+            Some((
+                "SyntaxError",
+                "invalid syntax. Maybe you meant '==' or ':=' instead of '='?",
+                1,
+            )),
+        ),
+        (
+            "x[1=2]",
+            Some((
+                "SyntaxError",
+                "cannot assign to literal here. Maybe you meant '==' instead of '='?",
+                1,
+            )),
+        ),
+        (
+            "(a.b := 1)",
+            Some((
+                "SyntaxError",
+                "cannot use assignment expressions with attribute",
+                1,
+            )),
+        ),
+        (
+            "f'{x}-{y}",
+            Some((
+                "SyntaxError",
+                "unterminated f-string literal (detected at line 1)",
+                1,
+            )),
+        ),
+        (
+            "0777",
+            Some((
+                "SyntaxError",
+                "leading zeros in decimal integer literals are not permitted; use an 0o prefix for octal integers",
+                1,
+            )),
+        ),
+        (
+            "0x",
+            Some(("SyntaxError", "invalid hexadecimal literal", 1)),
+        ),
+        (
+            "€",
+            Some(("SyntaxError", "invalid character '€' (U+20AC)", 1)),
+        ),
+        (
+            "\u{1}",
+            Some(("SyntaxError", "invalid non-printable character U+0001", 1)),
+        ),
+        ("x = 1 $", Some(("SyntaxError", "invalid syntax", 1))),
+        (
+            "if x:\n  pass\n else:\n  pass",
+            Some((
+                "IndentationError",
+                "unindent does not match any outer indentation level",
+                3,
+            )),
+        ),
+        (
+            "(1, 2]",
+            Some((
+                "SyntaxError",
+                "closing parenthesis ']' does not match opening parenthesis '('",
+                1,
+            )),
+        ),
+        (
+            "(\n1]",
+            Some((
+                "SyntaxError",
+                "closing parenthesis ']' does not match opening parenthesis '(' on line 1",
+                2,
+            )),
+        ),
+        (
+            "x = 1\n1abc",
+            Some(("SyntaxError", "invalid decimal literal", 2)),
+        ),
+        (
+            "a, f() = 2",
+            Some((
+                "SyntaxError",
+                "cannot assign to function call here. Maybe you meant '==' instead of '='?",
+                1,
+            )),
+        ),
+        (
+            "f(), a = 2",
+            Some((
+                "SyntaxError",
+                "invalid syntax. Maybe you meant '==' or ':=' instead of '='?",
+                1,
+            )),
+        ),
+        (
+            "{1, 2} = 3",
+            Some((
+                "SyntaxError",
+                "cannot assign to set display here. Maybe you meant '==' instead of '='?",
+                1,
+            )),
+        ),
+        (
+            "[a] : int = 1",
+            Some((
+                "SyntaxError",
+                "only single target (not list) can be annotated",
+                1,
+            )),
+        ),
+        (
+            "1: int",
+            Some(("SyntaxError", "illegal target for annotation", 1)),
+        ),
+        ("x = 1\nif x:\n    pass", None),
+    ];
+    for (text, want) in cases {
+        let got = syntax_error(text);
+        let got = got.as_ref().map(|(c, m, l)| (*c, m.as_str(), *l));
+        assert_eq!(got, *want, "{text:?}");
+    }
+}

@@ -83,6 +83,18 @@ impl Temporal {
         }
     }
 
+    /// The value as pydantic validates it for a `date` field: a date itself, the date of a
+    /// datetime whose time is zero (whatever its offset), `None` for any other datetime.
+    // gate:internal — spec loading, not part of the binding-consumed surface.
+    pub fn midnight_date(&self) -> Option<Self> {
+        match self {
+            Temporal::Date(_) => Some(*self),
+            Temporal::DateTime(dt) => ((dt.hour, dt.minute, dt.second, dt.microsecond)
+                == (0, 0, 0, 0))
+                .then_some(Temporal::Date(dt.date)),
+        }
+    }
+
     /// The Python class name (`type(v).__name__`), as it appears in upstream's
     /// error messages: `"date"` or `"datetime"`.
     pub fn type_name(&self) -> &'static str {

@@ -77,6 +77,12 @@ pub enum Error {
     #[error("{0}")]
     JoinSynthesis(String),
 
+    /// `ast.parse` refused an expression: a `SyntaxError` (or its
+    /// `IndentationError` / `TabError` subclass). Its `Display` is `str(exc)`,
+    /// `msg (<unknown>, line N)`.
+    #[error("{}", .0.str())]
+    Syntax(crate::expr::PySyntaxError),
+
     /// A join spec upstream refuses when `transform_spec` reaches the block: one
     /// join name declared with two different `(source_key, lookup_key)` pairs
     /// (`join_engine._collect_joins`, `engine._collect_all_joins`), or a join
@@ -222,7 +228,7 @@ impl Error {
                 ..TransformationError::default()
             }
             .to_string(),
-            Self::InlinePath { .. } => self.to_string(),
+            Self::InlinePath { .. } | Self::Syntax(_) => self.to_string(),
             // PARITY: transformer.py `_get_class_derivation` (`ValueError`).
             Self::NoClassDerivation { source_type, count } => {
                 format!("Could not find class derivation for {source_type} (results={count})")
@@ -251,6 +257,7 @@ impl Error {
             return Some("TransformationError".to_owned());
         }
         let text = match self {
+            Self::Syntax(e) => return Some(e.class.to_owned()),
             // PARITY: transformer.py `_get_class_derivation` raises `ValueError`.
             Self::NoClassDerivation { .. } => return Some("ValueError".to_owned()),
             // PARITY: `_synthesize_implicit_joins` and its helpers raise `ValueError`; an

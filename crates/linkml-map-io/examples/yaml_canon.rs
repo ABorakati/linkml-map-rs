@@ -92,7 +92,16 @@ fn main() {
                 continue;
             }
         };
-        match linkml_map_io::yaml_load::safe_load_all(&text) {
+        // `yaml.safe_load_all(open(p))`: marks name the path as given.
+        let messages = std::env::var_os("YAML_CANON_MESSAGES").is_some();
+        // `YAML_CANON_STR`: `yaml.safe_load_all(open(p).read())`, a `str` (`<unicode string>`,
+        // marks with snippets).
+        let loaded = if std::env::var_os("YAML_CANON_STR").is_some() {
+            linkml_map_io::yaml_load::safe_load_all(&text.replace("\r\n", "\n").replace('\r', "\n"))
+        } else {
+            linkml_map_io::yaml_load::safe_load_all_file(&text, &p)
+        };
+        match loaded {
             Ok(docs) => {
                 let mut out = String::new();
                 for (i, d) in docs.iter().enumerate() {
@@ -104,6 +113,16 @@ fn main() {
                 if docs.is_empty() {
                     out.push_str("null");
                 }
+                println!("{out}");
+            }
+            Err(LoadError::Yaml(m)) if messages => {
+                let mut out = String::from("ERR_YAML ");
+                s(&mut out, &m);
+                println!("{out}");
+            }
+            Err(LoadError::Value(m)) if messages => {
+                let mut out = String::from("ERR_VALUE ");
+                s(&mut out, &m);
                 println!("{out}");
             }
             Err(LoadError::Yaml(_)) => println!("ERR_YAML"),

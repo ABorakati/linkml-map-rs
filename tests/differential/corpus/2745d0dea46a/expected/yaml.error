@@ -1,0 +1,5 @@
+{
+  "exit_code": 1,
+  "class": "ValidationError",
+  "message": "1 validation error for TransformationSpecification\npublication_date\n  Datetimes provided to dates should have zero time - e.g. be exact dates [type=date_from_datetime_inexact, input_value=datetime.datetime(2024, 1...imedelta(seconds=3600))), input_type=datetime]\n    For further information visit https://errors.pydantic.dev/2.14/v/date_from_datetime_inexact"
+}

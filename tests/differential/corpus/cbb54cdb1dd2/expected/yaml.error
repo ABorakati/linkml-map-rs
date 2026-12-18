@@ -1,0 +1,5 @@
+{
+  "exit_code": 1,
+  "class": "SyntaxError",
+  "message": "unterminated string literal (detected at line 1) (<unknown>, line 1)"
+}

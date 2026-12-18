@@ -1,0 +1,5 @@
+{
+  "exit_code": 1,
+  "class": "ComposerError",
+  "message": "found undefined alias 'who'\n  in \"/tmp/dfz-case/data/Person.yaml\", line 2, column 9"
+}

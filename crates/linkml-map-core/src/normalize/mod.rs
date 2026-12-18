@@ -225,9 +225,9 @@ fn collect_expression_actions<D: ExpressionBearing>(
             Ok(expression) => expression,
             Err(e) => return fail(actions, e.into()),
         };
-        let tables = match extract_table_references(&expression, table_names) {
+        let tables = match table_references(&expression, table_names) {
             Ok(tables) => tables,
-            Err(e) => return fail(actions, to_err(e)),
+            Err(e) => return fail(actions, e),
         };
         for table in tables {
             if !available.contains(&table) {
@@ -603,7 +603,7 @@ fn check_unhostable<D: ExpressionBearing>(
 ) -> Result<()> {
     let mut refs: BTreeSet<String> = BTreeSet::new();
     for expression in derivation.expressions() {
-        refs.extend(extract_table_references(&expression?, table_names).map_err(to_err)?);
+        refs.extend(table_references(&expression?, table_names)?);
     }
     for pf in pf_values {
         if let Some((table, _)) = pf.split_once('.')
@@ -632,6 +632,16 @@ fn py_list(items: &BTreeSet<String>) -> String {
         .collect::<Vec<_>>()
         .join(", ");
     format!("[{inner}]")
+}
+
+/// `expression_locations.extract_table_references`: `ast.parse(expression,
+/// mode="exec")` raises the `SyntaxError` of a text that is not Python before
+/// any reference is read (utils/expression_locations.py L107).
+fn table_references(expression: &str, table_names: &BTreeSet<String>) -> Result<BTreeSet<String>> {
+    if let Some(e) = crate::expr::python_syntax_error(expression) {
+        return Err(Error::Syntax(e));
+    }
+    extract_table_references(expression, table_names).map_err(to_err)
 }
 
 /// Map an expression parse error encountered during scanning to a synthesis

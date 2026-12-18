@@ -1,0 +1,5 @@
+{
+  "exit_code": 1,
+  "class": "SyntaxError",
+  "message": "invalid syntax. Perhaps you forgot a comma? (<unknown>, line 1)"
+}

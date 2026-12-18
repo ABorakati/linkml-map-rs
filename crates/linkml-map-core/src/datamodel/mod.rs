@@ -12,6 +12,8 @@ mod reference_strings;
 mod rust_extensions;
 
 pub use pydantic::validation_error as pydantic_validation_error;
+// gate:internal — spec loading, not part of the binding-consumed surface.
+pub use pydantic::{datetime_json, publication_date_rejected, reference_validate_publication_date};
 
 pub use rust_extensions::mark_rust_extension_fields;
 

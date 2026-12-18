@@ -32,6 +32,31 @@ pub mod stmt;
 mod syntax;
 
 pub(crate) use builtins::py_order;
+
+/// The `SyntaxError` (or `IndentationError` / `TabError`) that
+/// `ast.parse(text, mode="exec")` raises.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PySyntaxError {
+    /// The exception class name.
+    pub class: &'static str,
+    /// `exc.msg`: what a traceback's last line shows after the class.
+    pub msg: String,
+    /// `exc.lineno`.
+    pub lineno: u32,
+}
+
+impl PySyntaxError {
+    /// `str(exc)`: the message and where, `msg (<unknown>, line N)`.
+    pub fn str(&self) -> String {
+        format!("{} (<unknown>, line {})", self.msg, self.lineno)
+    }
+}
+
+/// `ast.parse(text, mode="exec")`'s exception for a text that is not Python;
+/// `None` when it parses.
+pub fn python_syntax_error(text: &str) -> Option<PySyntaxError> {
+    asteval::syntax_error(text).map(|(class, msg, lineno)| PySyntaxError { class, msg, lineno })
+}
 pub use error::{ExprError, ExprResult};
 pub use eval::{
     Bindings, DeclaredSlots, FUNCTION_NAMES, INJECTED_EVAL_NAMES, ParsedExpr, eval_expr,

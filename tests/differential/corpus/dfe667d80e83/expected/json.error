@@ -1,0 +1,5 @@
+{
+  "exit_code": 1,
+  "class": "SyntaxError",
+  "message": "cannot assign to function call here. Maybe you meant '==' instead of '='? (<unknown>, line 1)"
+}

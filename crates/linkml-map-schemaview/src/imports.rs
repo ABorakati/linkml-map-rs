@@ -27,7 +27,10 @@ use linkml_map_core::schema::imports::{
     is_absolute_path, map_import, missing_builtin_error, py_os_error, schema_source, uri_for,
 };
 
-use crate::{LoadedSchema, SlotOrder, load_schema_definition_from_str, own_prefixes, push_new};
+use crate::{
+    LoadedSchema, SlotOrder, check_schema_yaml, load_schema_definition_from_str, own_prefixes,
+    push_new,
+};
 
 /// An import that could not be loaded, with the text of the exception upstream raises
 /// (`FileNotFoundError`, `ValueError` from `Namespaces.uri_for`, ...).
@@ -155,6 +158,8 @@ impl Loader {
             },
             SchemaSource::Data(text) => return Err(ImportError(inline_data_error(&text))),
         };
+        // A YAML error is upstream's exception as it stands (`Type: str(exc)`).
+        check_schema_yaml(&text, &location).map_err(|e| ImportError(e.0))?;
         let loaded = load_schema_definition_from_str(&text)
             .map_err(|e| ImportError(format!("loading import {imp} from {location}: {e}")))?;
         let source_file = location;

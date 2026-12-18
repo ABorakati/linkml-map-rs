@@ -1,12 +1,9 @@
 //! A minimal safe wrapper around `unsafe-libyaml`'s event parser.
 //!
-//! PyYAML parses YAML with a Python scanner and parser that its optional C
-//! extension (`yaml.CSafeLoader`) replaces with libyaml; the two accept the same
-//! language. `unsafe-libyaml` is libyaml itself (a mechanical Rust translation,
-//! already in the dependency tree through `serde_yaml_ng`), so it is the closest
-//! available match for the *structure* PyYAML sees: which characters make a
-//! plain scalar, how flow collections nest, how block scalars fold. What each
-//! scalar *means* is decided afterwards by `linkml_map_core::pyyaml`.
+//! linkml-runtime loads schemas with `yaml.CSafeLoader` (`DupCheckYamlLoader`), whose
+//! scanner and parser are libyaml. `unsafe-libyaml` is libyaml itself (a mechanical Rust
+//! translation, already in the dependency tree through `serde_yaml`), so its errors are
+//! the ones upstream reports for a malformed schema ([`crate::cyaml`]).
 //!
 //! This is the only `unsafe` in the crate. The unsafe surface is the three calls
 //! below (`yaml_parser_initialize` / `yaml_parser_parse` / `yaml_parser_delete`)
@@ -24,7 +21,33 @@ use unsafe_libyaml as sys;
 
 /// A parser event (libyaml's `yaml_event_t`, copied out).
 #[derive(Debug)]
-pub(crate) enum Event {
+pub(crate) struct Event {
+    pub(crate) kind: EventKind,
+    pub(crate) start_mark: Mark,
+}
+
+/// A position (libyaml's `yaml_mark_t`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Mark {
+    pub(crate) line: usize,
+    pub(crate) column: usize,
+}
+
+/// A failed parse: libyaml's `error`, `problem*` and `context*` fields.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ParseError {
+    /// `YAML_READER_ERROR` (else a scanner or parser error).
+    pub(crate) reader: bool,
+    pub(crate) scanner: bool,
+    pub(crate) problem: String,
+    pub(crate) problem_offset: usize,
+    pub(crate) problem_value: i32,
+    pub(crate) problem_mark: Mark,
+    pub(crate) context: Option<(String, Mark)>,
+}
+
+#[derive(Debug)]
+pub(crate) enum EventKind {
     StreamStart,
     StreamEnd,
     DocumentStart,
@@ -40,11 +63,6 @@ pub(crate) enum Event {
         /// libyaml's `plain_implicit`: the implicit resolvers apply (a plain
         /// untagged scalar, or one tagged with the non-specific `!`).
         plain_implicit: bool,
-        /// Whether the scalar is written in the plain (unquoted, non-block) style.
-        plain: bool,
-        /// Where the scalar's text lies in the input, as character offsets
-        /// (libyaml's `start_mark.index..end_mark.index`).
-        span: (usize, usize),
     },
     SequenceStart {
         anchor: Option<String>,
@@ -93,7 +111,7 @@ impl<'input> Parser<'input> {
     }
 
     /// The next event; `Ok(None)` after `StreamEnd`.
-    pub(crate) fn next_event(&mut self) -> Result<Option<Event>, String> {
+    pub(crate) fn next_event(&mut self) -> Result<Option<Event>, ParseError> {
         if self.finished {
             return Ok(None);
         }
@@ -110,7 +128,7 @@ impl<'input> Parser<'input> {
             }
             let converted = convert(&*event.as_ptr());
             sys::yaml_event_delete(event.as_mut_ptr());
-            if matches!(converted, Event::StreamEnd) {
+            if matches!(converted.kind, EventKind::StreamEnd) {
                 self.finished = true;
             }
             Ok(Some(converted))
@@ -125,12 +143,11 @@ impl Drop for Parser<'_> {
     }
 }
 
-/// `problem`, `problem_mark` and `context` of a failed parse, as PyYAML-style
-/// text.
+/// The error fields of a failed parse.
 ///
 /// # Safety
 /// `parser` must be an initialised parser whose last call failed.
-unsafe fn describe_error(parser: *mut sys::yaml_parser_t) -> String {
+unsafe fn describe_error(parser: *mut sys::yaml_parser_t) -> ParseError {
     // SAFETY: per the contract, `problem` and `context` are null or valid
     // NUL-terminated strings owned by libyaml's static data.
     unsafe {
@@ -138,20 +155,22 @@ unsafe fn describe_error(parser: *mut sys::yaml_parser_t) -> String {
         let text = |p: *const std::ffi::c_char| {
             (!p.is_null()).then(|| CStr::from_ptr(p).to_string_lossy().into_owned())
         };
-        let problem = text(parser.problem).unwrap_or_else(|| "unknown error".to_owned());
-        let mark = parser.problem_mark;
-        match text(parser.context) {
-            Some(context) => format!(
-                "{context}: {problem} at line {}, column {}",
-                mark.line + 1,
-                mark.column + 1
-            ),
-            None => format!(
-                "{problem} at line {}, column {}",
-                mark.line + 1,
-                mark.column + 1
-            ),
+        ParseError {
+            reader: parser.error == sys::YAML_READER_ERROR,
+            scanner: parser.error == sys::YAML_SCANNER_ERROR,
+            problem: text(parser.problem).unwrap_or_default(),
+            problem_offset: parser.problem_offset as usize,
+            problem_value: parser.problem_value,
+            problem_mark: mark(parser.problem_mark),
+            context: text(parser.context).map(|c| (c, mark(parser.context_mark))),
         }
+    }
+}
+
+fn mark(m: sys::yaml_mark_t) -> Mark {
+    Mark {
+        line: m.line as usize,
+        column: m.column as usize,
     }
 }
 
@@ -175,13 +194,24 @@ unsafe fn optional(p: *const u8) -> Option<String> {
 /// yet deleted.
 unsafe fn convert(event: &sys::yaml_event_t) -> Event {
     // SAFETY: the union member read matches `event.type_`.
+    let kind = unsafe { convert_kind(event) };
+    Event {
+        kind,
+        start_mark: mark(event.start_mark),
+    }
+}
+
+/// # Safety
+/// As [`convert`].
+unsafe fn convert_kind(event: &sys::yaml_event_t) -> EventKind {
+    // SAFETY: the union member read matches `event.type_`.
     unsafe {
         match event.type_ {
-            sys::YAML_STREAM_START_EVENT => Event::StreamStart,
-            sys::YAML_STREAM_END_EVENT => Event::StreamEnd,
-            sys::YAML_DOCUMENT_START_EVENT => Event::DocumentStart,
-            sys::YAML_DOCUMENT_END_EVENT => Event::DocumentEnd,
-            sys::YAML_ALIAS_EVENT => Event::Alias {
+            sys::YAML_STREAM_START_EVENT => EventKind::StreamStart,
+            sys::YAML_STREAM_END_EVENT => EventKind::StreamEnd,
+            sys::YAML_DOCUMENT_START_EVENT => EventKind::DocumentStart,
+            sys::YAML_DOCUMENT_END_EVENT => EventKind::DocumentEnd,
+            sys::YAML_ALIAS_EVENT => EventKind::Alias {
                 anchor: optional(event.data.alias.anchor).unwrap_or_default(),
             },
             sys::YAML_SCALAR_EVENT => {
@@ -191,30 +221,25 @@ unsafe fn convert(event: &sys::yaml_event_t) -> Event {
                 } else {
                     std::slice::from_raw_parts(scalar.value, scalar.length as usize)
                 };
-                Event::Scalar {
+                EventKind::Scalar {
                     anchor: optional(scalar.anchor),
                     tag: optional(scalar.tag),
                     value: String::from_utf8_lossy(bytes).into_owned(),
                     plain_implicit: scalar.plain_implicit,
-                    plain: scalar.style == sys::YAML_PLAIN_SCALAR_STYLE,
-                    span: (
-                        event.start_mark.index as usize,
-                        event.end_mark.index as usize,
-                    ),
                 }
             }
-            sys::YAML_SEQUENCE_START_EVENT => Event::SequenceStart {
+            sys::YAML_SEQUENCE_START_EVENT => EventKind::SequenceStart {
                 anchor: optional(event.data.sequence_start.anchor),
                 tag: optional(event.data.sequence_start.tag),
             },
-            sys::YAML_SEQUENCE_END_EVENT => Event::SequenceEnd,
-            sys::YAML_MAPPING_START_EVENT => Event::MappingStart {
+            sys::YAML_SEQUENCE_END_EVENT => EventKind::SequenceEnd,
+            sys::YAML_MAPPING_START_EVENT => EventKind::MappingStart {
                 anchor: optional(event.data.mapping_start.anchor),
                 tag: optional(event.data.mapping_start.tag),
             },
-            sys::YAML_MAPPING_END_EVENT => Event::MappingEnd,
+            sys::YAML_MAPPING_END_EVENT => EventKind::MappingEnd,
             // `YAML_NO_EVENT` is never returned by a successful parse.
-            _ => Event::StreamEnd,
+            _ => EventKind::StreamEnd,
         }
     }
 }

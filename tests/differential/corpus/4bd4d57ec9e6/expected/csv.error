@@ -1,0 +1,5 @@
+{
+  "exit_code": 1,
+  "class": "ConstructorError",
+  "message": "Empty list elements are not allowed\n  in \"schema.yaml\", line 7, column 1"
+}

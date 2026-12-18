@@ -1,0 +1,18 @@
+id: https://example.org/src
+name: src
+prefixes:
+  linkml: https://w3id.org/linkml/
+default_prefix: src
+imports:
+- linkml:types
+classes:
+  Base:
+    slots: [zz, aa]
+  Person:
+    is_a: Base
+    attributes:
+      id:
+        identifier: true
+      name: {}
+      age:
+        range: integer

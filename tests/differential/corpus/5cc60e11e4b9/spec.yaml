@@ -1,0 +1,8 @@
+id: spec
+class_derivations:
+  Agent:
+    populated_from: Person
+    slot_derivations:
+      id: {}
+      label:
+        expr: "max(x for x in {age}, 1)"

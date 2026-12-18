@@ -12,6 +12,8 @@ linkml-map-core = { path = "../linkml-map-core" }
 schemaview = { git = "https://github.com/Kapernikov/rust-linkml-core", rev = "7bd81d586b75f03aa521591bef4ffcecf08305a9", default-features = false, features = [] }
 linkml_meta = { git = "https://github.com/Kapernikov/rust-linkml-core", rev = "7bd81d586b75f03aa521591bef4ffcecf08305a9" }
 serde_yaml = "0.9"
+# libyaml itself, for the errors `yaml.CSafeLoader` raises on a malformed schema (`src/cyaml.rs`).
+unsafe-libyaml = "0.2"
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 anyhow = { workspace = true }

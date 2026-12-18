@@ -16,7 +16,6 @@ indexmap = { workspace = true }
 log = { workspace = true }
 
 linkml-map-duckdb = { path = "../linkml-map-duckdb", optional = true }
-unsafe-libyaml = "0.2"
 
 [features]
 # Parquet and DuckDB output via DuckDB (compiles DuckDB; off by default).

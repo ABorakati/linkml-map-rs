@@ -3064,8 +3064,7 @@ impl<'s> ObjectTransformer<'s> {
                     .map_err(|e| slot_err(e.to_string()))
             }
             Some(SerializationSyntaxType::Yaml) => {
-                // PARITY (approximate): `yaml.safe_load(v)`. serde_yaml_ng reads
-                // YAML 1.2 scalars where PyYAML reads 1.1 (`yes`, `017`, ...).
+                // `yaml.safe_load(v)` of a `str` (YAML 1.1 scalars: `yes`, `017`, ...).
                 // PARITY: PyYAML reads anything but a string as a stream, so a
                 // non-string raises (`'dict' object has no attribute 'read'`).
                 let Value::Str(sv) = &v else {
@@ -3074,7 +3073,12 @@ impl<'s> ObjectTransformer<'s> {
                         value_type_name(&v)
                     )));
                 };
-                serde_yaml_ng::from_str::<Value>(sv).map_err(|e| slot_err(e.to_string()))
+                // `_slot_error_context` wraps whatever `safe_load` raises as
+                // `TransformationError(str(exc))`.
+                crate::pyyaml::safe_load(sv, crate::pyyaml::YamlSource::Str).map_err(|e| {
+                    let text = e.to_string();
+                    slot_err(crate::pyfmt::split_py_exception(&text).1.to_owned())
+                })
             }
             // PARITY: `f"Unknown syntax: {syntax}"` prints the enum's text, `TURTLE`.
             Some(SerializationSyntaxType::Turtle) => {

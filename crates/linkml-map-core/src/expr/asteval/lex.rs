@@ -69,6 +69,9 @@ const OPS2: [&str; 19] = [
     "//", "<<", ">>",
 ];
 const OPS1: &str = "+-*/%@&|^~<>()[]{},:.;=";
+/// ASCII characters CPython's tokenizer passes to the parser as operators of
+/// their own, which no grammar rule accepts.
+const STRAY: &str = "$?!`";
 
 /// `str.isidentifier`-style start character.
 pub(crate) fn is_id_start(c: char) -> bool {
@@ -108,7 +111,17 @@ struct Lexer {
     line_start: usize,
     out: Vec<Token>,
     indents: Vec<(usize, usize)>,
-    parens: Vec<char>,
+    /// Open brackets and the line each opened on.
+    parens: Vec<(char, u32)>,
+    /// [`tokenize_full`]: an ASCII character no token starts with (`$`, `?`,
+    /// `!`, a backquote) is an operator token the parser refuses, as in
+    /// CPython, rather than a tokenizer error; and the end of input inside
+    /// brackets ends the token list instead of failing.
+    lenient: bool,
+    /// The innermost bracket still open at the end of input (lenient mode).
+    unclosed: Option<(char, u32)>,
+    /// The line the token being read started on.
+    tok_line: u32,
 }
 
 /// Python's universal-newline translation (`\r\n` and `\r` become `\n`).
@@ -121,6 +134,89 @@ pub(crate) fn translate_newlines(src: &str) -> String {
 
 /// Tokenize a (newline-translated) source text.
 pub(crate) fn tokenize(src: &str) -> PResult<Vec<Token>> {
+    tokenize_with(src)
+}
+
+/// The tokens of a whole text as CPython's tokenizer would hand them to its
+/// parser, for [`super::parse::syntax_error_message`].
+pub(crate) struct FullTokens {
+    /// The tokens up to the end of input or the tokenizer error, then
+    /// [`Tok::End`] standing in for the end or the error.
+    pub toks: Vec<Token>,
+    /// The innermost bracket open (and the line it opened on) when the
+    /// tokens stop.
+    pub unclosed: Option<(char, u32)>,
+    /// The tokenizer error the tokens stop at, if any, its line, and whether CPython
+    /// raises it as it scans (`true`: a bad literal, an unterminated string,
+    /// an unmatched bracket, ...) rather than leaving it to the parser to
+    /// report when it reads that far (`false`: indentation errors, a stray
+    /// line continuation).
+    pub error: Option<(String, u32, bool)>,
+}
+
+/// Tokenize the whole of `src` for error reporting: an ASCII character no
+/// token starts with is an operator token, the end of input inside brackets
+/// or a tokenizer error ends the tokens. `Err` is an error raised before any
+/// token is read.
+pub(crate) fn tokenize_full(src: &str) -> PResult<FullTokens> {
+    let mut chars = Vec::with_capacity(src.len());
+    let mut offs = Vec::with_capacity(src.len() + 1);
+    for (o, c) in src.char_indices() {
+        chars.push(c);
+        offs.push(o);
+    }
+    offs.push(src.len());
+    if src.contains('\0') {
+        return Err("source code string cannot contain null bytes".into());
+    }
+    let mut lx = Lexer {
+        chars,
+        offs,
+        i: 0,
+        line: 1,
+        line_start: 0,
+        out: Vec::new(),
+        indents: vec![(0, 0)],
+        parens: Vec::new(),
+        lenient: true,
+        unclosed: None,
+        tok_line: 1,
+    };
+    let error = match lx.run() {
+        Ok(()) => None,
+        Err(msg) => {
+            lx.unclosed = lx.parens.last().copied();
+            let (i, line, lo) = (lx.i.min(lx.chars.len()), lx.line, lx.line_start);
+            lx.push(Tok::End, i, line, lo);
+            let indentation = matches!(
+                msg.as_str(),
+                "unindent does not match any outer indentation level"
+                    | "inconsistent use of tabs and spaces in indentation"
+                    | "too many levels of indentation"
+            );
+            // PARITY: an error inside an f-string is raised in the tokenizer's
+            // f-string mode, which CPython does not let override a parser
+            // error found earlier.
+            let soft = indentation
+                || msg.starts_with("f-string")
+                || msg.contains("f-string literal")
+                || matches!(
+                    msg.as_str(),
+                    "unexpected character after line continuation character"
+                        | "unexpected EOF while parsing"
+                );
+            let line = if indentation { lx.line } else { lx.tok_line };
+            Some((msg, line, !soft))
+        }
+    };
+    Ok(FullTokens {
+        toks: lx.out,
+        unclosed: lx.unclosed,
+        error,
+    })
+}
+
+fn tokenize_with(src: &str) -> PResult<Vec<Token>> {
     if src.contains('\0') {
         return Err("source code string cannot contain null bytes".into());
     }
@@ -140,6 +236,9 @@ pub(crate) fn tokenize(src: &str) -> PResult<Vec<Token>> {
         out: Vec::new(),
         indents: vec![(0, 0)],
         parens: Vec::new(),
+        lenient: false,
+        unclosed: None,
+        tok_line: 1,
     };
     lx.run()?;
     Ok(lx.out)
@@ -261,6 +360,7 @@ impl Lexer {
             }
             let Some(c) = self.peek(0) else { break };
             let (start_i, line, lo) = (self.i, self.line, self.line_start);
+            self.tok_line = line;
             match c {
                 '#' => {
                     while !matches!(self.peek(0), None | Some('\n')) {
@@ -361,10 +461,10 @@ impl Lexer {
                             if self.parens.len() >= MAX_LEVEL {
                                 return Err("too many nested parentheses".into());
                             }
-                            self.parens.push(op.chars().next().expect("op"));
+                            self.parens.push((op.chars().next().expect("op"), line));
                         }
                         ")" | "]" | "}" => {
-                            let Some(open) = self.parens.pop() else {
+                            let Some((open, open_line)) = self.parens.pop() else {
                                 return Err(format!("unmatched '{op}'"));
                             };
                             let want = match open {
@@ -373,8 +473,13 @@ impl Lexer {
                                 _ => '}',
                             };
                             if !op.starts_with(want) {
+                                let on = if open_line == line {
+                                    String::new()
+                                } else {
+                                    format!(" on line {open_line}")
+                                };
                                 return Err(format!(
-                                    "closing parenthesis '{op}' does not match opening parenthesis '{open}'"
+                                    "closing parenthesis '{op}' does not match opening parenthesis '{open}'{on}"
                                 ));
                             }
                         }
@@ -386,13 +491,28 @@ impl Lexer {
             }
         }
         // End of input.
-        if let Some(open) = self.parens.last() {
-            return Err(format!("'{open}' was never closed"));
+        if let Some(&(open, line)) = self.parens.last() {
+            if !self.lenient {
+                return Err(format!("'{open}' was never closed"));
+            }
+            // CPython's tokenizer hands the parser an error token here; the
+            // parser decides whether that is the error to report.
+            self.unclosed = Some((open, line));
+            let (i, end_line, lo) = (self.chars.len(), self.line, self.line_start);
+            self.push(Tok::End, i, end_line, lo);
+            return Ok(());
         }
         let (i, line, lo) = (self.chars.len(), self.line, self.line_start);
         if line_has_tokens {
             self.push(Tok::Newline, i, line, lo);
         }
+        // CPython places the dedents and end marker on the last line of the
+        // text (the one a final newline ends), where its errors there point.
+        let line = if self.lenient && self.chars.last() == Some(&'\n') {
+            line.saturating_sub(1).max(1)
+        } else {
+            line
+        };
         while self.indents.len() > 1 {
             self.indents.pop();
             self.push(Tok::Dedent, i, line, lo);
@@ -422,13 +542,19 @@ impl Lexer {
             self.i += 1;
             return Ok(&OPS1[pos..pos + 1]);
         }
+        if self.lenient
+            && let Some(pos) = STRAY.find(c)
+        {
+            self.i += 1;
+            return Ok(&STRAY[pos..pos + 1]);
+        }
         if c.is_control() || c.is_whitespace() {
             Err(format!(
                 "invalid non-printable character U+{:04X}",
                 c as u32
             ))
         } else {
-            Err(format!("invalid character '{c}'"))
+            Err(format!("invalid character '{c}' (U+{:04X})", c as u32))
         }
     }
 
@@ -601,7 +727,32 @@ impl Lexer {
         let triple = self.peek(1) == Some(q) && self.peek(2) == Some(q);
         self.i += if triple { 3 } else { 1 };
         let body_start = self.i;
-        let end = scan_string_body(&self.chars, self.i, q, triple, fstring, raw)?;
+        let end = scan_string_body(&self.chars, self.i, q, triple, fstring, raw).map_err(
+            |(msg, at)| {
+                if !msg.starts_with("unterminated") {
+                    return msg;
+                }
+                // Since 3.12 an f-string is tokenized piecewise and its own
+                // unterminated-literal message names it.
+                let msg = if fstring {
+                    msg.replace("string literal", "f-string literal")
+                } else {
+                    msg
+                };
+                // CPython names the line its tokenizer is on: that of the
+                // newline ending a one-line string, or of the last character
+                // of the text for a string the end of input cuts off.
+                let mut upto = at.min(self.chars.len());
+                if upto == self.chars.len() && self.chars.last() == Some(&'\n') {
+                    upto -= 1;
+                }
+                let lines = self.chars[self.i..upto]
+                    .iter()
+                    .filter(|&&c| c == '\n')
+                    .count();
+                format!("{msg} (detected at line {})", self.line as usize + lines)
+            },
+        )?;
         let body: String = self.chars[body_start..end].iter().collect();
         for c in body.chars().filter(|&c| c == '\n') {
             let _ = c;
@@ -622,6 +773,10 @@ impl Lexer {
 }
 
 /// Find the index of the closing quote of a string body starting at `i`.
+/// An error while scanning a string body: the message and the index of the
+/// character at which it was detected.
+type ScanResult = Result<usize, (String, usize)>;
+
 fn scan_string_body(
     chars: &[char],
     mut i: usize,
@@ -629,7 +784,7 @@ fn scan_string_body(
     triple: bool,
     fstring: bool,
     raw: bool,
-) -> PResult<usize> {
+) -> ScanResult {
     let n = chars.len();
     while i < n {
         let c = chars[i];
@@ -661,7 +816,7 @@ fn scan_string_body(
             continue;
         }
         if c == '\n' && !triple {
-            return Err("unterminated string literal".into());
+            return Err(("unterminated string literal".into(), i));
         }
         if fstring && c == '{' {
             if chars.get(i + 1) == Some(&'{') {
@@ -673,16 +828,17 @@ fn scan_string_body(
         }
         i += 1;
     }
-    Err(if triple {
-        "unterminated triple-quoted string literal".into()
+    let msg = if triple {
+        "unterminated triple-quoted string literal"
     } else {
-        "unterminated string literal".into()
-    })
+        "unterminated string literal"
+    };
+    Err((msg.into(), n))
 }
 
 /// Scan an f-string replacement field starting after its `{`; returns the
 /// index just past the closing `}`.
-fn scan_field(chars: &[char], mut i: usize, triple: bool, raw: bool) -> PResult<usize> {
+fn scan_field(chars: &[char], mut i: usize, triple: bool, raw: bool) -> ScanResult {
     let n = chars.len();
     let mut stack: Vec<char> = Vec::new();
     while i < n {
@@ -730,7 +886,10 @@ fn scan_field(chars: &[char], mut i: usize, triple: bool, raw: bool) -> PResult<
             '\\' => {
                 if stack.is_empty() && !raw {
                     // A backslash in the expression part.
-                    return Err("f-string expression part cannot include a backslash".into());
+                    return Err((
+                        "f-string expression part cannot include a backslash".into(),
+                        i,
+                    ));
                 }
                 i += 2;
             }
@@ -750,7 +909,9 @@ fn scan_field(chars: &[char], mut i: usize, triple: bool, raw: bool) -> PResult<
                             i = scan_field(chars, i + 1, triple, raw)?;
                         }
                         '}' => return Ok(i + 1),
-                        '\n' if !triple => return Err("unterminated string literal".into()),
+                        '\n' if !triple => {
+                            return Err(("unterminated string literal".into(), i));
+                        }
                         _ => i += 1,
                     }
                 }
@@ -758,5 +919,5 @@ fn scan_field(chars: &[char], mut i: usize, triple: bool, raw: bool) -> PResult<
             _ => i += 1,
         }
     }
-    Err("f-string: expecting '}'".into())
+    Err(("f-string: expecting '}'".into(), n))
 }

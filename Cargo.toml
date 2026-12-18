@@ -41,3 +41,7 @@ num-bigint = "0.5"
 num-complex = "0.4"
 num-integer = "0.1"
 num-traits = "0.2"
+# The date and datetime parser pydantic-core validates `date` fields with (see
+# `linkml_map_core::datamodel::pydantic`). 0.18, not 0.19: pinned pydantic-core 2.50 rejects a
+# timezone with seconds (`+01:00:00`), which 0.19 parses.
+speedate = "0.18"

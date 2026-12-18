@@ -28,18 +28,21 @@ def canon(v):
     if isinstance(v, dict): return "{" + ",".join(s(key(k)) + ":" + canon(x) for k, x in v.items()) + "}"
     raise yaml.YAMLError("unsupported " + type(v).__name__)
 
+MESSAGES = bool(os.environ.get("YAML_CANON_MESSAGES"))
+
+
 def py(path):
     try:
         with open(path) as f:
-            docs = list(yaml.safe_load_all(f))
+            docs = list(yaml.safe_load_all(f.read() if os.environ.get("YAML_CANON_STR") else f))
         out = " || ".join(canon(d) for d in docs)
         return out if docs else "null"
-    except yaml.YAMLError:
-        return "ERR_YAML"
+    except yaml.YAMLError as e:
+        return "ERR_YAML " + s(f"{type(e).__name__}: {e}") if MESSAGES else "ERR_YAML"
     except UnicodeDecodeError:
         return "ERR_READ"
-    except Exception:
-        return "ERR_VALUE"
+    except Exception as e:
+        return "ERR_VALUE " + s(f"{type(e).__name__}: {e}") if MESSAGES else "ERR_VALUE"
 
 def main(corpus_dir, binary):
     files = sorted(os.listdir(corpus_dir))

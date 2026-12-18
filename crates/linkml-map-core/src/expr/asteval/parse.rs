@@ -7,12 +7,15 @@
 //! f-string syntax, and so on. Errors carry only a message: `asteval` turns
 //! every one into a silent `None`.
 
+use std::cell::Cell;
 use std::sync::Arc;
 
 use linkml_map_verified::parser_depth::DepthTracker;
 
 use super::ast::*;
-use super::lex::{Num, PResult, StrTok, Tok, Token, tokenize, translate_newlines};
+use super::lex::{
+    FullTokens, Num, PResult, StrTok, Tok, Token, tokenize, tokenize_full, translate_newlines,
+};
 
 const STACK_OVERFLOW: &str = "parser stack overflow";
 
@@ -57,14 +60,7 @@ pub(crate) struct Parsed {
 pub(crate) fn parse_module(text: &str) -> PResult<Parsed> {
     let source = translate_newlines(text);
     let toks = tokenize(&source)?;
-    let mut p = Parser {
-        toks,
-        pos: 0,
-        depth: DepthTracker::new(MAX_DEPTH),
-        spans: Vec::new(),
-        last_value_span: None,
-        first: None,
-    };
+    let mut p = Parser::new(toks);
     let body = p.statements(false)?;
     if !matches!(p.peek(), Tok::End) {
         return Err("invalid syntax".into());
@@ -79,20 +75,242 @@ pub(crate) fn parse_module(text: &str) -> PResult<Parsed> {
     })
 }
 
+/// The message and line number of the `SyntaxError` (or `IndentationError`)
+/// that `ast.parse(text)` raises, `None` when the text parses.
+///
+/// CPython's parser reads tokens on demand, so a tokenizer error is reported
+/// when the parser reaches it, and reaching the end of input inside brackets
+/// is `'(' was never closed`. A parser failure short of either makes it
+/// re-parse with its error rules (`invalid_*`) for a specific message, else
+/// `invalid syntax` (or `unexpected indent` at an indent); except for the
+/// latter it then tokenizes the rest of the text, and a tokenizer error found
+/// there, or a bracket still open at the end that was opened on an earlier
+/// line than the error, is reported instead.
+pub(crate) fn syntax_error_message(text: &str) -> Option<(String, u32)> {
+    let source = translate_newlines(text);
+    let FullTokens {
+        toks,
+        unclosed,
+        error,
+    } = match tokenize_full(&source) {
+        Ok(t) => t,
+        Err(e) => return Some((e, 1)),
+    };
+    let end = toks.len() - 1;
+    let never_closed = |(open, line): (char, u32)| (format!("'{open}' was never closed"), line);
+    // What reading the last token (the end of input, or the tokenizer
+    // error) raises, if anything.
+    let at_end = match (&error, unclosed) {
+        (Some((msg, _, _)), Some(u)) if msg == "unexpected EOF while parsing" => {
+            Some(never_closed(u))
+        }
+        (Some((msg, line, _)), _) => Some((msg.clone(), *line)),
+        (None, Some(u)) => Some(never_closed(u)),
+        (None, None) => None,
+    };
+    let mut levels = Vec::with_capacity(toks.len());
+    let mut level = 0usize;
+    for t in &toks {
+        match t.tok {
+            Tok::Op("(" | "[" | "{") => level += 1,
+            Tok::Op(")" | "]" | "}") => level = level.saturating_sub(1),
+            _ => {}
+        }
+        levels.push(level);
+    }
+    let mut p = Parser::new(toks);
+    p.expr_starts = Some(Vec::new());
+    let r = p.statements(false);
+    let far = p.far.get();
+    if far >= end
+        && let Some(m) = at_end
+    {
+        return Some(m);
+    }
+    let msg = match r {
+        Ok(_) => return None,
+        Err(e) => e,
+    };
+    let far_line = p.toks[far].line;
+    if matches!(p.toks[far].tok, Tok::Indent) {
+        return Some(("unexpected indent".to_owned(), far_line));
+    }
+    let mut found = (cpython_message(msg), far_line);
+    if found.0 == "invalid syntax" {
+        let starts = p.expr_starts.take().unwrap_or_default();
+        let mut toks = std::mem::take(&mut p.toks);
+        let mut seen = std::collections::BTreeSet::new();
+        for (i, kind) in starts {
+            if !seen.insert((i, kind)) {
+                continue;
+            }
+            let probe = match kind {
+                Start::Expr => {
+                    probe_invalid_expression(&mut toks, &levels, i, end, at_end.is_some())
+                }
+                _ => probe_other(&mut toks, i, kind, end, at_end.is_some()),
+            };
+            match probe {
+                Probe::Nothing => {}
+                Probe::Message(m) => {
+                    found = (m, toks[i].line);
+                    break;
+                }
+                Probe::ReachedEnd => return at_end,
+            }
+        }
+    }
+    // The rest of the text, tokenized after the parser gave up.
+    match (&error, unclosed) {
+        (Some((e, line, true)), _) => Some((e.clone(), *line)),
+        (_, Some(u)) if far_line > u.1 => Some(never_closed(u)),
+        _ => Some(found),
+    }
+}
+
+/// What one probe of CPython's error rules at a token found.
+enum Probe {
+    Nothing,
+    Message(String),
+    /// The probe read the last token, whose reading raises.
+    ReachedEnd,
+}
+
+/// Run `f` on a parser over `toks` positioned at `pos`: its result, where it
+/// stopped and how far it looked.
+fn sub_parse<T>(
+    toks: &mut Vec<Token>,
+    pos: usize,
+    f: impl FnOnce(&mut Parser) -> PResult<T>,
+) -> (PResult<T>, usize, usize) {
+    let mut p = Parser::new(std::mem::take(toks));
+    p.pos = pos;
+    p.far.set(pos);
+    let r = f(&mut p);
+    let out = (r, p.pos, p.far.get());
+    *toks = p.toks;
+    out
+}
+
+/// CPython's `invalid_expression` and `invalid_legacy_expression` rules at a
+/// token where the parser tried an `expression`:
+///
+/// ```text
+/// invalid_expression:
+///    | !(NAME STRING | SOFT_KEYWORD) a=disjunction b=expression_without_invalid
+///        -> "invalid syntax. Perhaps you forgot a comma?" inside brackets
+///    | a=disjunction 'if' b=disjunction !('else'|':')
+///        -> "expected 'else' after 'if' expression"
+/// invalid_legacy_expression: a=NAME !'(' b=star_expressions
+///        -> "Missing parentheses in call to 'print'. Did you mean print(...)?"
+/// ```
+fn probe_invalid_expression(
+    toks: &mut Vec<Token>,
+    levels: &[usize],
+    i: usize,
+    end: usize,
+    end_raises: bool,
+) -> Probe {
+    let reached = |far: usize| end_raises && far >= end;
+    let name_at = |toks: &[Token], k: usize| -> Option<String> {
+        match &toks.get(k)?.tok {
+            Tok::Name(n) if !is_keyword(n) => Some(n.clone()),
+            Tok::KwName(n) => Some(n.clone()),
+            _ => None,
+        }
+    };
+    let legacy = |n: &Option<String>| matches!(n.as_deref(), Some("print" | "exec"));
+    let first = name_at(toks, i);
+    let excluded = (first.is_some()
+        && matches!(toks.get(i + 1).map(|t| &t.tok), Some(Tok::Str(_))))
+        || matches!(first.as_deref(), Some("match" | "case" | "_" | "type"));
+    let (a, j, far) = sub_parse(toks, i, |p| p.disjunction());
+    if reached(far) {
+        return Probe::ReachedEnd;
+    }
+    if let Ok(a) = a {
+        if !excluded {
+            let (b, k, far) = sub_parse(toks, j, |p| p.expression());
+            if reached(far) {
+                return Probe::ReachedEnd;
+            }
+            let a_legacy = matches!(&a, Expr::Name(n, _) if n == "print" || n == "exec");
+            if b.is_ok() && !a_legacy && levels[k.saturating_sub(1)] > 0 {
+                return Probe::Message("invalid syntax. Perhaps you forgot a comma?".into());
+            }
+        }
+        if matches!(&toks[j].tok, Tok::Name(n) if n == "if") {
+            let (c, k, far) = sub_parse(toks, j + 1, |p| p.disjunction());
+            if reached(far) {
+                return Probe::ReachedEnd;
+            }
+            let else_or_colon = matches!(&toks[k].tok, Tok::Name(n) if n == "else")
+                || matches!(&toks[k].tok, Tok::Op(":"));
+            if c.is_ok() && !else_or_colon {
+                return Probe::Message("expected 'else' after 'if' expression".into());
+            }
+        }
+    }
+    if legacy(&first) && !matches!(toks.get(i + 1).map(|t| &t.tok), Some(Tok::Op("("))) {
+        let (b, _, far) = sub_parse(toks, i + 1, |p| p.star_expressions());
+        if reached(far) {
+            return Probe::ReachedEnd;
+        }
+        if b.is_ok() {
+            let n = first.unwrap_or_default();
+            return Probe::Message(format!(
+                "Missing parentheses in call to '{n}'. Did you mean {n}(...)?"
+            ));
+        }
+    }
+    Probe::Nothing
+}
+
+/// CPython's error rules at a [`Start`] other than [`Start::Expr`].
+fn probe_other(
+    toks: &mut Vec<Token>,
+    i: usize,
+    kind: Start,
+    end: usize,
+    end_raises: bool,
+) -> Probe {
+    let (r, _, far) = sub_parse(toks, i, |p| -> PResult<Option<String>> {
+        Ok(match kind {
+            Start::Named => p.invalid_named_expression(i),
+            Start::Arg => p.invalid_kwarg(i),
+            Start::Star => p.invalid_star(i),
+            Start::DictKey(later) => p.invalid_kvpair(i, later),
+            Start::Expr => None,
+        })
+    });
+    if end_raises && far >= end {
+        return Probe::ReachedEnd;
+    }
+    match r {
+        Ok(Some(m)) => Probe::Message(m),
+        _ => Probe::Nothing,
+    }
+}
+
+/// The CPython wording of a parser error: this parser's messages that name
+/// the token it wanted are CPython's generic `invalid syntax`.
+fn cpython_message(msg: String) -> String {
+    if msg.starts_with("invalid syntax:") {
+        "invalid syntax".to_owned()
+    } else if msg == "unexpected dedent" {
+        "unexpected unindent".to_owned()
+    } else {
+        msg
+    }
+}
+
 /// `ast.parse(text, mode="eval")` succeeds: `expressions NEWLINE* ENDMARKER`.
 pub(crate) fn parses_as_expression(text: &str) -> bool {
     let source = translate_newlines(text);
     let Ok(toks) = tokenize(&source) else {
         return false;
     };
-    let mut p = Parser {
-        toks,
-        pos: 0,
-        depth: DepthTracker::new(MAX_DEPTH),
-        spans: Vec::new(),
-        last_value_span: None,
-        first: None,
-    };
+    let mut p = Parser::new(toks);
     let r = (|| -> PResult<()> {
         p.expression()?;
         while p.eat_op(",") {
@@ -120,14 +338,7 @@ pub(crate) fn parses_as_expression(text: &str) -> bool {
 fn parse_field_expr(text: &str) -> PResult<Expr> {
     let wrapped = format!("({text})");
     let toks = tokenize(&wrapped)?;
-    let mut p = Parser {
-        toks,
-        pos: 0,
-        depth: DepthTracker::new(MAX_DEPTH),
-        spans: Vec::new(),
-        last_value_span: None,
-        first: None,
-    };
+    let mut p = Parser::new(toks);
     let e = p.star_expressions_or_yield()?;
     p.eat_newline_opt();
     if !matches!(p.peek(), Tok::End) {
@@ -149,6 +360,28 @@ struct Parser {
     /// What the first statement was: its kind and (for `Expr`/`Assign`) the
     /// span of its value.
     first: Option<(&'static str, Option<(usize, usize)>)>,
+    /// The furthest token looked at: where CPython's parser, which reads
+    /// tokens on demand, reports a generic syntax error.
+    far: Cell<usize>,
+    /// Where CPython's error rules would be tried, in order, when recording
+    /// for [`syntax_error_message`].
+    expr_starts: Option<Vec<(usize, Start)>>,
+}
+
+/// The kind of place a [`Parser::expr_starts`] entry records, which decides
+/// the error rules CPython's second pass tries there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Start {
+    /// `named_expression`: `invalid_named_expression`.
+    Named,
+    /// `expression`: `invalid_expression`, `invalid_legacy_expression`.
+    Expr,
+    /// A call argument: `invalid_kwarg`, `invalid_starred_expression`.
+    Arg,
+    /// A `*` in a `star_named_expression`.
+    Star,
+    /// A dictionary key; `true` after the first pair.
+    DictKey(bool),
 }
 
 const KEYWORDS: [&str; 35] = [
@@ -177,14 +410,29 @@ fn err<T>(msg: &str) -> PResult<T> {
 }
 
 impl Parser {
+    fn new(toks: Vec<Token>) -> Self {
+        Parser {
+            toks,
+            pos: 0,
+            depth: DepthTracker::new(MAX_DEPTH),
+            spans: Vec::new(),
+            last_value_span: None,
+            first: None,
+            far: Cell::new(0),
+            expr_starts: None,
+        }
+    }
+
     // --- token helpers ----------------------------------------------------
 
     fn peek(&self) -> &Tok {
+        self.far.set(self.far.get().max(self.pos));
         &self.toks[self.pos].tok
     }
 
     fn peek_at(&self, k: usize) -> &Tok {
         let i = (self.pos + k).min(self.toks.len() - 1);
+        self.far.set(self.far.get().max(i));
         &self.toks[i].tok
     }
 
@@ -394,12 +642,30 @@ impl Parser {
         }
     }
 
-    fn block(&mut self) -> PResult<Vec<Stmt>> {
-        self.expect_op(":")?;
+    /// The line of the next token (a compound statement's keyword).
+    fn line(&self) -> u32 {
+        self.toks[self.pos].line
+    }
+
+    /// The `:` and block of a compound statement: `what` names it as
+    /// CPython's `expected an indented block after ...` does, `line` is the
+    /// line of its keyword, and `forced` marks the headers whose `:` is a
+    /// forced token (`&&':'`), missing which is `expected ':'` whatever
+    /// follows; for the others that is only so at the end of the line.
+    fn block(&mut self, what: &str, line: u32, forced: bool) -> PResult<Vec<Stmt>> {
+        if !self.eat_op(":") {
+            return if forced || matches!(self.peek(), Tok::Newline) {
+                err("expected ':'")
+            } else {
+                err("invalid syntax")
+            };
+        }
         if matches!(self.peek(), Tok::Newline) {
             self.advance();
             if !matches!(self.peek(), Tok::Indent) {
-                return err("expected an indented block");
+                return Err(format!(
+                    "expected an indented block after {what} on line {line}"
+                ));
             }
             self.advance();
             let body = self.statements(true)?;
@@ -531,7 +797,14 @@ impl Parser {
             let mut cur_start = first;
             let mut vspan = None;
             while self.is_op("=") {
-                check_target(&cur, Ctx::Store)?;
+                if let Err(e) = check_target(&cur, Ctx::Store) {
+                    if targets.is_empty()
+                        && let Some(m) = self.invalid_named_assignment(first)
+                    {
+                        return Err(m);
+                    }
+                    return Err(e);
+                }
                 if !matches!(cur, Expr::Name(..)) {
                     self.record_span_range(cur_start, self.pos - 1);
                 }
@@ -552,7 +825,12 @@ impl Parser {
             // single_target: Name / Attribute / Subscript
             match &lhs {
                 Expr::Name(..) | Expr::Attribute(..) | Expr::Subscript(..) => {}
-                _ => return err("illegal expression for augmented assignment"),
+                other => {
+                    return Err(format!(
+                        "'{}' is an illegal expression for augmented assignment",
+                        expr_name(other)
+                    ));
+                }
             }
             self.record_span_range(first, self.pos);
             self.advance();
@@ -564,14 +842,18 @@ impl Parser {
         }
         if self.is_op(":") {
             // Annotated assignment.
-            match &lhs {
-                Expr::Name(..) | Expr::Attribute(..) | Expr::Subscript(..) => {}
-                Expr::Tuple(_) => return err("only single target (not tuple) can be annotated"),
-                Expr::List(_) => return err("only single target (not list) can be annotated"),
-                _ => return err("illegal target for annotation"),
-            }
+            let bad = match &lhs {
+                Expr::Name(..) | Expr::Attribute(..) | Expr::Subscript(..) => None,
+                Expr::Tuple(_) => Some("only single target (not tuple) can be annotated"),
+                Expr::List(_) => Some("only single target (not list) can be annotated"),
+                _ => Some("illegal target for annotation"),
+            };
             self.advance();
+            // CPython's rules for these errors need the annotation to parse.
             self.expression()?;
+            if let Some(m) = bad {
+                return err(m);
+            }
             if self.eat_op("=") {
                 self.star_expressions_or_yield()?;
             }
@@ -583,6 +865,173 @@ impl Parser {
     }
 
     /// Record the span of tokens `from..to` (exclusive of `to`).
+    /// CPython's `invalid_named_expression` alternatives that its second pass
+    /// tries on a statement whose first assignment target is invalid, at the
+    /// statement start and after each top-level comma before the `=`:
+    ///
+    /// ```text
+    /// | a=NAME '=' b=bitwise_or !('='|':=')
+    ///     -> "invalid syntax. Maybe you meant '==' or ':=' instead of '='?"
+    /// | !(list|tuple|genexp|'True'|'None'|'False') a=bitwise_or b='=' bitwise_or !('='|':=')
+    ///     -> "cannot assign to %s here. Maybe you meant '==' instead of '='?"
+    /// ```
+    fn invalid_named_assignment(&mut self, first: usize) -> Option<String> {
+        let eq = self.pos;
+        let mut starts = vec![first];
+        let mut depth = 0usize;
+        for k in first..eq {
+            match self.toks[k].tok {
+                Tok::Op("(" | "[" | "{") => depth += 1,
+                Tok::Op(")" | "]" | "}") => depth = depth.saturating_sub(1),
+                Tok::Op(",") if depth == 0 => starts.push(k + 1),
+                _ => {}
+            }
+        }
+        let saved = self.pos;
+        let mut found = None;
+        for s in starts {
+            if let Some(m) = self.named_assignment_at(s) {
+                found = Some(m);
+                break;
+            }
+        }
+        self.pos = saved;
+        found
+    }
+
+    /// One [`Self::invalid_named_assignment`] probe at token `s`.
+    fn named_assignment_at(&mut self, s: usize) -> Option<String> {
+        // `b=bitwise_or !('='|':=')` from token `k`.
+        let rhs_ok = |p: &mut Self, k: usize| -> bool {
+            p.pos = k;
+            p.bitwise_or().is_ok() && !p.is_op("=") && !p.is_op(":=")
+        };
+        if ident(&self.toks[s].tok).is_some()
+            && matches!(self.toks.get(s + 1).map(|t| &t.tok), Some(Tok::Op("=")))
+            && rhs_ok(self, s + 2)
+        {
+            return Some("invalid syntax. Maybe you meant '==' or ':=' instead of '='?".into());
+        }
+        // The lookahead `!(list|tuple|genexp|'True'|'None'|'False')`.
+        self.pos = s;
+        let excluded = match &self.toks[s].tok {
+            Tok::Name(n) => matches!(n.as_str(), "True" | "None" | "False"),
+            Tok::Op("[") => matches!(self.atom(), Ok(Expr::List(_))),
+            Tok::Op("(") => matches!(
+                self.atom(),
+                Ok(Expr::Tuple(_) | Expr::Unsupported("GeneratorExp"))
+            ),
+            _ => false,
+        };
+        if excluded {
+            return None;
+        }
+        self.pos = s;
+        let a = self.bitwise_or().ok()?;
+        if !self.is_op("=") {
+            return None;
+        }
+        let eq = self.pos;
+        rhs_ok(self, eq + 1).then(|| {
+            format!(
+                "cannot assign to {} here. Maybe you meant '==' instead of '='?",
+                expr_name(&a)
+            )
+        })
+    }
+
+    /// `invalid_named_expression` at token `s` (all three alternatives).
+    fn invalid_named_expression(&mut self, s: usize) -> Option<String> {
+        self.pos = s;
+        if let Ok(a) = self.expression()
+            && self.eat_op(":=")
+            && self.expression().is_ok()
+        {
+            return Some(format!(
+                "cannot use assignment expressions with {}",
+                expr_name(&a)
+            ));
+        }
+        self.named_assignment_at(s)
+    }
+
+    /// `invalid_kwarg` and `invalid_starred_expression` at a call argument.
+    fn invalid_kwarg(&mut self, s: usize) -> Option<String> {
+        let tok = |p: &Self, k: usize| p.toks.get(k).map(|t| t.tok.clone());
+        let is = |t: Option<Tok>, op: &str| matches!(t, Some(Tok::Op(o)) if o == op);
+        if let Some(Tok::Name(n)) = tok(self, s)
+            && matches!(n.as_str(), "True" | "False" | "None")
+            && is(tok(self, s + 1), "=")
+        {
+            return Some(format!("cannot assign to {n}"));
+        }
+        let name_eq = ident(&self.toks[s].tok).is_some() && is(tok(self, s + 1), "=");
+        if name_eq {
+            if is(tok(self, s + 2), ",") || is(tok(self, s + 2), ")") {
+                return Some("expected argument value expression".into());
+            }
+            self.pos = s + 2;
+            if self.expression().is_ok()
+                && (self.is_kw("for") || (self.is_kw("async") && self.is_kw_at(1, "for")))
+                && self.comp_clauses().is_ok()
+            {
+                return Some("invalid syntax. Maybe you meant '==' or ':=' instead of '='?".into());
+            }
+        } else {
+            self.pos = s;
+            if self.expression().is_ok() && self.is_op("=") {
+                return Some(
+                    "expression cannot contain assignment, perhaps you meant \"==\"?".into(),
+                );
+            }
+        }
+        for (star, what) in [("**", "keyword"), ("*", "iterable")] {
+            self.pos = s;
+            if self.eat_op(star)
+                && self.expression().is_ok()
+                && self.eat_op("=")
+                && self.expression().is_ok()
+            {
+                return Some(format!("cannot assign to {what} argument unpacking"));
+            }
+        }
+        if is(tok(self, s), "*") {
+            return self.invalid_star(s);
+        }
+        None
+    }
+
+    /// A `*` that no expression follows: `Invalid star expression`.
+    fn invalid_star(&mut self, s: usize) -> Option<String> {
+        self.pos = s + 1;
+        if self.expression().is_err() {
+            return Some("Invalid star expression".into());
+        }
+        None
+    }
+
+    /// `invalid_kvpair` / `invalid_double_starred_kvpairs` at a dictionary
+    /// key (`later`: after the first pair, where a key without `:` is
+    /// `':' expected after dictionary key`).
+    fn invalid_kvpair(&mut self, s: usize, later: bool) -> Option<String> {
+        self.pos = s;
+        self.expression().ok()?;
+        if !self.eat_op(":") {
+            return later.then(|| "':' expected after dictionary key".into());
+        }
+        if self.is_op("*") {
+            self.advance();
+            if self.bitwise_or().is_ok() {
+                return Some("cannot use a starred expression in a dictionary value".into());
+            }
+            return None;
+        }
+        if self.is_op("}") || self.is_op(",") {
+            return Some("expression expected after dictionary key and ':'".into());
+        }
+        None
+    }
+
     fn record_span_range(&mut self, from: usize, to: usize) {
         if to > from {
             let (a, b) = (self.toks[from].start, self.toks[to - 1].end);
@@ -703,29 +1152,43 @@ impl Parser {
     }
 
     fn if_stmt(&mut self) -> PResult<Stmt> {
+        let what = if self.is_kw("elif") {
+            "'elif' statement"
+        } else {
+            "'if' statement"
+        };
+        let line = self.line();
         self.advance(); // if / elif
         let f = self.pos;
         let test = self.named_expression()?;
         self.record_span(f);
-        let body = self.block()?;
+        let body = self.block(what, line, false)?;
         let orelse = if self.is_kw("elif") {
             vec![self.if_stmt()?]
-        } else if self.eat_kw("else") {
-            self.block()?
+        } else if self.is_kw("else") {
+            self.else_block()?
         } else {
             Vec::new()
         };
         Ok(Stmt::If(test, body, orelse))
     }
 
+    /// `else_block: 'else' &&':' block`.
+    fn else_block(&mut self) -> PResult<Vec<Stmt>> {
+        let line = self.line();
+        self.advance();
+        self.block("'else' statement", line, true)
+    }
+
     fn while_stmt(&mut self) -> PResult<Stmt> {
+        let line = self.line();
         self.advance();
         let f = self.pos;
         let test = self.named_expression()?;
         self.record_span(f);
-        let body = self.block()?;
-        let orelse = if self.eat_kw("else") {
-            self.block()?
+        let body = self.block("'while' statement", line, false)?;
+        let orelse = if self.is_kw("else") {
+            self.else_block()?
         } else {
             Vec::new()
         };
@@ -733,15 +1196,16 @@ impl Parser {
     }
 
     fn for_stmt(&mut self) -> PResult<Stmt> {
+        let line = self.line();
         self.advance();
         let target = self.star_targets()?;
         self.expect_kw("in")?;
         let f = self.pos;
         let iter = self.star_expressions()?;
         self.record_span(f);
-        let body = self.block()?;
-        let orelse = if self.eat_kw("else") {
-            self.block()?
+        let body = self.block("'for' statement", line, false)?;
+        let orelse = if self.is_kw("else") {
+            self.else_block()?
         } else {
             Vec::new()
         };
@@ -769,11 +1233,13 @@ impl Parser {
     }
 
     fn try_stmt(&mut self) -> PResult<Stmt> {
+        let line = self.line();
         self.advance();
-        let body = self.block()?;
+        let body = self.block("'try' statement", line, true)?;
         let mut handlers = Vec::new();
         let mut star = None::<bool>;
         while self.is_kw("except") {
+            let line = self.line();
             self.advance();
             let is_star = self.eat_op("*");
             match star {
@@ -800,20 +1266,27 @@ impl Parser {
                 };
                 (Some(t), n)
             };
-            let hbody = self.block()?;
+            let what = if is_star {
+                "'except*' statement"
+            } else {
+                "'except' statement"
+            };
+            let hbody = self.block(what, line, false)?;
             handlers.push(Handler {
                 type_,
                 name,
                 body: hbody,
             });
         }
-        let orelse = if !handlers.is_empty() && self.eat_kw("else") {
-            self.block()?
+        let orelse = if !handlers.is_empty() && self.is_kw("else") {
+            self.else_block()?
         } else {
             Vec::new()
         };
-        let finalbody = if self.eat_kw("finally") {
-            self.block()?
+        let finalbody = if self.is_kw("finally") {
+            let line = self.line();
+            self.advance();
+            self.block("'finally' statement", line, true)?
         } else {
             Vec::new()
         };
@@ -827,9 +1300,10 @@ impl Parser {
     }
 
     fn with_stmt(&mut self, is_async: bool) -> PResult<Stmt> {
+        let line = self.line();
         self.advance();
         let items = self.with_items()?;
-        let body = self.block()?;
+        let body = self.block("'with' statement", line, false)?;
         if is_async {
             return Ok(Stmt::Unsupported("AsyncWith"));
         }
@@ -959,18 +1433,21 @@ impl Parser {
     }
 
     fn funcdef(&mut self, has_decorators: bool) -> PResult<Stmt> {
+        let line = self.line();
         self.advance(); // def
         let name = self.name()?;
         if self.is_op("[") {
             self.type_params()?;
         }
-        self.expect_op("(")?;
+        if !self.eat_op("(") {
+            return err("expected '('");
+        }
         let params = self.parameters(true, ")")?;
         self.expect_op(")")?;
         if self.eat_op("->") {
             self.expression()?;
         }
-        let body = self.block()?;
+        let body = self.block("function definition", line, true)?;
         Ok(Stmt::FunctionDef(Arc::new(FuncDef {
             name,
             params,
@@ -981,6 +1458,7 @@ impl Parser {
     }
 
     fn classdef(&mut self) -> PResult<Stmt> {
+        let line = self.line();
         self.advance();
         self.name()?;
         if self.is_op("[") {
@@ -990,7 +1468,7 @@ impl Parser {
             self.call_arguments()?;
             self.expect_op(")")?;
         }
-        self.block()?;
+        self.block("class definition", line, false)?;
         Ok(Stmt::Unsupported("ClassDef"))
     }
 
@@ -1123,12 +1601,13 @@ impl Parser {
         }
         // Committed: parse the case blocks.
         while self.is_kw("case") {
+            let line = self.line();
             self.advance();
             self.patterns()?;
             if self.eat_kw("if") {
                 self.named_expression()?;
             }
-            self.block()?;
+            self.block("'case' statement", line, false)?;
             self.eat_newline_opt();
         }
         if !matches!(self.peek(), Tok::Dedent) {
@@ -1360,6 +1839,9 @@ impl Parser {
     }
 
     fn star_named_expression(&mut self) -> PResult<Expr> {
+        if self.is_op("*") {
+            self.mark(Start::Star);
+        }
         if self.eat_op("*") {
             let e = self.bitwise_or()?;
             return Ok(Expr::Starred(Box::new(e)));
@@ -1377,6 +1859,7 @@ impl Parser {
     }
 
     fn named_expression(&mut self) -> PResult<Expr> {
+        self.mark(Start::Named);
         if ident(self.peek()).is_some() && self.is_op_at(1, ":=") {
             self.advance();
             self.advance();
@@ -1385,12 +1868,23 @@ impl Parser {
         }
         let e = self.expression()?;
         if self.is_op(":=") {
-            return err("cannot use assignment expressions with this target");
+            return Err(format!(
+                "cannot use assignment expressions with {}",
+                expr_name(&e)
+            ));
         }
         Ok(e)
     }
 
+    /// Record that CPython's error rules of `kind` apply at the next token.
+    fn mark(&mut self, kind: Start) {
+        if let Some(starts) = &mut self.expr_starts {
+            starts.push((self.pos, kind));
+        }
+    }
+
     fn expression(&mut self) -> PResult<Expr> {
+        self.mark(Start::Expr);
         self.enter()?;
         let r = self.expression_inner();
         self.leave();
@@ -1406,6 +1900,10 @@ impl Parser {
             self.advance();
             let test = self.disjunction()?;
             if !self.eat_kw("else") {
+                // `!('else'|':')` in CPython's rule.
+                if self.is_op(":") {
+                    return err("invalid syntax");
+                }
                 return err("expected 'else' after 'if' expression");
             }
             let orelse = self.expression()?;
@@ -1708,6 +2206,7 @@ impl Parser {
             if self.is_op(")") {
                 break;
             }
+            self.mark(Start::Arg);
             if self.eat_op("**") {
                 let v = self.expression()?;
                 kws.push(Keyword {
@@ -1775,6 +2274,8 @@ impl Parser {
                 break;
             }
             self.advance();
+            // `invalid_for_target: 'for' star_expressions`.
+            self.mark(Start::Expr);
             let target = self.star_targets()?;
             self.expect_kw("in")?;
             // `iter` is a disjunction (no ternary, no lambda, no walrus).
@@ -1941,6 +2442,7 @@ impl Parser {
         if self.is_op("**") {
             return self.dict_rest(None);
         }
+        self.mark(Start::DictKey(false));
         let first = self.star_named_expression()?;
         if self.is_op(":") && !matches!(first, Expr::Starred(_)) {
             self.advance();
@@ -1993,6 +2495,7 @@ impl Parser {
                 let v = self.bitwise_or()?;
                 items.push((None, v));
             } else {
+                self.mark(Start::DictKey(had_first || !items.is_empty()));
                 let k = self.expression()?;
                 self.expect_op(":")?;
                 let v = self.expression()?;
@@ -2055,23 +2558,60 @@ enum Ctx {
     Del,
 }
 
-/// The validity rules of `star_targets` / `del_targets`.
+/// The validity rules of `star_targets` / `del_targets`, with CPython's
+/// `RAISE_SYNTAX_ERROR_INVALID_TARGET` message for the first invalid one.
 fn check_target(e: &Expr, ctx: Ctx) -> PResult<()> {
+    match invalid_target(e, ctx) {
+        None => Ok(()),
+        Some(bad) => Err(match ctx {
+            Ctx::Store => format!("cannot assign to {}", expr_name(bad)),
+            Ctx::Del => format!("cannot delete {}", expr_name(bad)),
+        }),
+    }
+}
+
+/// CPython's `_PyPegen_get_invalid_target`: the first node of a target that
+/// cannot be assigned to (deleted).
+fn invalid_target(e: &Expr, ctx: Ctx) -> Option<&Expr> {
     match e {
-        Expr::Name(..) | Expr::Attribute(..) | Expr::Subscript(..) => Ok(()),
-        Expr::Tuple(elts) | Expr::List(elts) => {
-            for el in elts {
-                check_target(el, ctx)?;
-            }
-            Ok(())
-        }
-        Expr::Starred(inner) if ctx == Ctx::Store => match inner.as_ref() {
-            Expr::Starred(_) => err("cannot assign to starred expression"),
-            other => check_target(other, ctx),
-        },
-        Expr::Starred(_) => err("cannot delete starred"),
-        Expr::Constant(Const::None | Const::Bool(_)) => err("cannot assign to a keyword"),
-        _ => err("cannot assign to expression"),
+        Expr::Name(..) | Expr::Attribute(..) | Expr::Subscript(..) => None,
+        Expr::Tuple(elts) | Expr::List(elts) => elts.iter().find_map(|el| invalid_target(el, ctx)),
+        Expr::Starred(inner) if ctx == Ctx::Store => invalid_target(inner, ctx),
+        _ => Some(e),
+    }
+}
+
+/// CPython's `_PyPegen_get_expr_name`: how error messages name a node.
+fn expr_name(e: &Expr) -> &'static str {
+    match e {
+        Expr::Attribute(..) => "attribute",
+        Expr::Subscript(..) => "subscript",
+        Expr::Starred(_) => "starred",
+        Expr::Name(..) => "name",
+        Expr::List(_) => "list",
+        Expr::Tuple(_) => "tuple",
+        Expr::Lambda(_) => "lambda",
+        Expr::Call(..) => "function call",
+        Expr::BoolOp(..) | Expr::BinOp(..) | Expr::UnaryOp(..) => "expression",
+        Expr::ListComp(..) => "list comprehension",
+        Expr::SetComp(..) => "set comprehension",
+        Expr::DictComp(..) => "dict comprehension",
+        Expr::Dict(_) => "dict literal",
+        Expr::Set(_) => "set display",
+        Expr::JoinedStr(_) => "f-string expression",
+        Expr::Constant(Const::None) => "None",
+        Expr::Constant(Const::Bool(true)) => "True",
+        Expr::Constant(Const::Bool(false)) => "False",
+        Expr::Constant(Const::Ellipsis) => "ellipsis",
+        Expr::Constant(_) => "literal",
+        Expr::Compare(..) => "comparison",
+        Expr::IfExp(..) => "conditional expression",
+        Expr::Slice(..) => "slice",
+        Expr::Unsupported("GeneratorExp") => "generator expression",
+        Expr::Unsupported("Yield" | "YieldFrom") => "yield expression",
+        Expr::Unsupported("Await") => "await expression",
+        Expr::Unsupported("NamedExpr") => "named expression",
+        Expr::Unsupported(_) => "expression",
     }
 }
 

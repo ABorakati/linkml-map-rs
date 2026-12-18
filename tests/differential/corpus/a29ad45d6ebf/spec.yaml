@@ -1,0 +1,10 @@
+id: spec
+class_derivations:
+  Agent:
+    populated_from: Person
+    slot_derivations:
+      id: {}
+      label:
+        populated_from: name
+        stringification:
+          syntax: YAML

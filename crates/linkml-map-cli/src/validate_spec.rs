@@ -171,7 +171,8 @@ pub fn validate_spec_file(
     use anyhow::Context as _;
     let text = std::fs::read_to_string(path)
         .with_context(|| format!("reading spec {}", path.display()))?;
-    let data = load_yaml(&text).with_context(|| format!("parsing spec {}", path.display()))?;
+    let data = load_yaml(&text, &linkml_map_pipeline::spec_merge::py_path_str(path))
+        .with_context(|| format!("parsing spec {}", path.display()))?;
     if !data.is_object() {
         return Ok(vec![ValidationMessage::new(
             Severity::Error,
@@ -427,13 +428,9 @@ fn merge_or_exit(paths: &[&str], err: &mut dyn Write) -> Result<Map<String, Json
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
-/// `yaml.safe_load` of a single document, as JSON-shaped data.
-fn load_yaml(text: &str) -> anyhow::Result<Json> {
-    Ok(
-        match linkml_map_io::yaml_load::safe_load_all(text)?.as_slice() {
-            [] => Json::Null,
-            [doc] => Json::from(doc),
-            _ => anyhow::bail!("expected a single document in the stream"),
-        },
-    )
+/// `yaml.safe_load(f)` of the open file `name`, as JSON-shaped data.
+fn load_yaml(text: &str, name: &str) -> anyhow::Result<Json> {
+    Ok(Json::from(&linkml_map_io::yaml_load::safe_load_file(
+        text, name,
+    )?))
 }

@@ -117,12 +117,28 @@ pub fn construct_scalar(tag: Option<&str>, text: &str, implicit: bool) -> Result
         "float" => construct_yaml_float(text),
         "timestamp" => Temporal::from_yaml_timestamp(text)
             .map(Value::Temporal)
-            .map_err(LoadError::Value),
+            .map_err(timestamp_error),
         "str" => Ok(Value::Str(text.to_owned())),
         // `merge`, `value` and `yaml` have no constructor of their own, and the
         // collection tags cannot apply to a scalar.
         _ => Err(undefined(&tag)),
     }
+}
+
+/// The exception `construct_yaml_timestamp` raises: `timestamp_regexp.match(...)` is
+/// `None` for an explicit `!!timestamp` that is no timestamp, and `datetime` raises
+/// `ValueError` for a field out of range.
+fn timestamp_error(message: String) -> LoadError {
+    LoadError::Value(if message.starts_with("timestamp does not match") {
+        "AttributeError: 'NoneType' object has no attribute 'groupdict'".to_owned()
+    } else {
+        format!("ValueError: {message}")
+    })
+}
+
+/// `value[0]` of an empty string.
+fn index_error() -> LoadError {
+    LoadError::Value("IndexError: string index out of range".to_owned())
 }
 
 fn undefined(tag: &str) -> LoadError {
@@ -136,17 +152,21 @@ fn construct_yaml_bool(text: &str) -> Result<Value, LoadError> {
     match text.to_lowercase().as_str() {
         "yes" | "true" | "on" => Ok(Value::Bool(true)),
         "no" | "false" | "off" => Ok(Value::Bool(false)),
-        _ => Err(LoadError::Value(format!("KeyError: {text:?}"))),
+        _ => Err(LoadError::Value(format!(
+            "KeyError: {}",
+            crate::pyfmt::py_repr_str(&text.to_lowercase())
+        ))),
     }
 }
 
-/// Python's `int(text, base)` for the digits the constructor passes it.
-fn parse_radix(digits: &str, base: u32, original: &str) -> Result<BigInt, LoadError> {
+/// Python's `int(digits, base)` for the digits the constructor passes it.
+fn parse_radix(digits: &str, base: u32) -> Result<BigInt, LoadError> {
     // Python's `int(text, base)` also accepts surrounding whitespace.
     let trimmed = digits.trim();
     let invalid = || {
         LoadError::Value(format!(
-            "ValueError: invalid literal for int() with base {base}: {original:?}"
+            "ValueError: invalid literal for int() with base {base}: {}",
+            crate::pyfmt::py_repr_str(digits)
         ))
     };
     let (negative, body) = match trimmed.as_bytes().first() {
@@ -165,6 +185,9 @@ fn parse_radix(digits: &str, base: u32, original: &str) -> Result<BigInt, LoadEr
 /// `construct_yaml_int`.
 fn construct_yaml_int(text: &str) -> Result<Value, LoadError> {
     let value = text.replace('_', "");
+    if value.is_empty() {
+        return Err(index_error());
+    }
     let (negative, value) = match value.as_bytes().first() {
         Some(b'-') => (true, &value[1..]),
         Some(b'+') => (false, &value[1..]),
@@ -173,20 +196,23 @@ fn construct_yaml_int(text: &str) -> Result<Value, LoadError> {
     let n = if value == "0" {
         BigInt::default()
     } else if let Some(rest) = value.strip_prefix("0b") {
-        parse_radix(rest, 2, text)?
+        parse_radix(rest, 2)?
     } else if let Some(rest) = value.strip_prefix("0x") {
-        parse_radix(rest, 16, text)?
+        parse_radix(rest, 16)?
+    } else if value.is_empty() {
+        // `value[0] == '0'` after the sign was dropped.
+        return Err(index_error());
     } else if value.starts_with('0') {
-        parse_radix(value, 8, text)?
+        parse_radix(value, 8)?
     } else if value.contains(':') {
         // Sexagesimal: base-60 digits, most significant first.
         let mut total = BigInt::default();
         for part in value.split(':') {
-            total = total * 60 + parse_radix(part, 10, text)?;
+            total = total * 60 + parse_radix(part, 10)?;
         }
         total
     } else {
-        parse_radix(value, 10, text)?
+        parse_radix(value, 10)?
     };
     Ok(Value::from_bigint(if negative { -n } else { n }))
 }
@@ -196,7 +222,8 @@ fn construct_yaml_int(text: &str) -> Result<Value, LoadError> {
 fn py_float(text: &str) -> Result<f64, LoadError> {
     text.parse::<f64>().map_err(|_| {
         LoadError::Value(format!(
-            "ValueError: could not convert string to float: {text:?}"
+            "ValueError: could not convert string to float: {}",
+            crate::pyfmt::py_repr_str(text)
         ))
     })
 }
@@ -204,6 +231,9 @@ fn py_float(text: &str) -> Result<f64, LoadError> {
 /// `construct_yaml_float`.
 fn construct_yaml_float(text: &str) -> Result<Value, LoadError> {
     let value = text.replace('_', "").to_lowercase();
+    if value.is_empty() {
+        return Err(index_error());
+    }
     let (sign, value) = match value.as_bytes().first() {
         Some(b'-') => (-1.0, &value[1..]),
         Some(b'+') => (1.0, &value[1..]),

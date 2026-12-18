@@ -202,6 +202,14 @@ pub trait SchemaProvider: Send + Sync {
     /// Returns `Err(SchemaError::ClassNotFound)` if the name is unknown.
     fn get_class(&self, class_name: &str) -> SchemaResult<ClassDef>;
 
+    /// The first name `SchemaView.class_slots(class_name)` lists (under `slots:` of the
+    /// class or an ancestor) that the schema defines nowhere: upstream's
+    /// `class_induced_slots` raises `ValueError: No such slot ...` for it. Such a name is
+    /// left out of [`Self::induced_slots`].
+    fn undefined_class_slot(&self, _class_name: &str) -> Option<String> {
+        None
+    }
+
     /// Return all class names defined in the schema (unordered).
     fn all_class_names(&self) -> Vec<String>;
 

@@ -1,0 +1,5 @@
+{
+  "exit_code": 1,
+  "class": "TransformationError",
+  "message": "while scanning a quoted scalar\n  in \"<unicode string>\", line 1, column 7:\n    [Ann, 'Bob\n          ^\nfound unexpected end of stream\n  in \"<unicode string>\", line 1, column 11:\n    [Ann, 'Bob\n              ^; class_derivation=Agent (from Person); slot_derivation=label (from name)"
+}

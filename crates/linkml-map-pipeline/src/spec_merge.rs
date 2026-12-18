@@ -10,6 +10,7 @@
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::Context as _;
+use linkml_map_core::value::Value;
 use serde_json::{Map, Value as Json};
 
 /// Upstream's `SpecMergeError` (a `ValueError`): a load or merge failure the code raises on
@@ -102,17 +103,22 @@ pub fn load_spec_file(path: &Path) -> anyhow::Result<Vec<Map<String, Json>>> {
         .with_context(|| format!("reading spec {}", path.display()))?;
     // `yaml.safe_load`: YAML 1.1, so an unquoted `yes`, `017`, `1_000` or `2024-01-01` in a
     // `value:` is not a string.
-    let data = match linkml_map_io::yaml_load::safe_load_all(&text)
-        .with_context(|| format!("parsing transform YAML {}", path.display()))?
-        .as_slice()
-    {
-        [] => Json::Null,
-        [doc] => Json::from(doc),
-        _ => anyhow::bail!(
-            "parsing transform YAML {}: expected a single document in the stream",
-            path.display()
-        ),
-    };
+    // `yaml.safe_load(f)` of the open file, whose name its error marks print.
+    let value = linkml_map_io::yaml_load::safe_load_file(&text, &py_path_str(path))
+        .with_context(|| format!("parsing transform YAML {}", path.display()))?;
+    let mut data = Json::from(&value);
+    // A `publication_date` PyYAML built as a date or datetime keeps what pydantic sees of it.
+    match (&value, &mut data) {
+        (Value::Map(m), Json::Object(o)) => publication_date_json(m, o),
+        (Value::List(items), Json::Array(objs)) => {
+            for (item, obj) in items.iter().zip(objs) {
+                if let (Value::Map(m), Json::Object(o)) = (item, obj) {
+                    publication_date_json(m, o);
+                }
+            }
+        }
+        _ => {}
+    }
     Ok(match data {
         Json::Object(map) => vec![map],
         Json::Array(items) => items
@@ -131,6 +137,27 @@ pub fn load_spec_file(path: &Path) -> anyhow::Result<Vec<Map<String, Json>>> {
             Vec::new()
         }
     })
+}
+
+/// Replace the JSON of a spec's `publication_date` (or of the first item of a list of them,
+/// which `ReferenceValidator` takes) that PyYAML built as a date or datetime with
+/// [`linkml_map_core::datamodel::datetime_json`].
+fn publication_date_json(spec: &indexmap::IndexMap<String, Value>, obj: &mut Map<String, Json>) {
+    let (Some(value), Some(json)) = (
+        spec.get("publication_date"),
+        obj.get_mut("publication_date"),
+    ) else {
+        return;
+    };
+    match (value, json) {
+        (Value::Temporal(t), json) => *json = linkml_map_core::datamodel::datetime_json(t),
+        (Value::List(items), Json::Array(jsons)) => {
+            if let (Some(Value::Temporal(t)), Some(json)) = (items.first(), jsons.first_mut()) {
+                *json = linkml_map_core::datamodel::datetime_json(t);
+            }
+        }
+        _ => {}
+    }
 }
 
 /// `spec_merge.load_and_merge_specs`: load the spec files and directories in `paths` and merge
@@ -314,19 +341,7 @@ fn py_repr(v: &Json) -> String {
 /// `str(pathlib.Path(p))`: no leading `./`, no repeated or trailing separators.
 // gate:internal — CLI spec loading, not part of the binding-consumed surface.
 pub fn py_path_str(path: &Path) -> String {
-    let parts: Vec<String> = path
-        .components()
-        .filter(|c| !matches!(c, Component::CurDir))
-        .map(|c| match c {
-            Component::RootDir => String::new(),
-            other => other.as_os_str().to_string_lossy().into_owned(),
-        })
-        .collect();
-    match parts.as_slice() {
-        [] => ".".to_owned(),
-        [root] if root.is_empty() => "/".to_owned(),
-        _ => parts.join("/").replacen("//", "/", 1),
-    }
+    linkml_map_io::loaders::py_path_str(path)
 }
 
 #[cfg(test)]

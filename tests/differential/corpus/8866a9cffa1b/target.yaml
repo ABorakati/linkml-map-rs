@@ -1,0 +1,15 @@
+id: https://example.org/tgt
+name: tgt
+prefixes:
+  linkml: https://w3id.org/linkml/
+default_prefix: tgt
+imports:
+- linkml:types
+classes:
+  Agent:
+    slots: [ghost]
+    attributes:
+      id:
+        identifier: true
+      label:
+        multivalued: true
