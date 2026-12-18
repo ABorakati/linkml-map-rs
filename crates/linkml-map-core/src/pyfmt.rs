@@ -110,8 +110,8 @@ fn even_on_tie(f: f64, digits: &str, decpt: i32) -> String {
 }
 
 /// `str.isprintable()` for one character: not in `Cc`, `Cf`, `Cs`, `Co`, `Cn`, `Zl`,
-/// `Zp` or `Zs` (the ASCII space aside). Taken from CPython 3.13's Unicode 15.1
-/// data, which is older than Rust's own (see `tools/gen_pytables.py`).
+/// `Zp` or `Zs` (the ASCII space aside). Taken from CPython 3.12.3's Unicode
+/// 15.0 data, which is older than Rust's own (see `tools/gen_pytables.py`).
 pub(crate) fn is_printable(c: char) -> bool {
     match c as u32 {
         0x20..=0x7E => true,
@@ -223,7 +223,7 @@ mod tests {
     }
 
     // `dtoa` takes the even candidate when the exact value is halfway between two
-    // shortest ones (values from CPython 3.13); Rust's formatter takes the upper.
+    // shortest ones (values from CPython 3.12.3); Rust's formatter takes the upper.
     #[test]
     fn float_repr_ties_go_to_the_even_digit() {
         // Exactly representable, so the literals parse to the halfway values.
@@ -279,10 +279,15 @@ mod tests {
         assert_eq!(py_repr_str("tab\there"), "'tab\\there'");
     }
 
-    // Values from CPython 3.13 (Unicode 15.1).
+    // Values from CPython 3.12.3 (Unicode 15.0).
     #[test]
     fn str_repr_escapes_every_non_printable_character() {
         let cases = [
+            // PARITY: assigned in Unicode 15.1 (CPython 3.13), so unassigned
+            // (`Cn`) and escaped in 3.12.
+            ("\u{31ef}", "'\\u31ef'"),
+            ("\u{2ffc}", "'\\u2ffc'"),
+            ("\u{2ebf0}", "'\\U0002ebf0'"),
             ("\u{80}", "'\\x80'"),
             ("\u{a0}", "'\\xa0'"),
             ("\u{ad}", "'\\xad'"),

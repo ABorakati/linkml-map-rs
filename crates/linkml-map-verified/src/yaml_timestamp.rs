@@ -1116,7 +1116,7 @@ mod tests {
     }
 
     // Expected groups from `SafeConstructor.timestamp_regexp.match(text)` under
-    // PyYAML 6.0.3 and CPython 3.13 (`None` = no match).
+    // PyYAML 6.0.3 and CPython 3.12.3 (`None` = no match).
     #[test]
     fn matches_pyyaml_regexp() {
         use TzText::*;

@@ -28,8 +28,8 @@ pub(super) fn eval_syntax(node: &Ast, vars: &Bindings) -> ExprResult<Value> {
         |what: &str| ExprError::Eval(format!("Sorry, {what} is not available in this evaluator"));
     match node {
         Ast::Imag(im) => Ok(Value::from_complex(Complex64::new(0.0, *im))),
-        Ast::Bytes(_) => Err(ExprError::unrepresentable("bytes")),
-        Ast::Ellipsis => Err(ExprError::unrepresentable("ellipsis")),
+        Ast::Bytes(b) => Ok(Value::Opaque(crate::value::PyObject::bytes(b))),
+        Ast::Ellipsis => Ok(Value::Opaque(crate::value::PyObject::ellipsis())),
         Ast::FString(parts) => join_fstring(parts, vars).map(Value::Str),
         Ast::Slice { .. } => Err(ExprError::unrepresentable("slice")),
         Ast::Starred(_) => Err(unavailable("Starred")),
@@ -185,6 +185,7 @@ pub(super) fn subscript_slice(
     let (lower, upper, step) = (bound(lower)?, bound(upper)?, bound(step)?);
     match obj {
         Value::List(_) | Value::Tuple(_) | Value::Str(_) => {}
+        Value::Opaque(o) if o.as_bytes().is_some() => {}
         // PARITY: a dict keyed by a slice is a `KeyError` (slices are hashable
         // since Python 3.12); no map here has such a key.
         // An unhashable bound makes the slice itself unhashable: a `TypeError`.
@@ -252,6 +253,13 @@ pub(super) fn subscript_slice(
                 .collect();
             Ok(Value::Str(picked))
         }
+        Value::Opaque(o) => {
+            let data = o.as_bytes().unwrap_or_default();
+            let picked: Vec<u8> = slice_positions(data.len(), lower, upper, step)
+                .map(|i| data[i])
+                .collect();
+            Ok(Value::Opaque(crate::value::PyObject::bytes(&picked)))
+        }
         _ => unreachable!("checked above"),
     }
 }
@@ -294,8 +302,9 @@ fn slice_positions(
 
 /// `left is right`, evaluated on values that were cloned out of their
 /// bindings. Identity is modelled on what CPython does: `None`, booleans, small
-/// integers (-5 to 256), the empty string, one-character Latin-1 strings and
-/// the empty tuple are singletons; any other value is the same object as
+/// integers (-5 to 256), the empty string, one-character Latin-1 strings,
+/// the empty tuple and `bytes` of at most one byte are singletons; an object
+/// ([`Value::Opaque`]) is itself only; any other value is the same object as
 /// another only when both operands read the same reference (`a is a`,
 /// `m.x is m.x`, `l[0] is l[0]`).
 pub(super) fn identity_compare(
@@ -333,6 +342,12 @@ fn is_identical(left_node: &Ast, left: &Value, right_node: &Ast, right: &Value) 
         | (Value::Dict(_), Value::Dict(_))
         | (Value::Decimal(_), Value::Decimal(_))
         | (Value::Temporal(_), Value::Temporal(_)) => left == right && same_reference(),
+        // An object carries its identity; `bytes` of at most one byte are
+        // singletons (`b''`, `b'a'`).
+        (Value::Opaque(a), Value::Opaque(b)) => {
+            a.id() == b.id()
+                || matches!((a.as_bytes(), b.as_bytes()), (Some(x), Some(y)) if x == y && x.len() <= 1)
+        }
         _ => false,
     }
 }

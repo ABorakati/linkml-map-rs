@@ -2,7 +2,8 @@
 //! laws Python's equality has, checked on the production function over
 //! generated values.
 //!
-//! Every law was first checked against CPython 3.13. Two laws CPython does not
+//! Every law was first checked against CPython 3.13 (equality is the same in
+//! 3.12.3, upstream's interpreter). Two laws CPython does not
 //! have are deliberately not stated:
 //!
 //! - "A container holding NaN never equals anything." CPython compares

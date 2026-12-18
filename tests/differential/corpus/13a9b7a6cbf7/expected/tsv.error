@@ -1,5 +1,5 @@
 {
   "exit_code": 1,
-  "class": "ValidationError",
+  "class": "pydantic_core._pydantic_core.ValidationError",
   "message": "1 validation error for TransformationSpecification\npublication_date\n  Input should be a valid date or datetime, input is too short [type=date_from_datetime_parsing, input_value='abc', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.14/v/date_from_datetime_parsing"
 }

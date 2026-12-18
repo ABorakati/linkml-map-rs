@@ -196,6 +196,10 @@ impl std::fmt::Display for TransformationError {
     }
 }
 
+/// Upstream's `TransformationError` as the last line of a traceback names it: a class outside
+/// `builtins` goes by its module (`traceback.TracebackException.format_exception_only`).
+pub const TRANSFORMATION_ERROR: &str = "linkml_map.transformer.errors.TransformationError";
+
 /// `str(exc)` of a message that carries Python's `Type: ` prefix (see
 /// [`crate::pyfmt::split_py_exception`]).
 fn py_str(text: &str) -> &str {
@@ -251,10 +255,11 @@ impl Error {
     }
 
     /// The class of the Python exception upstream raises for this error, when it is
-    /// known: `TransformationError`, or the `Type` of a `Type: message` text.
+    /// known, as its traceback names it: [`TRANSFORMATION_ERROR`], or the `Type` of a
+    /// `Type: message` text.
     pub fn py_class(&self) -> Option<String> {
         if self.is_transformation_error() {
-            return Some("TransformationError".to_owned());
+            return Some(TRANSFORMATION_ERROR.to_owned());
         }
         let text = match self {
             Self::Syntax(e) => return Some(e.class.to_owned()),
@@ -265,6 +270,9 @@ impl Error {
             Self::JoinSynthesis(msg) if !msg.starts_with("could not parse expression") => {
                 return Some("ValueError".to_owned());
             }
+            // PARITY: `join_engine._collect_joins`, `engine._collect_all_joins` and
+            // `join_utils.join_keys` raise `ValueError`.
+            Self::JoinSpec(_) => return Some("ValueError".to_owned()),
             Self::ExprEval { cause, .. } => ["eval error: ", "lex error: ", "parse error: "]
                 .iter()
                 .find_map(|prefix| cause.strip_prefix(prefix))

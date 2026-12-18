@@ -2088,7 +2088,7 @@ impl<'s> ObjectTransformer<'s> {
                         None => Some(JoinFailure::NoIndex(join_without_index(alias))),
                         Some(li) if !li.is_registered(alias) => {
                             Some(JoinFailure::NoTable(Error::Python(format!(
-                                "duckdb.CatalogException: Catalog Error: Table with name {alias} does not exist!"
+                                "_duckdb.CatalogException: Catalog Error: Table with name {alias} does not exist!"
                             ))))
                         }
                         Some(_) => None,
@@ -2251,6 +2251,14 @@ impl<'s> ObjectTransformer<'s> {
             (Some(attrs), Some(slot_values)) => *slot_values = Value::Map(attrs.clone()),
             (Some(attrs), None) => {
                 bindings.insert("__slot_values".to_string(), Value::Map(attrs.clone()));
+                // PARITY: `map_object` makes one `slot` lambda per object, which every
+                // expression of the row that names it sees.
+                if !bindings.contains_key(crate::expr::eval::SLOT_FUNCTION) {
+                    bindings.insert(
+                        crate::expr::eval::SLOT_FUNCTION.to_string(),
+                        Value::Opaque(crate::expr::eval::slot_function()),
+                    );
+                }
             }
             (None, _) => {
                 bindings.shift_remove("__slot_values");
@@ -2296,6 +2304,9 @@ impl<'s> ObjectTransformer<'s> {
                 .collect();
             if let Some(slot_values) = bindings.get("__slot_values") {
                 vars.insert("__slot_values".to_string(), slot_values.clone());
+            }
+            if let Some(slot) = bindings.get(crate::expr::eval::SLOT_FUNCTION) {
+                vars.insert(crate::expr::eval::SLOT_FUNCTION.to_string(), slot.clone());
             }
             vars
         });
@@ -3152,7 +3163,7 @@ impl<'s> ObjectTransformer<'s> {
                 let list = Value::List(items);
                 let out = match syntax {
                     SerializationSyntaxType::Json => py_json(&list).map_err(slot_err)?,
-                    SerializationSyntaxType::Yaml => yaml_flow(&list),
+                    SerializationSyntaxType::Yaml => yaml_flow(&list).map_err(slot_err)?,
                     SerializationSyntaxType::Turtle => {
                         return Err(slot_err("Unknown syntax: TURTLE".into()));
                     }
@@ -3910,6 +3921,16 @@ fn write_py_json(out: &mut String, v: &Value) -> std::result::Result<(), String>
                 Ok(_) => "Object of type ProxyObject is not JSON serializable".to_owned(),
             });
         }
+        // simplejson writes `bytes` as its UTF-8 text and refuses any other object.
+        Value::Opaque(o) => match o.as_bytes() {
+            Some(b) => write_py_json_str(out, crate::value::decode_utf8(b)?),
+            None => {
+                return Err(format!(
+                    "Object of type {} is not JSON serializable",
+                    o.type_name()
+                ));
+            }
+        },
     }
     Ok(())
 }
@@ -3959,13 +3980,19 @@ fn write_py_json_str(out: &mut String, s: &str) {
 /// Mirrors `dump_yaml(vs, default_flow_style=True, allow_unicode=False).strip()`
 /// (`object_transformer.py::_multivalued_to_singlevalued`) with PyYAML's own
 /// quoting, folding and (default) key sorting, via [`crate::pyyaml`].
-fn yaml_flow(v: &Value) -> String {
+///
+/// # Errors
+/// What PyYAML's representer raises for an object it cannot write (see
+/// [`crate::pyyaml::try_dump_yaml`]), without its class.
+fn yaml_flow(v: &Value) -> std::result::Result<String, String> {
     let opts = crate::pyyaml::DumpOptions {
         default_flow_style: true,
         allow_unicode: false,
         sort_keys: true,
     };
-    crate::pyyaml::dump_yaml(v, opts).trim().to_owned()
+    crate::pyyaml::try_dump_yaml(v, opts)
+        .map(|text| text.trim().to_owned())
+        .map_err(|e| e.message)
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

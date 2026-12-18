@@ -122,7 +122,7 @@ impl CsvError {
         {
             message = query_context(sql, &message, location);
         }
-        anyhow::anyhow!("duckdb.{}: {message}", self.class)
+        anyhow::anyhow!("_duckdb.{}: {message}", self.class)
     }
 }
 
@@ -657,7 +657,7 @@ fn is_one_of(name: &str, words: &[&str]) -> bool {
 fn parser_error(sql: &str, token: &str, location: usize) -> anyhow::Error {
     let message = format!("Parser Error: syntax error at or near \"{token}\"");
     anyhow::anyhow!(
-        "duckdb.ParserException: {}",
+        "_duckdb.ParserException: {}",
         query_context(sql, &message, location)
     )
 }

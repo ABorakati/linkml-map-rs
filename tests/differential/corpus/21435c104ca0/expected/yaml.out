@@ -1,0 +1,6 @@
+out:
+- !!python/name:builtins.abs ''
+- !!python/name:builtins.max ''
+- !!python/object/apply:builtins.ValueError
+  - x
+  - 1

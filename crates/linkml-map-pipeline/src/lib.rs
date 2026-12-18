@@ -2244,7 +2244,7 @@ pub fn load_transform_specs_scanned(
         .map(AsRef::as_ref)
         .collect::<Vec<_>>()
         .join(", ");
-    let obj = serde_json::Value::Object(spec_merge::load_and_merge_specs(paths)?);
+    let obj = serde_json::Value::Object(spec_merge::load_and_merge_specs_marked(paths)?);
     spec_from_merged_json(obj, rust_extensions).with_context(|| format!("parsing spec {label}"))
 }
 
@@ -2279,30 +2279,20 @@ fn spec_from_merged_json(
     if rust_extensions {
         linkml_map_core::datamodel::mark_rust_extension_fields(&mut obj);
     }
-    let spec = match serde_json::from_value::<TransformationSpecification>(obj.clone()) {
-        // PARITY: pydantic rejects some specs serde takes: it parses `publication_date` as a
-        // `date` (the port holds a string), and checks the `[None]` `ReferenceValidator` makes
-        // of a list field's `null` (see `pydantic_validation_error`).
-        Ok(spec) => match (!rust_extensions)
-            .then(|| linkml_map_core::datamodel::pydantic_validation_error(&obj))
-            .flatten()
-        {
-            Some(text) => anyhow::bail!("pydantic_core._pydantic_core.ValidationError: {text}"),
-            None => spec,
-        },
-        // PARITY: `TransformationSpecification(**obj)` raises pydantic's `ValidationError`,
-        // whose `str` lists every error (see `pydantic_validation_error`). The port's own
-        // fields are not in upstream's model, so a spec using them keeps serde's message.
-        Err(e) => match (!rust_extensions)
-            .then(|| linkml_map_core::datamodel::pydantic_validation_error(&obj))
-            .flatten()
-        {
-            Some(text) => anyhow::bail!("pydantic_core._pydantic_core.ValidationError: {text}"),
-            None => {
-                return Err(e.into());
-            }
-        },
-    };
+    // PARITY: pydantic rejects some specs serde takes: it parses `publication_date` as a `date`
+    // (the port holds a string), checks the `[None]` `ReferenceValidator` makes of a list
+    // field's `null`, and rejects a date or datetime where a `str` is wanted (see
+    // `pydantic_validation_error`). `TransformationSpecification(**obj)` raises its
+    // `ValidationError`, whose `str` lists every error. The port's own fields are not in
+    // upstream's model, so a spec using them keeps serde's message.
+    if !rust_extensions
+        && let Some(text) = linkml_map_core::datamodel::pydantic_validation_error(&obj)
+    {
+        anyhow::bail!("pydantic_core._pydantic_core.ValidationError: {text}");
+    }
+    // The validation saw a date or datetime as its marker; the spec reads it as its `str`.
+    linkml_map_core::datamodel::strip_temporal_markers(&mut obj);
+    let spec = serde_json::from_value::<TransformationSpecification>(obj)?;
     Ok((spec, messages))
 }
 

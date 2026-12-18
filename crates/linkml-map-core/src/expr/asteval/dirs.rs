@@ -1,4 +1,7 @@
-//! Generated: `dir(x)` of each value type under CPython 3.13 (`dir` with an argument).
+//! Generated: `dir(x)` of each value type under CPython 3.13 (`dir` with an argument),
+//! checked against CPython 3.12.3, upstream's interpreter: only [`DIR_OBJ`]
+//! differs (3.12 classes have no `__firstlineno__` or `__static_attributes__`),
+//! and it holds 3.12's names.
 
 pub(super) const DIR_NONE: &[&str] = &[
     "__bool__",
@@ -652,7 +655,6 @@ pub(super) const DIR_OBJ: &[&str] = &[
     "__dir__",
     "__doc__",
     "__eq__",
-    "__firstlineno__",
     "__format__",
     "__ge__",
     "__getattr__",
@@ -672,7 +674,6 @@ pub(super) const DIR_OBJ: &[&str] = &[
     "__repr__",
     "__setattr__",
     "__sizeof__",
-    "__static_attributes__",
     "__str__",
     "__subclasshook__",
     "__weakref__",

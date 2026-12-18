@@ -1,5 +1,5 @@
 {
   "exit_code": 1,
-  "class": "Error",
+  "class": "ClickException",
   "message": "Cannot infer output format from extension: .xyz"
 }

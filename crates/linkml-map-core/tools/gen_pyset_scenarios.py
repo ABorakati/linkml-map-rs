@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """Generate crates/linkml-map-core/tests/data/pyset_scenarios.json: random set
 operation sequences with CPython's iteration order after every step (the
-reference for src/pyset.rs). Run with CPython 3.13:
+reference for src/pyset.rs). Run with upstream's interpreter, CPython 3.12.3
+(3.13 gives the same file):
 
-    python3 tools/gen_pyset_scenarios.py > tests/data/pyset_scenarios.json
+    python -I tools/gen_pyset_scenarios.py 120 > tests/data/pyset_scenarios.json
+
+(the argument is the number of scenarios; the committed file has 120).
 """
 import json
 import random

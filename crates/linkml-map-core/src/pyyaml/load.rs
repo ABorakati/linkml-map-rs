@@ -59,7 +59,7 @@ fn constructor_error(
     problem_mark: super::scanner::Mark,
 ) -> Failure {
     Failure::Yaml(RawYamlError::marked(
-        "ConstructorError",
+        "yaml.constructor.ConstructorError",
         context,
         context_mark,
         problem,
@@ -159,6 +159,8 @@ pub enum GraphNode {
     /// A `dict`: its `(key, value)` pairs in order, merge keys (`<<`) already flattened.
     /// A key may repeat; `dict` assignment keeps the first key and the last value.
     Map(Vec<(usize, usize)>),
+    /// A `set` (`!!set`): its elements, the keys of the mapping node in order.
+    Set(Vec<usize>),
 }
 
 /// `yaml.safe_load` as a [`Graph`]: the same document, errors and values as [`safe_load`].
@@ -225,6 +227,12 @@ fn export(
                 })
                 .collect::<FResult<_>>()?,
         ),
+        (Constructor::Set, NodeValue::Mapping(pairs)) => GraphNode::Set(
+            pairs
+                .iter()
+                .map(|&(k, _)| export(document, k, graph, index))
+                .collect::<FResult<_>>()?,
+        ),
         _ => {
             let text = construct_scalar_text(document, id)?;
             GraphNode::Scalar(construct_scalar(Some(&node.tag), &text, false)?)
@@ -242,8 +250,13 @@ enum Constructor {
     Seq,
     /// `construct_yaml_map` (a generator).
     Map,
-    /// A constructor whose Python value a [`Value`] cannot hold: `!!set`, `!!omap` and
-    /// `!!pairs` (generators of unhashable containers) and `!!binary` (`bytes`).
+    /// `construct_yaml_set` (a generator): the mapping's keys, as a [`Value::Set`].
+    /// PARITY (divergence): a spec holds a `set` as a JSON array, so where a value is shown
+    /// again (`value:` warnings, `--emit-spec`) it is not rendered as Python's `{'a'}` or
+    /// written as `!!set`.
+    Set,
+    /// A constructor whose Python value a [`Value`] cannot hold: `!!omap` and `!!pairs`
+    /// (generators of unhashable containers) and `!!binary` (`bytes`).
     /// PARITY (divergence): they fail here with `construct_undefined`'s error, where
     /// PyYAML builds the value; they are only told apart so that one used as a mapping
     /// key fails as it does upstream (`found unhashable key`).
@@ -257,7 +270,8 @@ fn constructor_for(tag: &str) -> Constructor {
         Some("null" | "bool" | "int" | "float" | "timestamp" | "str") => Constructor::Scalar,
         Some("seq") => Constructor::Seq,
         Some("map") => Constructor::Map,
-        Some("set" | "omap" | "pairs") => Constructor::Unsupported { generator: true },
+        Some("set") => Constructor::Set,
+        Some("omap" | "pairs") => Constructor::Unsupported { generator: true },
         Some("binary") => Constructor::Unsupported { generator: false },
         _ => Constructor::Undefined,
     }
@@ -296,7 +310,10 @@ impl Checker<'_> {
         let node = &self.document.nodes[id];
         let hashable = !matches!(
             constructor_for(&node.tag),
-            Constructor::Seq | Constructor::Map | Constructor::Unsupported { generator: true }
+            Constructor::Seq
+                | Constructor::Map
+                | Constructor::Set
+                | Constructor::Unsupported { generator: true }
         );
         if !self.constructed.insert(id) {
             return Ok(hashable);
@@ -307,9 +324,10 @@ impl Checker<'_> {
                 let tag = self.document.nodes[id].tag.clone();
                 construct_scalar(Some(&tag), &text, false)?;
             }
-            Constructor::Seq | Constructor::Map | Constructor::Unsupported { generator: true } => {
-                self.generators.push(id)
-            }
+            Constructor::Seq
+            | Constructor::Map
+            | Constructor::Set
+            | Constructor::Unsupported { generator: true } => self.generators.push(id),
             Constructor::Undefined | Constructor::Unsupported { generator: false } => {
                 return Err(undefined(node));
             }
@@ -512,6 +530,20 @@ fn build(document: &Document, id: NodeId, building: &mut HashSet<NodeId>) -> FRe
             building.remove(&id);
             Ok(value)
         }
+        Constructor::Set => {
+            let NodeValue::Mapping(pairs) = &node.value else {
+                unreachable!("the first pass rejects it")
+            };
+            // `construct_yaml_set`: `data.update(mapping)`, so the keys are the elements and
+            // a key equal to an earlier one (`1` and `1.0`) adds nothing.
+            let items = pairs
+                .iter()
+                .map(|&(key, _)| build(document, key, building))
+                .collect::<FResult<Vec<_>>>()?;
+            let set = crate::pyset::PySet::from_items(items)
+                .map_err(|m| constructor_error(None, None, m, node.start_mark))?;
+            Ok(Value::Set(Box::new(set)))
+        }
         Constructor::Undefined | Constructor::Unsupported { .. } => {
             unreachable!("the first pass rejects it")
         }
@@ -558,7 +590,7 @@ mod tests {
     fn a_second_document_names_the_file_without_snippets() {
         assert_eq!(
             error("a: 1\n---\nb: 2\n", YamlSource::Stream("data/P.yaml")),
-            "ComposerError: expected a single document in the stream\n  in \"data/P.yaml\", \
+            "yaml.composer.ComposerError: expected a single document in the stream\n  in \"data/P.yaml\", \
              line 1, column 1\nbut found another document\n  in \"data/P.yaml\", line 2, column 1"
         );
     }
@@ -567,7 +599,7 @@ mod tests {
     fn a_str_input_shows_snippets_cut_to_75_characters() {
         assert_eq!(
             error("k: [1, 2\n", YamlSource::Str),
-            "ParserError: while parsing a flow sequence\n  in \"<unicode string>\", line 1, \
+            "yaml.parser.ParserError: while parsing a flow sequence\n  in \"<unicode string>\", line 1, \
              column 4:\n    k: [1, 2\n       ^\nexpected ',' or ']', but got '<stream end>'\n  \
              in \"<unicode string>\", line 2, column 1:\n    \n    ^"
         );
@@ -575,11 +607,45 @@ mod tests {
         assert_eq!(
             error(&long, YamlSource::Str),
             format!(
-                "ScannerError: mapping values are not allowed here\n  in \"<unicode string>\", \
+                "yaml.scanner.ScannerError: mapping values are not allowed here\n  in \"<unicode string>\", \
                  line 1, column 64:\n     ... {}: y\n{}^",
                 "x".repeat(32),
                 " ".repeat(41)
             )
+        );
+    }
+
+    /// `construct_yaml_set` (`yaml/constructor.py`): the mapping's keys become the elements
+    /// of a `set`, their values (`null`) are dropped, and `1`, `1.0` and `True` are one element.
+    #[test]
+    fn a_set_loads_as_a_python_set_of_its_keys() {
+        let Value::Map(map) = safe_load(
+            "a: !!set {x: null, x: null, 1: null, 1.0: null, true: null}\n",
+            YamlSource::Str,
+        )
+        .unwrap() else {
+            panic!("a mapping")
+        };
+        let Value::Set(set) = &map["a"] else {
+            panic!("{:?}", map["a"])
+        };
+        assert_eq!(set.len(), 2);
+        assert!(set.contains(&Value::Str("x".to_owned())).unwrap());
+        assert!(set.contains(&Value::Int(1)).unwrap());
+    }
+
+    #[test]
+    fn a_set_needs_a_mapping_and_is_unhashable() {
+        assert_eq!(
+            error("a: !!set [x, y]\n", YamlSource::Str),
+            "yaml.constructor.ConstructorError: expected a mapping node, but found sequence\n  in \"<unicode string>\", \
+             line 1, column 4:\n    a: !!set [x, y]\n       ^"
+        );
+        assert_eq!(
+            error("? !!set {a: null}\n: 1\n", YamlSource::Str),
+            "yaml.constructor.ConstructorError: while constructing a mapping\n  in \"<unicode string>\", line 1, \
+             column 1:\n    ? !!set {a: null}\n    ^\nfound unhashable key\n  in \"<unicode string>\", \
+             line 1, column 3:\n    ? !!set {a: null}\n      ^"
         );
     }
 
@@ -601,20 +667,20 @@ mod tests {
     fn constructor_errors_carry_the_node_marks() {
         assert_eq!(
             error("m: {<<: [{a: 1}, 2]}\n", YamlSource::Str),
-            "ConstructorError: while constructing a mapping\n  in \"<unicode string>\", line \
+            "yaml.constructor.ConstructorError: while constructing a mapping\n  in \"<unicode string>\", line \
              1, column 4:\n    m: {<<: [{a: 1}, 2]}\n       ^\nexpected a mapping for merging, \
              but found scalar\n  in \"<unicode string>\", line 1, column 18:\n    m: {<<: [{a: \
              1}, 2]}\n                     ^"
         );
         assert_eq!(
             error("? [a]\n: b\n", YamlSource::Str),
-            "ConstructorError: while constructing a mapping\n  in \"<unicode string>\", line \
+            "yaml.constructor.ConstructorError: while constructing a mapping\n  in \"<unicode string>\", line \
              1, column 1:\n    ? [a]\n    ^\nfound unhashable key\n  in \"<unicode string>\", \
              line 1, column 3:\n    ? [a]\n      ^"
         );
         assert_eq!(
             error("a: !!map [x]\n", YamlSource::Str),
-            "ConstructorError: expected a mapping node, but found sequence\n  in \"<unicode \
+            "yaml.constructor.ConstructorError: expected a mapping node, but found sequence\n  in \"<unicode \
              string>\", line 1, column 4:\n    a: !!map [x]\n       ^"
         );
         // `construct_scalar` takes the `=` key of a mapping.
@@ -632,35 +698,35 @@ mod tests {
         let text = format!("k: v\n{}x: \u{1}\n", "k: v\n".repeat(1999));
         assert_eq!(
             error(&text, YamlSource::Stream("big.yaml")),
-            "ReaderError: unacceptable character #x0001: special characters are not allowed\n  \
+            "yaml.reader.ReaderError: unacceptable character #x0001: special characters are not allowed\n  \
              in \"big.yaml\", position 10003"
         );
         let early = format!("k: [\n{text}");
         assert_eq!(
             error(&early, YamlSource::Stream("big.yaml")),
-            "ParserError: while parsing a flow sequence\n  in \"big.yaml\", line 1, column 4\n\
+            "yaml.parser.ParserError: while parsing a flow sequence\n  in \"big.yaml\", line 1, column 4\n\
              expected ',' or ']', but got ':'\n  in \"big.yaml\", line 3, column 2"
         );
-        assert!(error(&early, YamlSource::Str).starts_with("ReaderError: "));
+        assert!(error(&early, YamlSource::Str).starts_with("yaml.reader.ReaderError: "));
     }
 
     #[test]
     fn scanner_errors_quote_the_character_with_repr() {
         assert_eq!(
             error("a: '\\x'\nb: \"\\q\"\n", YamlSource::Str),
-            "ScannerError: while scanning a double-quoted scalar\n  in \"<unicode string>\", \
+            "yaml.scanner.ScannerError: while scanning a double-quoted scalar\n  in \"<unicode string>\", \
              line 2, column 4:\n    b: \"\\q\"\n       ^\nfound unknown escape character 'q'\n  \
              in \"<unicode string>\", line 2, column 6:\n    b: \"\\q\"\n         ^"
         );
         assert_eq!(
             error("!<%ff> a\n", YamlSource::Str),
-            "ScannerError: while scanning a tag\n  in \"<unicode string>\", line 1, column 1:\n    \
+            "yaml.scanner.ScannerError: while scanning a tag\n  in \"<unicode string>\", line 1, column 1:\n    \
              !<%ff> a\n    ^\n'utf-8' codec can't decode byte 0xff in position 0: invalid \
              start byte\n  in \"<unicode string>\", line 1, column 3:\n    !<%ff> a\n      ^"
         );
         assert_eq!(
             error("%YAML 2.0\n--- a\n", YamlSource::Str),
-            "ParserError: found incompatible YAML document (version 1.* is required)\n  in \
+            "yaml.parser.ParserError: found incompatible YAML document (version 1.* is required)\n  in \
              \"<unicode string>\", line 1, column 1:\n    %YAML 2.0\n    ^"
         );
     }

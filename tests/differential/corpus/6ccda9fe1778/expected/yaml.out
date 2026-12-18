@@ -1,0 +1,3 @@
+out:
+  k: !!python/name:None.upper ''
+  n: !!python/name:linkml_map.utils.eval_utils.len ''

@@ -280,7 +280,7 @@ impl ObjectTransformer<'_> {
         let table = table_name;
         if !li.is_registered(table) {
             return Err(Error::Python(format!(
-                "duckdb.CatalogException: Catalog Error: Table with name {table} does not exist!"
+                "_duckdb.CatalogException: Catalog Error: Table with name {table} does not exist!"
             )));
         }
         Ok(li.lookup_row(table, &key_str))

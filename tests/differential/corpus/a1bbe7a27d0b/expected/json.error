@@ -1,5 +1,5 @@
 {
   "exit_code": 1,
-  "class": "TransformationError",
+  "class": "linkml_map.transformer.errors.TransformationError",
   "message": "Expression references '_source_class' which is not a slot on the source class. Typo or stale reference?; class_derivation=Out (from Rec); slot_derivation=kind"
 }

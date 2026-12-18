@@ -1,4 +1,5 @@
-//! Python's `complex`, following CPython 3.13's `complexobject.c`.
+//! Python's `complex`, following CPython 3.12.3's `complexobject.c` (`c_pow`
+//! divides by `exp(atan2 * b.imag)`, the form 3.13 kept).
 //!
 //! The arithmetic is [`Complex64`] with CPython's own algorithms (Smith's
 //! division, binary exponentiation for small integer powers, the polar form

@@ -1,6 +1,6 @@
 //! pint's unit-expression parser: `util.string_preprocessor`,
 //! `pint_eval.plain_tokenizer` and `build_eval_tree`, evaluated with
-//! `ParserHelper` operands as `ParserHelper.from_string` does (pint 0.26.2).
+//! `ParserHelper` operands as `ParserHelper.from_string` does (pint 0.25.3).
 
 use super::num::{Num, PyErr, PyResult};
 use super::tokenize::{Kind, TokError, Token, tokenize};
@@ -128,7 +128,7 @@ fn merge_spaces(s: &str) -> String {
     out
 }
 
-/// `re.sub(r"\b([0-9]+\.?[0-9]*)(?=[e|E][a-zA-Z]|[a-df-zA-DF-Z])", r"\1 ", s)`.
+/// `re.sub(r"\b([0-9]+\.?[0-9]*)(?=[e|E][a-zA-Z]|[a-df-zA-DF-Z])", r"\1*", s)`.
 fn split_number_letter(s: &str) -> String {
     let chars: Vec<char> = s.chars().collect();
     let mut out = String::new();
@@ -157,12 +157,38 @@ fn split_number_letter(s: &str) -> String {
             };
             if look {
                 out.extend(&chars[i..j]);
-                out.push(' ');
+                out.push('*');
                 i = j;
                 continue;
             }
         }
         out.push(chars[i]);
+        i += 1;
+    }
+    out
+}
+
+/// `re.sub(r"([\w\.\)])\s+(?=[\w\(])", r"\1*", s)`: a space between two
+/// terms is a product.
+fn multiply_spaces(s: &str) -> String {
+    let chars: Vec<char> = s.chars().collect();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if (is_word(c) || c == '.' || c == ')') && i + 1 < chars.len() && is_space(chars[i + 1]) {
+            let mut j = i + 1;
+            while j < chars.len() && is_space(chars[j]) {
+                j += 1;
+            }
+            if j < chars.len() && (is_word(chars[j]) || chars[j] == '(') {
+                out.push(c);
+                out.push('*');
+                i = j;
+                continue;
+            }
+        }
+        out.push(c);
         i += 1;
     }
     out
@@ -177,7 +203,9 @@ fn superscript_digit(c: char) -> Option<char> {
         .map(|i| char::from(b'0' + i as u8))
 }
 
-/// `_pretty_exp_re.sub(_convert_pretty_exponent, s)`.
+/// `_pretty_exp_re.sub(r"**(\1)", s)` then `_pretty_table`:
+/// `⁻?[⁰-⁹]+(?:\.[⁰-⁹]*)?` becomes `**(…)` with ASCII digits and `-`, and a
+/// `⁻` that starts no exponent becomes `-`.
 fn pretty_exponents(s: &str) -> String {
     let chars: Vec<char> = s.chars().collect();
     let mut out = String::new();
@@ -197,24 +225,13 @@ fn pretty_exponents(s: &str) -> String {
         let d_end = digits_from(j);
         if d_end > j {
             let mut end = d_end;
-            if end < chars.len() && (chars[end] == '.' || chars[end] == '⋅') {
-                let f_end = digits_from(end + 1);
-                if f_end > end + 1 {
-                    end = f_end;
-                }
-            }
-            if end < chars.len() && chars[end] == '⸍' {
-                let q_end = digits_from(end + 1);
-                if q_end > end + 1 {
-                    end = q_end;
-                }
+            if end < chars.len() && chars[end] == '.' {
+                end = digits_from(end + 1);
             }
             let text: String = chars[i..end]
                 .iter()
                 .map(|&c| match c {
                     '⁻' => '-',
-                    '⋅' => '.',
-                    '⸍' => '/',
                     c => superscript_digit(c).unwrap_or(c),
                 })
                 .collect();
@@ -224,7 +241,7 @@ fn pretty_exponents(s: &str) -> String {
             i = end;
             continue;
         }
-        out.push(chars[i]);
+        out.push(if chars[i] == '⁻' { '-' } else { chars[i] });
         i += 1;
     }
     out
@@ -241,8 +258,9 @@ pub(super) fn string_preprocessor(input: &str) -> String {
     s = sub_prefix(&s, "square", "**2");
     s = sub_prefix(&s, "sq", "**2");
     s = split_number_letter(&s);
+    s = multiply_spaces(&s);
     s = pretty_exponents(&s);
-    s = s.replace(['·', '⋅'], "*");
+    s = s.replace('·', "*");
     s.replace('^', "**")
 }
 
@@ -254,48 +272,16 @@ struct Tok {
     info: Token,
 }
 
-/// `pint_eval.plain_tokenizer`: `$` is a name, and joins the names it
-/// touches.
+/// `pint_eval.plain_tokenizer`: the tokens of `tokenize`, as they come.
 fn plain_tokenizer(tokens: Vec<Token>) -> Vec<Tok> {
-    let mut out: Vec<Tok> = Vec::new();
-    let mut pending: Option<Token> = None;
-    for mut t in tokens {
-        if t.kind == Kind::Op && t.text == "$" {
-            t.kind = Kind::Name;
-        }
-        if t.kind == Kind::Name {
-            if let Some(p) = pending.as_mut()
-                && p.end == t.start
-                && (p.text.contains('$') || t.text.contains('$'))
-            {
-                p.text.push_str(&t.text);
-                p.end = t.end;
-                continue;
-            }
-            if let Some(p) = pending.take() {
-                out.push(Tok {
-                    kind: p.kind,
-                    text: p.text.clone(),
-                    info: p,
-                });
-            }
-            pending = Some(t);
-            continue;
-        }
-        if let Some(p) = pending.take() {
-            out.push(Tok {
-                kind: p.kind,
-                text: p.text.clone(),
-                info: p,
-            });
-        }
-        out.push(Tok {
+    tokens
+        .into_iter()
+        .map(|t| Tok {
             kind: t.kind,
             text: t.text.clone(),
             info: t,
-        });
-    }
-    out
+        })
+        .collect()
 }
 
 fn priority(op: &str) -> Option<i32> {
@@ -334,12 +320,6 @@ struct Builder<'a> {
 impl Builder<'_> {
     /// `_build_eval_tree(tokens, op_priority, index, depth, prev_op)`.
     fn build(&mut self, mut index: usize, depth: usize, prev_op: &str) -> PyResult<(Node, isize)> {
-        if depth > 100 {
-            return Err(syntax(
-                "maximum recursion depth exceeded in expression parsing (100); \
-                 expression is too deeply nested",
-            ));
-        }
         self.frames += 1;
         if self.frames > MAX_FRAMES {
             return Err(PyErr::new(
@@ -410,8 +390,6 @@ impl Builder<'_> {
                                 result = Some(Node::Unary(op_index, Box::new(right)));
                             }
                         }
-                    } else {
-                        return Err(syntax(format!("unknown operator '{text}'")));
                     }
                 }
                 Kind::Number | Kind::Name => match result {
@@ -431,8 +409,9 @@ impl Builder<'_> {
                 if prev_op == "(" {
                     return Err(syntax("unclosed parentheses in tokens"));
                 }
+                // `assert result is not None` in 0.25.3.
                 let Some(r) = result else {
-                    return Err(syntax("missing operand"));
+                    return Err(PyErr::new("AssertionError", ""));
                 };
                 // `prev_op` is never empty here ("<none>" at the top level).
                 return Ok((r, *index as isize));
@@ -604,7 +583,8 @@ fn floordiv(a: Val, b: Val) -> PyResult<Val> {
 fn additive(a: Val, b: Val, subtract: bool) -> PyResult<Val> {
     match (&a, &b) {
         (Val::Num(x), Val::Num(y)) => Ok(Val::Num(if subtract { x.sub(y)? } else { x.add(y)? })),
-        _ => Err(syntax("Cannot add or subtract units in a unit expression")),
+        // `ParserHelper` defines no `__add__`/`__sub__` in pint 0.25.3.
+        _ => Err(unsupported(if subtract { "-" } else { "+" }, &a, &b)),
     }
 }
 
@@ -620,7 +600,8 @@ fn modulo(a: Val, b: Val) -> PyResult<Val> {
                             if matches!((x, y), (Num::Int(_), Num::Int(_))) {
                                 "integer modulo by zero"
                             } else {
-                                "float modulo by zero"
+                                // CPython 3.12's message (3.13 adds "by zero").
+                                "float modulo"
                             },
                         )
                     } else {
@@ -778,20 +759,40 @@ mod tests {
 
     #[test]
     fn preprocessor_matches_pint() {
+        // `util.string_preprocessor` of pint 0.25.3, as the frozen oracle runs it.
         for (input, want) in [
             ("m squared", "m**2"),
             ("cubic m", "m**3"),
-            ("1.5m", "1.5 m"),
-            ("3e-5m", "3e-5 m"),
+            ("1.5m", "1.5*m"),
+            ("3e-5m", "3e-5*m"),
             ("12e5", "12e5"),
-            ("3em", "3 em"),
+            ("3em", "3*em"),
             ("m  /  s", "m /  s"),
-            ("a  b", "a b"),
+            ("a  b", "a*b"),
             ("m²", "m**(2)"),
             ("m⁻¹·s", "m**(-1)*s"),
             ("kg per m^3", "kg/m**3"),
-            ("1,000 m", "1000 m"),
+            ("1,000 m", "1000*m"),
             ("°C", "degreeC"),
+            ("m ⁻", "m -"),
+            ("m⁻", "m-"),
+            ("2 m", "2*m"),
+            ("m⋅s", "m⋅s"),
+            ("m⁰⋅³³³", "m**(0)⋅**(333)"),
+            ("m¹⸍³", "m**(1)⸍**(3)"),
+            ("m⁻¹.", "m**(-1.)"),
+            ("m ²", "m***(2)"),
+            ("3 m s", "3*m*s"),
+            ("a b c", "a*b*c"),
+            ("m!", "m!"),
+            ("sq m", "m**2"),
+            ("1.5e3 kg", "1.5e3*kg"),
+            ("x2.5y", "x2.5*y"),
+            ("m (s)", "m*(s)"),
+            ("(m) s", "(m)*s"),
+            ("m[in]", "m[in]"),
+            ("kg·m^2/s^2", "kg*m**2/s**2"),
+            ("1 m⁻¹⁰", "1*m**(-10)"),
         ] {
             assert_eq!(string_preprocessor(input), want, "{input}");
         }

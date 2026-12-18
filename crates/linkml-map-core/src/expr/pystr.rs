@@ -9,7 +9,7 @@
 //!
 //! PARITY: the Unicode data in [`super::pytables`] (case mappings, `Cased`,
 //! `Case_Ignorable`, decimal digits, whitespace, printable characters) is read
-//! from CPython 3.13 (Unicode 15.1) by `tools/gen_pytables.py`, not taken from
+//! from CPython 3.12.3 (Unicode 15.0) by `tools/gen_pytables.py`, not taken from
 //! Rust's `char`, whose Unicode version is newer. Regenerate it to follow a
 //! newer Python.
 

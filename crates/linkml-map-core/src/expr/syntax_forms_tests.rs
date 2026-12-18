@@ -427,7 +427,7 @@ const CASES: &[(&str, &str, &str)] = &[
     (
         "method",
         r####""s.replace('l','L',count=1)""####,
-        r####"{"ok": "heLlo"}"####,
+        r####"{"err": "TypeError"}"####,
     ),
     ("method", r####""s.rindex('l')""####, r####"{"ok": 3}"####),
     (

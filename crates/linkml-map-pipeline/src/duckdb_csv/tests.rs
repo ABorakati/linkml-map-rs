@@ -132,7 +132,7 @@ fn check(record: &Value) -> Vec<String> {
                     "Invalid Input Error: Attempting to execute an unsuccessful or closed pending query result\nError: ",
                 )
                 .unwrap_or(msg);
-            let want = format!("duckdb.{want_class}: {msg}");
+            let want = format!("_duckdb.{want_class}: {msg}");
             if got != want {
                 problems.push(format!(
                     "{id}: error ({class})\n{got}\n--- DuckDB ---\n{want}"

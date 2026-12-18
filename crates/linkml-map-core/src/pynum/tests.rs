@@ -1,4 +1,5 @@
-//! Unit tests for [`super`], checked against CPython 3.13 (generated, see git history).
+//! Unit tests for [`super`], checked against CPython 3.12.3, upstream's interpreter
+//! (generated, see git history; the values also hold under 3.13).
 
 use super::*;
 

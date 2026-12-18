@@ -1,4 +1,4 @@
-//! A recursive-descent parser for the Python 3.13 grammar, producing the
+//! A recursive-descent parser for the Python 3.12 grammar, producing the
 //! subset of `ast` that `asteval` evaluates (see [`super::ast`]).
 //!
 //! It accepts and rejects the same texts as `ast.parse` (CPython's PEG
@@ -1080,20 +1080,17 @@ impl Parser {
         }
     }
 
+    /// PEP 695 type parameters as Python 3.12's grammar has them.
+    ///
+    /// PARITY: no defaults (`[T=int]`, PEP 696), which are 3.13 syntax.
     fn type_params(&mut self) -> PResult<()> {
         self.expect_op("[")?;
         loop {
             if self.eat_op("**") || self.eat_op("*") {
                 self.name()?;
-                if self.eat_op("=") {
-                    self.spanned_expression()?;
-                }
             } else {
                 self.name()?;
                 if self.eat_op(":") {
-                    self.spanned_expression()?;
-                }
-                if self.eat_op("=") {
                     self.spanned_expression()?;
                 }
             }

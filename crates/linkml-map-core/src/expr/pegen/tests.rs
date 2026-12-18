@@ -1381,3 +1381,193 @@ fn str_omits_a_missing_location() {
     let e = python_syntax_error("name +").expect("rejected");
     assert_eq!(e.str(), "invalid syntax (<unknown>, line 1)");
 }
+
+#[test]
+fn identifier_characters_match_cpython_3_12() {
+    // Outcomes of CPython 3.12.3 (Unicode 15.0) `compile()` for each character
+    // at the start (`c = 1`) and after an `a` (`ac = 1`). The Unicode 15.1
+    // additions (U+2EBF0, U+2EE5D, U+31EF, U+2FFC, U+2FFF) are unassigned in
+    // 3.12, so they are non-printable errors.
+    check(&[
+        // Continue-only characters: `XID_Continue` but not `XID_Start`.
+        (
+            "\u{b7} = 1",
+            Some((
+                "SyntaxError",
+                "invalid character '\u{b7}' (U+00B7)",
+                Some(1),
+            )),
+        ),
+        ("a\u{b7} = 1", None),
+        (
+            "\u{387} = 1",
+            Some((
+                "SyntaxError",
+                "invalid character '\u{387}' (U+0387)",
+                Some(1),
+            )),
+        ),
+        ("a\u{387} = 1", None),
+        (
+            "\u{1369} = 1",
+            Some((
+                "SyntaxError",
+                "invalid character '\u{1369}' (U+1369)",
+                Some(1),
+            )),
+        ),
+        ("a\u{1369} = 1", None),
+        (
+            "\u{203f} = 1",
+            Some((
+                "SyntaxError",
+                "invalid character '\u{203f}' (U+203F)",
+                Some(1),
+            )),
+        ),
+        ("a\u{203f} = 1", None),
+        (
+            "\u{fe4f} = 1",
+            Some((
+                "SyntaxError",
+                "invalid character '\u{fe4f}' (U+FE4F)",
+                Some(1),
+            )),
+        ),
+        ("a\u{fe4f} = 1", None),
+        (
+            "\u{ff3f} = 1",
+            Some((
+                "SyntaxError",
+                "invalid character '\u{ff3f}' (U+FF3F)",
+                Some(1),
+            )),
+        ),
+        ("a\u{ff3f} = 1", None),
+        // Neither start nor continue, though NFKC maps them to identifier
+        // characters: the raw character is checked, before normalisation.
+        (
+            "\u{2f00} = 1",
+            Some((
+                "SyntaxError",
+                "invalid character '\u{2f00}' (U+2F00)",
+                Some(1),
+            )),
+        ),
+        (
+            "a\u{2f00} = 1",
+            Some((
+                "SyntaxError",
+                "invalid character '\u{2f00}' (U+2F00)",
+                Some(1),
+            )),
+        ),
+        (
+            "\u{e33} = 1",
+            Some((
+                "SyntaxError",
+                "invalid character '\u{e33}' (U+0E33)",
+                Some(1),
+            )),
+        ),
+        ("a\u{e33} = 1", None),
+        // Characters that are identifiers, including ones NFKC changes.
+        ("\u{fb01} = 1", None),
+        ("\u{2160} = 1", None),
+        ("\u{ff41} = 1", None),
+        ("\u{1d413} = 1", None),
+        ("\u{2126} = 1", None),
+        ("\u{aa} = 1", None),
+        ("\u{4e00} = 1", None),
+        // Not identifier characters at all.
+        (
+            "\u{b2} = 1",
+            Some((
+                "SyntaxError",
+                "invalid character '\u{b2}' (U+00B2)",
+                Some(1),
+            )),
+        ),
+        (
+            "\u{37a} = 1",
+            Some((
+                "SyntaxError",
+                "invalid character '\u{37a}' (U+037A)",
+                Some(1),
+            )),
+        ),
+        (
+            "\u{309b} = 1",
+            Some((
+                "SyntaxError",
+                "invalid character '\u{309b}' (U+309B)",
+                Some(1),
+            )),
+        ),
+        (
+            "\u{1f600} = 1",
+            Some((
+                "SyntaxError",
+                "invalid character '\u{1f600}' (U+1F600)",
+                Some(1),
+            )),
+        ),
+        (
+            "a\u{d7} = 1",
+            Some((
+                "SyntaxError",
+                "invalid character '\u{d7}' (U+00D7)",
+                Some(1),
+            )),
+        ),
+        // Unicode 15.1 additions are unassigned in CPython 3.12.
+        (
+            "\u{2ebf0} = 1",
+            Some((
+                "SyntaxError",
+                "invalid non-printable character U+2EBF0",
+                Some(1),
+            )),
+        ),
+        (
+            "a\u{2ebf0} = 1",
+            Some((
+                "SyntaxError",
+                "invalid non-printable character U+2EBF0",
+                Some(1),
+            )),
+        ),
+        (
+            "\u{2ee5d} = 1",
+            Some((
+                "SyntaxError",
+                "invalid non-printable character U+2EE5D",
+                Some(1),
+            )),
+        ),
+        (
+            "\u{31ef} = 1",
+            Some((
+                "SyntaxError",
+                "invalid non-printable character U+31EF",
+                Some(1),
+            )),
+        ),
+        (
+            "\u{2ffc} = 1",
+            Some((
+                "SyntaxError",
+                "invalid non-printable character U+2FFC",
+                Some(1),
+            )),
+        ),
+        (
+            "\u{2fff} = 1",
+            Some((
+                "SyntaxError",
+                "invalid non-printable character U+2FFF",
+                Some(1),
+            )),
+        ),
+    ]);
+}

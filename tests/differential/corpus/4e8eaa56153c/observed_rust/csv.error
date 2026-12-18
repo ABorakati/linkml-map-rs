@@ -1,5 +1,5 @@
 {
   "exit_code": 1,
   "class": "error",
-  "message": "TransformationError: unrepresentable value: a Python function; class_derivation=Agent (from Person); slot_derivation=out_a"
+  "message": "unrepresentable value: a Python builtin_function_or_method"
 }

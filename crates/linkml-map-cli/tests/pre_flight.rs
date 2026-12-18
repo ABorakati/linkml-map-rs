@@ -147,7 +147,7 @@ class_derivations:
         // The run goes on, and fails where the runtime does.
         assert_eq!(
             error(&out),
-            "TransformationError: No such slot foo as an attribute of Person ancestors or as a \
+            "linkml_map.transformer.errors.TransformationError: No such slot foo as an attribute of Person ancestors or as a \
              slot definition in the schema; class_derivation=Agent (from Person); \
              slot_derivation=foo (from foo)"
         );
@@ -367,6 +367,55 @@ class_derivations.0.foo
     );
 }
 
+/// An unquoted date or datetime in a `str` field (`description: 2020-01-02`) is pydantic's
+/// `string_type` error, in every command that loads the spec, where it used to pass as a string.
+/// `validate-spec` (which checks the spec as JSON Schema) still accepts it, as upstream does.
+#[test]
+fn a_date_in_a_str_field_fails_with_pydantics_text_in_every_command() {
+    let spec = "\
+class_derivations:
+  Agent:
+    populated_from: Person
+    description: 2020-01-02
+    slot_derivations:
+      id:
+        description: 2020-01-02 10:00:00
+";
+    let want = "\
+pydantic_core._pydantic_core.ValidationError: 2 validation errors for TransformationSpecification
+class_derivations.0.description
+  Input should be a valid string [type=string_type, input_value=datetime.date(2020, 1, 2), input_type=date]
+    For further information visit https://errors.pydantic.dev/2.14/v/string_type
+class_derivations.0.slot_derivations.id.description
+  Input should be a valid string [type=string_type, input_value=datetime.datetime(2020, 1, 2, 10, 0), input_type=datetime]
+    For further information visit https://errors.pydantic.dev/2.14/v/string_type";
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path();
+    let out = map_data(dir, SCHEMA, spec, false, &[]);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(error(&out), want);
+    for args in [
+        &["compile", "-T", "spec.yaml", "-s", "schema.yaml"][..],
+        &["derive-schema", "-T", "spec.yaml", "schema.yaml"][..],
+        &["invert", "-T", "spec.yaml", "schema.yaml"][..],
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_linkml-tr-rs"))
+            .args(args)
+            .current_dir(dir)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(1), "{args:?}");
+        assert_eq!(error(&out), want, "{args:?}");
+    }
+    let out = Command::new(env!("CARGO_BIN_EXE_linkml-tr-rs"))
+        .args(["validate-spec", "spec.yaml"])
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "spec.yaml: ok\n");
+}
+
 #[test]
 fn a_nested_derivation_inherits_populated_from_for_its_errors() {
     // `spec_normalizer._inherit_populated_from`: `Inner` reads `Person`, so its error says so.
@@ -389,7 +438,7 @@ class_derivations:
     let out = map_data(tmp.path(), SCHEMA, spec, false, &[]);
     assert_eq!(
         error(&out),
-        "TransformationError: Multiple sources for x: {'name': 'Al', 'status': 'ALIVE'}; \
+        "linkml_map.transformer.errors.TransformationError: Multiple sources for x: {'name': 'Al', 'status': 'ALIVE'}; \
          class_derivation=Inner (from Person); slot_derivation=x"
     );
 }
@@ -469,7 +518,7 @@ fn a_typeof_naming_a_missing_type_raises_where_upstream_reads_it() {
     assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
     assert_eq!(
         error(&out),
-        "TransformationError: No such type: \"integer\"; class_derivation=Agent (from Person); \
+        "linkml_map.transformer.errors.TransformationError: No such type: \"integer\"; class_derivation=Agent (from Person); \
          slot_derivation=years (from age)"
     );
 }

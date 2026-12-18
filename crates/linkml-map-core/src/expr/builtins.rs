@@ -185,11 +185,22 @@ pub(super) fn call_function_kw(
     match name {
         "dict" => compound::dict(&args, keywords),
         "list" | "tuple" | "set" => err(format!("{name}() takes no keyword arguments")),
-        _ if lookup(name).is_none() => Err(unknown_function(name)),
-        _ => err(format!(
-            "{name}() got an unexpected keyword argument {}",
-            py_repr_str(first)
-        )),
+        _ => match lookup(name) {
+            None => Err(unknown_function(name)),
+            // PARITY: the `*args` closures of `_null_safe` and `_distributing`
+            // are what Python names.
+            Some((wrap, _)) => {
+                let callee = match wrap {
+                    Wrap::NullSafe => "_null_safe.<locals>.wrapper",
+                    Wrap::Distributing => "_distributing.<locals>.wrapper",
+                    Wrap::Plain => name,
+                };
+                err(format!(
+                    "{callee}() got an unexpected keyword argument {}",
+                    py_repr_str(first)
+                ))
+            }
+        },
     }
 }
 
@@ -256,6 +267,7 @@ fn tn(v: &Value) -> &'static str {
         Value::Tuple(_) => "tuple",
         Value::Set(_) => "set",
         Value::Proxy(_) => "ProxyObject",
+        Value::Opaque(o) => o.type_name(),
     }
 }
 
@@ -332,6 +344,8 @@ pub(super) fn py_iter(v: &Value) -> ExprResult<Cow<'_, [Value]>> {
             s.chars().map(|c| Value::Str(c.to_string())).collect(),
         )),
         Value::Map(m) => Ok(Cow::Owned(m.keys().cloned().map(Value::Str).collect())),
+        // Iterating `bytes` gives its byte values; not modelled.
+        Value::Opaque(o) if o.as_bytes().is_some() => Err(ExprError::unrepresentable("bytes")),
         other => err(format!("'{}' object is not iterable", tn(other))),
     }
 }
@@ -497,6 +511,12 @@ pub(super) fn py_cmp(a: &Value, b: &Value, symbol: &str) -> ExprResult<Option<Or
     }
     match (a, b) {
         (Value::Str(x), Value::Str(y)) => Ok(Some(x.cmp(y))),
+        // `bytes` order by their bytes (`bytes_richcompare`).
+        (Value::Opaque(x), Value::Opaque(y))
+            if x.as_bytes().is_some() && y.as_bytes().is_some() =>
+        {
+            Ok(Some(x.as_bytes().cmp(&y.as_bytes())))
+        }
         // Lists, and tuples, order lexicographically (`list_richcompare`,
         // `tuplerichcompare`); a list and a tuple do not order.
         (Value::List(x), Value::List(y)) | (Value::Tuple(x), Value::Tuple(y)) => {
@@ -584,6 +604,9 @@ fn len(args: &[Value]) -> ExprResult<Value> {
         Value::Map(m) => Ok(Value::Int(m.len() as i64)),
         Value::Set(s) => Ok(Value::Int(s.len() as i64)),
         Value::Dict(d) => Ok(Value::Int(d.len() as i64)),
+        Value::Opaque(o) if o.as_bytes().is_some() => {
+            Ok(Value::Int(o.as_bytes().map_or(0, <[u8]>::len) as i64))
+        }
         other => err(format!("object of type '{}' has no len()", tn(other))),
     }
 }
@@ -690,7 +713,7 @@ fn sum(args: &[Value]) -> ExprResult<Value> {
 
 /// `sorted(iterable)`: CPython's `list.sort` with Python `<`.
 ///
-/// A list shorter than 64 items is sorted exactly as CPython 3.13 does (a
+/// A list shorter than 64 items is sorted exactly as CPython 3.12.3 does (a
 /// `count_run` followed by binary insertion), so the same comparisons are made in
 /// the same order. That only shows when `<` is not a total order or raises:
 /// `sorted([True, -13, nan])` puts the NaN where CPython does, and a mixed list
@@ -713,20 +736,32 @@ fn sorted(args: &[Value]) -> ExprResult<Value> {
 
 /// Timsort's `MIN_MERGE`: below it `minrun` is the whole list, which is sorted by
 /// one `count_run` and a binary insertion of the rest.
-const MIN_MERGE: usize = 64;
+pub(crate) const MIN_MERGE: usize = 64;
 
-/// CPython 3.13 `list.sort` for fewer than [`MIN_MERGE`] items.
+/// CPython 3.12.3 `list.sort` (`Objects/listobject.c`, `list_sort_impl`) for
+/// fewer than [`MIN_MERGE`] items.
 fn list_sort_small(a: &mut [Value]) -> ExprResult<()> {
+    list_sort_small_by(a, &mut |x, y| py_lt(x, y))
+}
+
+/// [`list_sort_small`] with the `<` given: CPython 3.12.3's `list.sort` of
+/// fewer than [`MIN_MERGE`] items, one `count_run` and then `binarysort`.
+/// The first error `lt` returns stops the sort, as `IFLT`'s `goto fail` does,
+/// and leaves `a` partly sorted.
+pub(crate) fn list_sort_small_by<T, E>(
+    a: &mut [T],
+    lt: &mut impl FnMut(&T, &T) -> Result<bool, E>,
+) -> Result<(), E> {
     if a.len() < 2 {
         return Ok(());
     }
-    let run = count_run(a)?;
+    let run = count_run(a, lt)?;
     // `binarysort`: insert each remaining item into the sorted prefix.
     for start in run..a.len() {
         let (mut lo, mut hi) = (0, start);
         while lo < hi {
             let mid = lo + ((hi - lo) >> 1);
-            if py_lt(&a[start], &a[mid])? {
+            if lt(&a[start], &a[mid])? {
                 hi = mid;
             } else {
                 lo = mid + 1;
@@ -737,61 +772,32 @@ fn list_sort_small(a: &mut [Value]) -> ExprResult<()> {
     Ok(())
 }
 
-/// Timsort's `count_run` (CPython 3.13): the length of the run at the start of
-/// `a`, which is reversed in place when it was descending. Equal items inside a
-/// descending run are kept in order. "Equal" is `not x < y and not y < x`, so a
-/// NaN counts as equal to anything.
-fn count_run(a: &mut [Value]) -> ExprResult<usize> {
+/// Timsort's `count_run` as CPython 3.12.3 has it: the length of the run at the
+/// start of `a` (at least two items), reversed in place when it is descending
+/// (the caller's `reverse_sortslice`). The second item decides the kind: less
+/// than the first starts a strictly descending run, which goes on while each
+/// item is less than the one before; otherwise the run is ascending and goes on
+/// until an item is less than the one before. A NaN, never less nor greater,
+/// so ends a descending run and extends an ascending one.
+///
+/// PARITY: CPython 3.13 rewrote this (an ascending run first, equal items
+/// inside a descending one), which compares other pairs; 3.12.3 is upstream's
+/// interpreter.
+fn count_run<T, E>(
+    a: &mut [T],
+    lt: &mut impl FnMut(&T, &T) -> Result<bool, E>,
+) -> Result<usize, E> {
     let total = a.len();
-    // The ascending run first.
-    let mut n = 1;
-    while n < total {
-        if py_lt(&a[n], &a[n - 1])? {
-            break;
-        }
-        n += 1;
-    }
-    if n == total {
-        return Ok(n);
-    }
-    // `a[n]` is strictly less than `a[n - 1]`. A longer ascending run that rose
-    // somewhere is finished; one that never did is all-equal, which a descending
-    // run may continue.
-    if n > 1 {
-        if py_lt(&a[0], &a[n - 1])? {
-            return Ok(n);
+    let mut n = 2;
+    if lt(&a[1], &a[0])? {
+        while n < total && lt(&a[n], &a[n - 1])? {
+            n += 1;
         }
         a[..n].reverse();
-    }
-    n += 1;
-    // The rest of the descending run; each all-equal sub-run is reversed in place
-    // so the final whole-run reversal restores its original order.
-    let mut equal = 0;
-    let reverse_equal = |a: &mut [Value], n: usize, equal: &mut usize| {
-        if *equal > 0 {
-            *equal += 1;
-            a[n - *equal..n].reverse();
-            *equal = 0;
+    } else {
+        while n < total && !lt(&a[n], &a[n - 1])? {
+            n += 1;
         }
-    };
-    while n < total {
-        if py_lt(&a[n], &a[n - 1])? {
-            reverse_equal(a, n, &mut equal);
-        } else if py_lt(&a[n - 1], &a[n])? {
-            break;
-        } else {
-            equal += 1;
-        }
-        n += 1;
-    }
-    reverse_equal(a, n, &mut equal);
-    a[..n].reverse();
-    // The reversed run may continue with a naturally ascending suffix.
-    while n < total {
-        if py_lt(&a[n], &a[n - 1])? {
-            break;
-        }
-        n += 1;
     }
     Ok(n)
 }
@@ -863,7 +869,34 @@ fn last(args: &[Value]) -> ExprResult<Value> {
 // --- numeric scalar functions ---
 
 fn str_(args: &[Value]) -> ExprResult<Value> {
-    check_arity("str", args, 0, 1)?;
+    // PARITY: `str(object, encoding, errors)` as CPython 3.12's `unicode_new`
+    // parses it (`_PyArg_UnpackKeywords`; 3.13 says "str expected at most 3
+    // arguments, got 4"); a decoding call has no `bytes` to decode here.
+    if args.len() > 3 {
+        return err(format!(
+            "str() takes at most 3 arguments ({} given)",
+            args.len()
+        ));
+    }
+    if let [object, rest @ ..] = args
+        && !rest.is_empty()
+    {
+        for (value, param) in rest.iter().zip(["encoding", "errors"]) {
+            if !matches!(value, Value::Str(_)) {
+                return err(format!(
+                    "str() argument '{param}' must be str, not {}",
+                    tn(value)
+                ));
+            }
+        }
+        return err(match object {
+            Value::Str(_) => "decoding str is not supported".to_string(),
+            other => format!(
+                "decoding to str: need a bytes-like object, {} found",
+                tn(other)
+            ),
+        });
+    }
     Ok(Value::Str(
         args.first()
             .map(try_py_str)
@@ -1034,6 +1067,8 @@ fn int(args: &[Value]) -> ExprResult<Value> {
         Value::Float(f) => float_to_int(f.trunc()),
         Value::Decimal(d) => decimal_to_int(d, ToInt::Trunc),
         Value::Str(text) => parse_int(text, 10),
+        // `bytes` is read as ASCII text; any other object is refused by type.
+        Value::Opaque(_) => super::eval::py_int(x),
         other => err(format!(
             "int() argument must be a string, a bytes-like object or a real number, not '{}'",
             tn(other)
@@ -1058,6 +1093,7 @@ fn float(args: &[Value]) -> ExprResult<Value> {
                 py_repr_str(s)
             )),
         },
+        Some(x @ Value::Opaque(_)) => super::eval::py_float(x),
         Some(other) => err(format!(
             "float() argument must be a string or a real number, not '{}'",
             tn(other)

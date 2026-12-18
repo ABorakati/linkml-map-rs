@@ -1,5 +1,5 @@
 {
   "exit_code": 1,
-  "class": "InvalidInputException",
+  "class": "_duckdb.InvalidInputException",
   "message": "Invalid Input Error: CSV Error on Line: 2\nOriginal Line: id,name\nInvalid unicode (byte sequence mismatch) detected. This file is not utf-8 encoded.\n\nPossible Solution: Set the correct encoding, if available, to read this CSV File (e.g., encoding='UTF-16')\nPossible Solution: Enable ignore errors (ignore_errors=true) to skip this row\n\n  file = /tmp/dfz-case/data/Person.csv\n  delimiter = , (Set By User)\n  quote = \" (Auto-Detected)\n  escape = \" (Auto-Detected)\n  new_line = Single-Line File (Auto-Detected)\n  header = false (Auto-Detected)\n  skip_rows = 0 (Auto-Detected)\n  comment = (empty) (Auto-Detected)\n  strict_mode = true (Auto-Detected)\n  date_format =  (Auto-Detected)\n  timestamp_format =  (Auto-Detected)\n  null_padding = 1\n  sample_size = 20480\n  ignore_errors = false\n  all_varchar = 1\n\n\n\nLINE 1: DESCRIBE SELECT * FROM read_csv_auto(?, all_varchar=true, delim=',', null_padding...\n                               ^"
 }

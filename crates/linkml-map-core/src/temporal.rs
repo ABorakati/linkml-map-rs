@@ -395,7 +395,7 @@ mod tests {
 
     // Upstream matches the whole pattern before converting anything, builds the
     // `timezone` before calling `datetime(...)`, and `datetime(...)` checks the
-    // date before the time. Expected messages from `str(exc)` under CPython 3.13.
+    // date before the time. Expected messages from `str(exc)` under CPython 3.12.3.
     #[test]
     fn errors_come_in_upstream_order() {
         // No match wins over out-of-range fields (`AttributeError` upstream).

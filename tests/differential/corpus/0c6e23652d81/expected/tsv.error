@@ -1,5 +1,5 @@
 {
   "exit_code": 1,
-  "class": "TransformationError",
+  "class": "linkml_map.transformer.errors.TransformationError",
   "message": "No such slot org_id as an attribute of Org ancestors or as a slot definition in the schema; class_derivation=Inner (from Org); slot_derivation=a (from org_id)"
 }

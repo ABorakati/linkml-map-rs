@@ -233,7 +233,7 @@ fn yield_and_await_are_not_available() {
         assert_eq!(
             text(&out.stderr),
             format!(
-                "Error: TransformationError: Sorry, {node} is not available in this evaluator; \
+                "Error: linkml_map.transformer.errors.TransformationError: Sorry, {node} is not available in this evaluator; \
                  class_derivation=Person (from Person); slot_derivation=name\n"
             ),
             "{expr}"
@@ -344,6 +344,49 @@ fn a_permissible_value_derivation_without_sources_shows_the_model() {
     );
 }
 
+/// The untyped fields of a permissible value derivation (`overrides`, a `KeyVal`'s
+/// `value`, a copy directive's lists) show what PyYAML built by its `repr`: dates and
+/// datetimes, non-finite floats and mapping keys that are no `str`.
+#[test]
+fn a_permissible_value_derivation_shows_python_scalars() {
+    let dir = tempdir().expect("tempdir");
+    std::fs::write(dir.path().join("schema.yaml"), SCHEMA).unwrap();
+    std::fs::write(
+        dir.path().join("spec.yaml"),
+        "enum_derivations:
+  Col:
+    populated_from: Col
+    permissible_value_derivations:
+      blue:
+        overrides: {d: 2020-01-02, t: 2020-01-02 10:11:12.5, z: 2001-12-14t21:59:43.10-05:00, \
+         f: [.inf, -.inf, .nan], n: null, 2020-01-03: k, 1: one, null: none, 1.5: f}
+        value_mappings: {red: 2020-01-02, green: {value: 2020-01-02 03:04:05}}
+        copy_directives: {c: {element_name: c, exclude: 2020-01-02}}
+",
+    )
+    .unwrap();
+    let out = cli(
+        dir.path(),
+        &["derive-schema", "-T", "spec.yaml", "schema.yaml"],
+    );
+    assert!(!out.status.success());
+    assert_eq!(
+        text(&out.stderr),
+        "Error: ValueError: Missing populated_from or sources for description=None implements=[] \
+         comments=[] name='blue' copy_directives={'c': CopyDirective(element_name='c', \
+         copy_all=None, exclude_all=None, exclude=datetime.date(2020, 1, 2), include=None, \
+         add=None)} overrides={'d': datetime.date(2020, 1, 2), 't': datetime.datetime(2020, 1, 2, \
+         10, 11, 12, 500000), 'z': datetime.datetime(2001, 12, 14, 21, 59, 43, 100000, \
+         tzinfo=datetime.timezone(datetime.timedelta(days=-1, seconds=68400))), 'f': [inf, -inf, \
+         nan], 'n': None, datetime.date(2020, 1, 3): 'k', 1: 'one', None: 'none', 1.5: 'f'} \
+         is_a=None mixins=[] value_mappings={'red': KeyVal(key='red', value=datetime.date(2020, \
+         1, 2)), 'green': KeyVal(key='green', value=datetime.datetime(2020, 1, 2, 3, 4, 5))} \
+         expression_mappings={} expression_to_value_mappings={} \
+         expression_to_expression_mappings={} mirror_source=None expr=None populated_from=[] \
+         sources=[] hide=None\n"
+    );
+}
+
 /// `_eval_formattedvalue` evaluates the format spec before the value.
 #[test]
 fn an_fstring_format_spec_is_evaluated_first() {
@@ -352,7 +395,7 @@ fn an_fstring_format_spec_is_evaluated_first() {
     assert!(!out.status.success());
     assert_eq!(
         text(&out.stderr),
-        "Error: TransformationError: list index out of range; class_derivation=Person \
+        "Error: linkml_map.transformer.errors.TransformationError: list index out of range; class_derivation=Person \
          (from Person); slot_derivation=name\n"
     );
 }

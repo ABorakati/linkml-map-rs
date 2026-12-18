@@ -58,14 +58,14 @@ fn marked(
 fn parser_error(e: &ParseError, name: &str) -> String {
     if e.reader {
         return format!(
-            "ReaderError: unacceptable character #x{:04x}: {}\n  in \"{name}\", position {}",
+            "yaml.reader.ReaderError: unacceptable character #x{:04x}: {}\n  in \"{name}\", position {}",
             e.problem_value, e.problem, e.problem_offset
         );
     }
     let class = if e.scanner {
-        "ScannerError"
+        "yaml.scanner.ScannerError"
     } else {
-        "ParserError"
+        "yaml.parser.ParserError"
     };
     // PARITY: C libyaml's scanner misspells this problem; `unsafe-libyaml` corrected it.
     let problem = if e.problem == "did not find expected hexadecimal number" {
@@ -141,7 +141,7 @@ impl Composer<'_> {
             EventKind::Alias { anchor } => {
                 return self.anchors.get(anchor).copied().ok_or_else(|| {
                     marked(
-                        "ComposerError",
+                        "yaml.composer.ComposerError",
                         self.name,
                         None,
                         "found undefined alias",
@@ -158,7 +158,7 @@ impl Composer<'_> {
             && let Some(&first) = self.anchors.get(anchor)
         {
             return Err(marked(
-                "ComposerError",
+                "yaml.composer.ComposerError",
                 self.name,
                 Some((
                     "found duplicate anchor; first occurrence",
@@ -279,7 +279,7 @@ fn compose_single(composer: &mut Composer<'_>) -> Result<Option<usize>, String> 
     if !matches!(event.kind, EventKind::StreamEnd) {
         let root = document.expect("a document was composed");
         return Err(marked(
-            "ComposerError",
+            "yaml.composer.ComposerError",
             composer.name,
             Some((
                 "expected a single document in the stream",
@@ -304,7 +304,7 @@ struct Constructor<'n> {
 impl Constructor<'_> {
     fn constructor_error(&self, problem: String, node: usize) -> String {
         format!(
-            "ConstructorError: {problem}\n{}",
+            "yaml.constructor.ConstructorError: {problem}\n{}",
             mark(self.name, self.nodes[node].start_mark)
         )
     }
@@ -441,26 +441,26 @@ mod tests {
     fn libyaml_and_composer_errors() {
         assert_eq!(
             check("a: 1\nb: [x,\n", "s.yaml").unwrap(),
-            "ParserError: while parsing a flow node\ndid not find expected node content\n  in \
+            "yaml.parser.ParserError: while parsing a flow node\ndid not find expected node content\n  in \
              \"s.yaml\", line 3, column 1"
         );
         assert_eq!(
             check("a: \"\\x4\"\n", "s.yaml").unwrap(),
-            "ScannerError: while parsing a quoted scalar\n  in \"s.yaml\", line 1, column 4\n\
+            "yaml.scanner.ScannerError: while parsing a quoted scalar\n  in \"s.yaml\", line 1, column 4\n\
              did not find expected hexdecimal number\n  in \"s.yaml\", line 1, column 7"
         );
         assert_eq!(
             check("a: &x 1\nb: &x 2\n", "s.yaml").unwrap(),
-            "ComposerError: found duplicate anchor; first occurrence\n  in \"s.yaml\", line 1, \
+            "yaml.composer.ComposerError: found duplicate anchor; first occurrence\n  in \"s.yaml\", line 1, \
              column 4\nsecond occurrence\n  in \"s.yaml\", line 2, column 4"
         );
         assert_eq!(
             check("a: *y\n", "s.yaml").unwrap(),
-            "ComposerError: found undefined alias\n  in \"s.yaml\", line 1, column 4"
+            "yaml.composer.ComposerError: found undefined alias\n  in \"s.yaml\", line 1, column 4"
         );
         assert_eq!(
             check("a: 1\n--- \nb: 2\n", "s.yaml").unwrap(),
-            "ComposerError: expected a single document in the stream\n  in \"s.yaml\", line 1, \
+            "yaml.composer.ComposerError: expected a single document in the stream\n  in \"s.yaml\", line 1, \
              column 1\nbut found another document\n  in \"s.yaml\", line 2, column 1"
         );
     }
@@ -477,7 +477,7 @@ mod tests {
         );
         assert_eq!(
             check("a: [x, '']\n", "s.yaml").unwrap(),
-            "ConstructorError: Empty list elements are not allowed\n  in \"s.yaml\", line 1, \
+            "yaml.constructor.ConstructorError: Empty list elements are not allowed\n  in \"s.yaml\", line 1, \
              column 4"
         );
         assert_eq!(check("a: !!binary aGk=\n", "s.yaml"), None);

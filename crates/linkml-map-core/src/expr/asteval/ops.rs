@@ -67,7 +67,8 @@ fn unsupported_operand<T>(sym: &str, a: &Py, b: &Py) -> PyRes<T> {
 /// A float modulo with Python's sign convention.
 pub(crate) fn float_mod(x: f64, y: f64) -> PyRes<f64> {
     if y == 0.0 {
-        return zero_div("float modulo by zero");
+        // PARITY: CPython 3.12's message (3.13 says "float modulo by zero").
+        return zero_div("float modulo");
     }
     let mut m = x % y;
     if m != 0.0 {
@@ -211,10 +212,10 @@ fn add(a: &Py, b: &Py) -> PyRes<Py> {
             v.extend(y.iter().cloned());
             Ok(Py::tuple(v))
         }
-        (Py::Bytes(x), Py::Bytes(y)) => {
+        (Py::Bytes(x) | Py::ByteArray(x), Py::Bytes(y) | Py::ByteArray(y)) => {
             let mut v = x.to_vec();
             v.extend(y.iter());
-            Ok(Py::Bytes(v.into()))
+            Ok(bytes_like(a, v))
         }
         (Py::Str(_), _) => type_err(format!(
             "can only concatenate str (not \"{}\") to str",
@@ -242,6 +243,24 @@ pub(crate) fn to_f(n: NumV) -> PyRes<f64> {
 
 /// A set operator on two set objects; `x op x` is the same object, which
 /// CPython treats specially (a copy for `|` and `&`).
+/// A set operator's result: the type of its left operand (`frozenset | set` is a frozenset).
+fn set_like(left: &Py, out: PySet) -> Py {
+    if matches!(left, Py::FrozenSet(_)) {
+        Py::FrozenSet(rf(out))
+    } else {
+        Py::Set(rf(out))
+    }
+}
+
+/// `bytes` or `bytearray` from `v`, as the type of `like` (the left operand's).
+fn bytes_like(like: &Py, v: Vec<u8>) -> Py {
+    if matches!(like, Py::ByteArray(_)) {
+        Py::ByteArray(v.into())
+    } else {
+        Py::Bytes(v.into())
+    }
+}
+
 fn set_binary(x: &Rf<PySet>, y: &Rf<PySet>, op: impl Fn(&PySet, &PySet) -> PySet) -> PySet {
     let (xb, yb) = (x.borrow(), y.borrow());
     if Rc::ptr_eq(x, y) {
@@ -263,9 +282,9 @@ fn sub(a: &Py, b: &Py) -> PyRes<Py> {
             (x, y) => Py::Float(to_f(x)? - to_f(y)?),
         });
     }
-    if let (Py::Set(x), Py::Set(y)) = (a, b) {
+    if let (Py::Set(x) | Py::FrozenSet(x), Py::Set(y) | Py::FrozenSet(y)) = (a, b) {
         let out = set_binary(x, y, |x, y| x.difference(y));
-        return Ok(Py::Set(rf(out)));
+        return Ok(set_like(a, out));
     }
     unsupported_operand("-", a, b)
 }
@@ -318,9 +337,9 @@ fn mult(a: &Py, b: &Py) -> PyRes<Py> {
             let k = repeat_len(s.len(), n)?;
             Py::str(s.repeat(k))
         }
-        Py::Bytes(s) => {
+        Py::Bytes(s) | Py::ByteArray(s) => {
             let k = repeat_len(s.len(), n)?;
-            Py::Bytes(s.repeat(k).into())
+            bytes_like(seq, s.repeat(k))
         }
         Py::List(l) => {
             let l = l.borrow();
@@ -344,7 +363,10 @@ fn mult(a: &Py, b: &Py) -> PyRes<Py> {
 }
 
 fn is_seq(v: &Py) -> bool {
-    matches!(v, Py::Str(_) | Py::Bytes(_) | Py::List(_) | Py::Tuple(_))
+    matches!(
+        v,
+        Py::Str(_) | Py::Bytes(_) | Py::ByteArray(_) | Py::List(_) | Py::Tuple(_)
+    )
 }
 
 fn div(a: &Py, b: &Py) -> PyRes<Py> {
@@ -405,6 +427,9 @@ fn modulo(a: &Py, b: &Py) -> PyRes<Py> {
     }
     if let Py::Str(fmt) = a {
         return super::fmt::percent_format(fmt, b).map(Py::str);
+    }
+    if let Py::Bytes(fmt) | Py::ByteArray(fmt) = a {
+        return super::fmt::bytes_percent_format(fmt, b).map(|out| bytes_like(a, out));
     }
     unsupported_operand("%", a, b)
 }
@@ -512,13 +537,13 @@ fn bitop(op: BinOp, a: &Py, b: &Py) -> PyRes<Py> {
         };
         return Ok(Py::from_big(pynum::bitwise(kind, x, y)));
     }
-    if let (Py::Set(x), Py::Set(y)) = (a, b) {
+    if let (Py::Set(x) | Py::FrozenSet(x), Py::Set(y) | Py::FrozenSet(y)) = (a, b) {
         let out = match op {
             BinOp::BitAnd => set_binary(x, y, |x, y| x.intersection(y)),
             BinOp::BitOr => set_binary(x, y, |x, y| x.union(y)),
             _ => set_binary(x, y, |x, y| x.symmetric_difference(y)),
         };
-        return Ok(Py::Set(rf(out)));
+        return Ok(set_like(a, out));
     }
     if let (BinOp::BitOr, Py::Dict(x), Py::Dict(y)) = (op, a, b) {
         let mut out = x.borrow().clone();
@@ -551,7 +576,7 @@ fn is_dict_view(v: &Py) -> bool {
 /// of the infix operators).
 fn view_as_set(v: &Py) -> PyRes<Option<PySet>> {
     Ok(match v {
-        Py::Set(s) => Some(s.borrow().clone()),
+        Py::Set(s) | Py::FrozenSet(s) => Some(s.borrow().clone()),
         view if is_dict_view(view) => {
             Some(PySet::from_items(to_vec(view)?).map_err(|m| exc("TypeError", m))?)
         }
@@ -621,8 +646,10 @@ pub(crate) fn contains(container: &Py, item: &Py) -> PyRes<bool> {
                 other.type_name()
             )),
         },
-        Py::Bytes(b) => match item {
-            Py::Bytes(sub) => Ok(sub.is_empty() || b.windows(sub.len()).any(|w| w == &**sub)),
+        Py::Bytes(b) | Py::ByteArray(b) => match item {
+            Py::Bytes(sub) | Py::ByteArray(sub) => {
+                Ok(sub.is_empty() || b.windows(sub.len()).any(|w| w == &**sub))
+            }
             Py::Int(i) if (0..256).contains(i) => Ok(b.contains(&(*i as u8))),
             Py::Int(_) => value_err("byte must be in range(0, 256)"),
             other => type_err(format!(
@@ -639,10 +666,15 @@ pub(crate) fn contains(container: &Py, item: &Py) -> PyRes<bool> {
             let k = hkey(item)?;
             Ok(d.borrow().contains_key(&k))
         }
-        // A set needle is looked up as the equal `frozenset`: hashable there, and
-        // equal to no element (a set cannot hold a set).
-        Py::Set(_) if matches!(item, Py::Set(_)) => Ok(false),
-        Py::Set(s) => s.borrow().contains(item).map_err(|m| exc("TypeError", m)),
+        // A set needle is looked up as the equal `frozenset`, as `set_contains` does
+        // with a temporary one.
+        Py::Set(s) | Py::FrozenSet(s) => {
+            let key = match item {
+                Py::Set(n) => Py::FrozenSet(rf(n.borrow().copy())),
+                other => other.clone(),
+            };
+            s.borrow().contains(&key).map_err(|m| exc("TypeError", m))
+        }
         // PARITY: a map may be the `DynObj` or the plain dict upstream builds; reads
         // that only the dict supports work (see `getitem`).
         Py::Obj(m) => Ok(matches!(item, Py::Str(k) if m.borrow().contains_key(&**k))),
@@ -731,10 +763,12 @@ pub(crate) fn iterate(v: &Py) -> PyRes<Cursor> {
         Py::List(l) => Cursor::List(l.clone(), 0),
         Py::Tuple(t) => Cursor::Items(t.iter().cloned().collect()),
         Py::Str(s) => Cursor::Chars(s.chars().collect(), 0),
-        Py::Bytes(b) => Cursor::Items(b.iter().map(|&x| Py::Int(x as i64)).collect()),
+        Py::Bytes(b) | Py::ByteArray(b) => {
+            Cursor::Items(b.iter().map(|&x| Py::Int(x as i64)).collect())
+        }
         Py::Dict(d) => Cursor::Items(d.borrow().values().map(|(k, _)| k.clone()).collect()),
         Py::Obj(m) => Cursor::Items(m.borrow().keys().map(|k| Py::str(k.as_str())).collect()),
-        Py::Set(s) => Cursor::Items(s.borrow().iter().cloned().collect()),
+        Py::Set(s) | Py::FrozenSet(s) => Cursor::Items(s.borrow().iter().cloned().collect()),
         Py::Range(a, b, c) => Cursor::Range(*a, *b, *c),
         Py::Iter(it) => {
             if it.borrow().kind.starts_with("dict_") {
@@ -766,12 +800,12 @@ pub(crate) fn to_vec(v: &Py) -> PyRes<Vec<Py>> {
 pub(crate) fn py_len(v: &Py) -> PyRes<i64> {
     Ok(match v {
         Py::Str(s) => s.chars().count() as i64,
-        Py::Bytes(b) => b.len() as i64,
+        Py::Bytes(b) | Py::ByteArray(b) => b.len() as i64,
         Py::List(l) => l.borrow().len() as i64,
         Py::Tuple(t) => t.len() as i64,
         Py::Dict(d) => d.borrow().len() as i64,
         Py::Obj(m) => m.borrow().len() as i64,
-        Py::Set(s) => s.borrow().len() as i64,
+        Py::Set(s) | Py::FrozenSet(s) => s.borrow().len() as i64,
         Py::Range(a, b, c) => range_len(*a, *b, *c),
         Py::Iter(it) if it.borrow().kind.starts_with("dict_") => it.borrow().items.len() as i64,
         other => {
@@ -904,14 +938,14 @@ pub(crate) fn getitem(obj: &Py, key: &Py) -> PyRes<Py> {
             }
             Ok(Py::str(chars[idx as usize].to_string()))
         }
-        Py::Bytes(b) => {
+        Py::Bytes(b) | Py::ByteArray(b) => {
             if let Py::Slice(sl) = key {
                 let (a, bb, c) = slice_indices(sl, b.len() as i64)?;
                 let v: Vec<u8> = slice_positions(a, bb, c)
                     .into_iter()
                     .map(|i| b[i as usize])
                     .collect();
-                return Ok(Py::Bytes(v.into()));
+                return Ok(bytes_like(obj, v));
             }
             let i = index_of(key, "byte")?;
             let idx = if i < 0 { i + b.len() as i64 } else { i };
@@ -1072,6 +1106,7 @@ pub(crate) fn deepcopy(v: &Py) -> Py {
             .map(|(h, (k, v))| (h.clone(), (deepcopy(k), deepcopy(v))))
             .collect())),
         Py::Set(s) => Py::Set(rf(s.borrow().map_items(deepcopy))),
+        Py::FrozenSet(s) => Py::FrozenSet(rf(s.borrow().map_items(deepcopy))),
         Py::Obj(o) => Py::Obj(rf(o
             .borrow()
             .iter()

@@ -1,8 +1,9 @@
-//! Python 3.13's `tokenize.tokenize`, as pint's `pint_eval.plain_tokenizer`
-//! calls it on a unit expression.
+//! CPython 3.12's `tokenize.tokenize` (the frozen upstream's interpreter, 3.12.3),
+//! as pint's `pint_eval.plain_tokenizer` calls it on a unit expression.
 //!
-//! `tokenize` runs CPython's C tokenizer (`Parser/lexer/lexer.c`) in its
-//! "extra tokens" mode, so this follows that file: the indentation stack, the
+//! `tokenize` runs CPython's C tokenizer (`Parser/tokenizer.c` in CPython
+//! 3.12.3, upstream's interpreter) in its "extra tokens" mode, so this
+//! follows that file: the indentation stack, the
 //! bracket level, names (every byte from 128 up is a name character, unchecked
 //! in this mode), numbers with their underscores and prefixes, strings and
 //! their prefixes, comments, line continuations, operators (an unknown ASCII
@@ -12,9 +13,9 @@
 //! expression's UTF-8, read line by line, with the newline the tokenizer adds
 //! after a last line that has none.
 //!
-//! pint only looks at `OP`, `NUMBER` and `NAME` tokens (and at the positions
-//! of names, to join a `$` to them), so the other token kinds are kept only as
-//! far as they decide where those start and end.
+//! pint only looks at `OP`, `NUMBER` and `NAME` tokens (pint 0.25.3 skips an
+//! `OP` it does not know), so the other token kinds are kept only as far as
+//! they decide where those start and end.
 //!
 //! An f-string's replacement field is tokenized by a sub-mode of the lexer
 //! this module does not follow in full: [`tokenize`] reports
@@ -52,9 +53,10 @@ impl Kind {
             Kind::Indent => 5,
             Kind::Dedent => 6,
             Kind::Op => 55,
-            Kind::FStringEnd => 61,
-            Kind::Comment => 62,
-            Kind::Nl => 63,
+            // Python 3.12's numbers (3.13 renumbered these three to 61-63).
+            Kind::FStringEnd => 63,
+            Kind::Comment => 64,
+            Kind::Nl => 65,
         }
     }
 
@@ -736,7 +738,6 @@ impl<'a> Lexer<'a> {
         self.multi_line_start = self.line_start;
         let mut quote_size = 1;
         let mut end_quote_size = 0;
-        let mut has_escaped_quote = false;
         let mut c = self.nextc();
         if c == quote {
             c = self.nextc();
@@ -759,13 +760,10 @@ impl<'a> Lexer<'a> {
                 self.cur = start + 1;
                 let line = self.first_lineno;
                 let offset = self.chars(self.multi_line_start, self.cur);
+                // PARITY: Python 3.12 has no "; perhaps you escaped the end
+                // quote?" hint (3.13 added it).
                 let msg = if quote_size == 3 {
                     "EOF in multi-line string".to_string()
-                } else if has_escaped_quote {
-                    format!(
-                        "unterminated string literal (detected at line {detected}); \
-                         perhaps you escaped the end quote?"
-                    )
                 } else {
                     format!("unterminated string literal (detected at line {detected})")
                 };
@@ -777,9 +775,6 @@ impl<'a> Lexer<'a> {
                 end_quote_size = 0;
                 if c == i32::from(b'\\') {
                     c = self.nextc();
-                    if c == quote {
-                        has_escaped_quote = true;
-                    }
                     if c == i32::from(b'\r') {
                         self.nextc();
                     }
@@ -895,8 +890,9 @@ fn is_potential_identifier_char(c: i32) -> bool {
     is_potential_identifier_start(c) || is_digit(c)
 }
 
-/// `_PyToken_TwoChars` names a token for the pair. (`<>` is not one: Python
-/// 3.13's `tokenize` yields `<` and `>`.)
+/// `_PyToken_TwoChars` names a token for the pair. `<>` is one (`NOTEQUAL`,
+/// as CPython 3.12 tokenizes it; 3.13 dropped it and yields `<` and `>`), so
+/// `m<>g` is three tokens for pint, and pint ignores the operator.
 fn two_chars(c1: i32, c2: i32) -> bool {
     if c1 < 0 || c2 < 0 {
         return false;
@@ -916,6 +912,7 @@ fn two_chars(c1: i32, c2: i32) -> bool {
             | (b':', b'=')
             | (b'<', b'<')
             | (b'<', b'=')
+            | (b'<', b'>')
             | (b'=', b'=')
             | (b'>', b'=')
             | (b'>', b'>')
@@ -1114,5 +1111,30 @@ pub(super) fn tokenize(text: &str) -> Result<Vec<Token>, TokError> {
             }
             Step::Unsupported => return Err(TokError::Unsupported),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// CPython 3.12 tokenizes `<>` as one operator (`NOTEQUAL`), where 3.13
+    /// yields `<` and `>`: pint then skips it, so `m<>g` reads as `m g`
+    /// (`pint_0_25_3_expressions_fail_as_upstream`).
+    #[test]
+    fn angle_brackets_are_one_operator_as_in_3_12() {
+        let ops = |text: &str| -> Vec<String> {
+            tokenize(text)
+                .unwrap()
+                .into_iter()
+                .filter(|t| t.kind == Kind::Op)
+                .map(|t| t.text)
+                .collect()
+        };
+        assert_eq!(ops("m<>g"), ["<>"]);
+        assert_eq!(ops("m <> g"), ["<>"]);
+        assert_eq!(ops("m<>=g"), ["<>", "="]);
+        assert_eq!(ops("a<>>b"), ["<>", ">"]);
+        assert_eq!(ops("a< >b"), ["<", ">"]);
     }
 }

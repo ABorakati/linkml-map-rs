@@ -1,7 +1,7 @@
 //! Value-semantics cases checked against upstream `linkml-map` v0.6.0-rc1
 //! (`eval_expr_with_mapping`, bindings built as `DynObj`s): zero division, `in` and
 //! ordering `TypeError` retries, map attributes, CPython numeric-string parsing,
-//! `repr`/case mapping from CPython 3.13's Unicode 15.1 data, and `sorted`.
+//! `repr`/case mapping from CPython 3.12.3's Unicode 15.0 data, and `sorted`.
 //! Expected values were produced by running the upstream evaluator.
 
 use serde_json::Value as Json;
@@ -210,14 +210,24 @@ fn upstream_value_semantics() {
 #[test]
 fn upstream_value_semantics_repr() {
     let cases: &[(&str, &str)] = &[
-        // `NaN` counts as equal to anything in `count_run`, as in CPython.
+        // CPython 3.12's `count_run` takes a run as descending only when its
+        // second item is less than the first, so a NaN ends either kind of run;
+        // binary insertion then places the rest (values from CPython 3.12.3).
         (
             "join('|', str(sorted([True, -13, float('nan')])))",
-            "-13|nan|True",
+            "-13|True|nan",
         ),
         (
             "join('|', str(sorted([float('nan'), 2.5, 2.5, 2.5, 0, 2, 0, 3])))",
-            "0|nan|0|2|2.5|2.5|2.5|3",
+            "nan|0|0|2|2.5|2.5|2.5|3",
+        ),
+        (
+            "join('|', str(sorted([3, 2, 2, 1, float('nan'), 0])))",
+            "0|1|2|2|3|nan",
+        ),
+        (
+            "join('|', str(sorted([2, 2, 1, float('nan'), 5, 4])))",
+            "1|2|2|nan|4|5",
         ),
         ("str(float('\u{663}.\u{665}'))", "3.5"),
         ("str(float('1_0.5_5'))", "10.55"),

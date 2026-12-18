@@ -4,7 +4,8 @@
 //! `tests/test_utils/test_eval_utils.py` (named after them), and a large set of
 //! cases whose expected results come from running the upstream function tables
 //! (`FUNCTIONS` in `utils/eval_utils.py`, with `inflection` 0.5.1) under CPython
-//! 3.13, so the Rust results are checked against Python itself.
+//! 3.13, re-checked under CPython 3.12.3 (upstream's interpreter; no case
+//! differs), so the Rust results are checked against Python itself.
 
 // PARITY: the 3.14 literals mirror the upstream test inputs.
 #![allow(clippy::approx_constant)]
@@ -594,7 +595,7 @@ fn function_names_match_the_dispatch_table() {
     assert_eq!(deduped, table, "a function name is listed twice");
 }
 
-// ---- hand-written edge cases (Python behaviour checked against CPython 3.13) ----
+// ---- hand-written edge cases (Python behaviour checked against CPython 3.12.3) ----
 
 #[test]
 fn nan_and_infinity() {
@@ -631,6 +632,22 @@ fn nan_and_infinity() {
         eval_with("min([1.0, x])", f64::NAN).unwrap(),
         Value::Float(1.0)
     );
+}
+
+/// `sorted` compares the pairs CPython 3.12.3's `list.sort` compares, in its
+/// order, so a list that cannot be ordered raises on the same pair (3.13's
+/// `count_run` looks for an ascending run first and meets another pair).
+#[test]
+fn sorted_raises_on_the_pair_cpython_compares_first() {
+    for (list, types) in [
+        ("[1, 0, 1.5, 'a']", "'str' and 'int'"),
+        ("[2, 2, 1.5, 'a']", "'str' and 'int'"),
+        ("[1.5, 0, 2, 'a']", "'str' and 'float'"),
+    ] {
+        let err = eval(&format!("sorted({list})"), json!({})).unwrap_err();
+        let want = format!("'<' not supported between instances of {types}");
+        assert!(err.to_string().contains(&want), "sorted({list}): {err}");
+    }
 }
 
 #[test]
@@ -2509,4 +2526,134 @@ fn python_parity_cases() {
     // END GENERATED
 
     c.finish();
+}
+
+/// PARITY: CPython 3.12 says "float modulo" for a float `%` by zero (3.13
+/// added "by zero"); `int % 0` says "integer modulo by zero" in both.
+#[test]
+fn float_modulo_by_zero_names_python_3_12s_message() {
+    for expr in ["1.0 % 0", "1 % 0.0", "-2.5 % 0.0"] {
+        let err = eval(expr, json!({})).unwrap_err();
+        assert!(
+            matches!(&err, super::error::ExprError::Uncaught(m) if m == "float modulo"),
+            "{expr}: {err:?}"
+        );
+    }
+    let err = eval("1 % 0", json!({})).unwrap_err();
+    assert!(
+        matches!(&err, super::error::ExprError::Uncaught(m) if m == "integer modulo by zero"),
+        "{err:?}"
+    );
+}
+
+/// PARITY: the `TypeError`s CPython 3.12.3 raises for a method's or a
+/// built-in's arguments, where 3.13 words them otherwise (or, for
+/// `str.replace(count=)`, succeeds). Values from upstream on 3.12.3.
+#[test]
+fn argument_errors_follow_python_3_12() {
+    let cases: &[(&str, &str)] = &[
+        // `str.replace` takes no keywords and checks its arity positionally.
+        (
+            "s.replace('l', 'L', count=1)",
+            "str.replace() takes no keyword arguments",
+        ),
+        (
+            "s.replace(old='l', new='L')",
+            "str.replace() takes no keyword arguments",
+        ),
+        (
+            "s.replace('l')",
+            "replace expected at least 2 arguments, got 1",
+        ),
+        (
+            "s.replace('l', 'L', 1, 2)",
+            "replace expected at most 3 arguments, got 4",
+        ),
+        (
+            "s.replace(1, 'L')",
+            "replace() argument 1 must be str, not int",
+        ),
+        (
+            "s.replace('l', 1)",
+            "replace() argument 2 must be str, not int",
+        ),
+        // The search methods name neither themselves nor the argument.
+        ("s.count(1)", "must be str, not int"),
+        ("s.find(1)", "must be str, not int"),
+        ("s.index(None)", "must be str, not NoneType"),
+        ("s.rfind(1.5)", "must be str, not float"),
+        ("s.rindex(1)", "must be str, not int"),
+        // Keywords a method takes none of, refused before anything else.
+        ("s.count(x=1)", "count() takes no keyword arguments"),
+        (
+            "s.startswith(x=1)",
+            "startswith() takes no keyword arguments",
+        ),
+        ("s.upper(x=1)", "str.upper() takes no keyword arguments"),
+        (
+            "s.ljust(9, fillchar='x')",
+            "str.ljust() takes no keyword arguments",
+        ),
+        (
+            "n.bit_length(x=1)",
+            "int.bit_length() takes no keyword arguments",
+        ),
+        (
+            "f.is_integer(x=1)",
+            "float.is_integer() takes no keyword arguments",
+        ),
+        // An unknown keyword of a method that takes some.
+        (
+            "s.split(x=1)",
+            "'x' is an invalid keyword argument for split()",
+        ),
+        (
+            "s.split(maxsplit=1, x=2)",
+            "'x' is an invalid keyword argument for split()",
+        ),
+        (
+            "s.splitlines(x=1)",
+            "'x' is an invalid keyword argument for splitlines()",
+        ),
+        (
+            "s.expandtabs(x=1)",
+            "'x' is an invalid keyword argument for expandtabs()",
+        ),
+        (
+            "s.split(',', sep=',')",
+            "argument for split() given by name ('sep') and position (1)",
+        ),
+        // `str()` parses three arguments.
+        (
+            "str(1, 2, 3, 4)",
+            "str() takes at most 3 arguments (4 given)",
+        ),
+        (
+            "str(1, 2)",
+            "str() argument 'encoding' must be str, not int",
+        ),
+        ("str('a', 'b')", "decoding str is not supported"),
+        (
+            "str(1, 'utf-8', 'strict')",
+            "decoding to str: need a bytes-like object, int found",
+        ),
+        // Upstream's wrappers take `*args` only.
+        (
+            "str(x=1)",
+            "_distributing.<locals>.wrapper() got an unexpected keyword argument 'x'",
+        ),
+        (
+            "len(x=1)",
+            "_null_safe.<locals>.wrapper() got an unexpected keyword argument 'x'",
+        ),
+    ];
+    let vars = json!({"s": "hello", "n": 5, "f": 1.5});
+    let mut failures = Vec::new();
+    for (expr, want) in cases {
+        match eval(expr, vars.clone()) {
+            Err(super::error::ExprError::Eval(m)) if m == *want => {}
+            other => failures.push(format!("{expr}: want {want:?}, got {other:?}")),
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

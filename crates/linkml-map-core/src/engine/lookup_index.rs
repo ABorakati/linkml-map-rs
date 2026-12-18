@@ -41,7 +41,8 @@ fn value_to_key(v: &Value) -> String {
         | Value::Tuple(_)
         | Value::Set(_)
         | Value::Dict(_)
-        | Value::Proxy(_) => {
+        | Value::Proxy(_)
+        | Value::Opaque(_) => {
             format!("{v:?}")
         }
     }

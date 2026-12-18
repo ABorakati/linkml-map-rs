@@ -33,7 +33,7 @@ use super::pymethods;
 use super::stmt::{Program, SingleOrProgram, parse_single_or_program};
 use super::syntax;
 use crate::pynum::{self, BigInt, IntRef};
-use crate::value::{Value, current_proxy_row, dict_value, set_value};
+use crate::value::{PyObject, Repr, Value, current_proxy_row, dict_value, set_value};
 use linkml_map_verified::expr_gate::{PrivateAttr, PublicAttr};
 use num_traits::Signed;
 
@@ -127,6 +127,83 @@ pub const FUNCTION_NAMES: &[&str] = &[
 /// True when `name` is a built-in expression function.
 fn is_function_name(name: &str) -> bool {
     FUNCTION_NAMES.contains(&name)
+}
+
+/// The binding under which the engine keeps a row's `slot` function, so every
+/// expression of the row sees the same object (upstream builds one
+/// `lambda name: tgt_attrs.get(name)` per `map_object` call).
+pub(crate) const SLOT_FUNCTION: &str = "__slot_function";
+
+/// A new `slot` function: `ObjectTransformer.map_object`'s lambda.
+pub(crate) fn slot_function() -> Arc<PyObject> {
+    PyObject::named(
+        crate::value::fresh_id(),
+        "function",
+        Repr::Addressed {
+            before: "<function ObjectTransformer.map_object.<locals>.<lambda> at ".to_owned(),
+            after: ">".to_owned(),
+        },
+        "linkml_map.transformer.object_transformer.<lambda>",
+    )
+}
+
+/// The object a bare function name evaluates to: simpleeval's `_eval_name`
+/// falls back to `self.functions[name]`, an `eval_utils` function (most of
+/// them wrapped by `_null_safe` or `_distributing`, which keep the wrapped
+/// function's `__name__`) or one of the classes simpleeval adds.
+fn function_object(name: &str) -> Option<Arc<PyObject>> {
+    // (expression name, `__name__`, the wrapper whose `__qualname__` the
+    // `repr` shows, if any)
+    const NULL_SAFE: &str = "_null_safe.<locals>.wrapper";
+    const DISTRIBUTING: &str = "_distributing.<locals>.wrapper";
+    let (python_name, qualname) = match name {
+        "list" | "tuple" | "dict" | "set" => return Some(PyObject::builtin_class(name)),
+        "max" | "min" | "len" | "sum" | "sorted" | "any" | "all" => (name, NULL_SAFE),
+        "reversed" => ("_list_reversed", NULL_SAFE),
+        "first" => ("_first", NULL_SAFE),
+        "last" => ("_last", NULL_SAFE),
+        "strlen" => ("len", DISTRIBUTING),
+        "uuid5" => ("_uuid5", DISTRIBUTING),
+        "substr" => ("_substr", DISTRIBUTING),
+        "contains" => ("_contains", DISTRIBUTING),
+        "slugify" => ("_slugify", DISTRIBUTING),
+        "to_snake" => ("_to_snake", DISTRIBUTING),
+        "to_camel" => ("_to_camel", DISTRIBUTING),
+        "to_pascal" => ("_to_pascal", DISTRIBUTING),
+        "str" | "int" | "float" | "bool" | "abs" | "round" | "floor" | "ceil" | "upper"
+        | "lower" | "title" | "capitalize" | "strip" | "lstrip" | "rstrip" | "replace"
+        | "startswith" | "endswith" | "split" | "join" => (name, DISTRIBUTING),
+        "is_str" => ("_is_str", "_is_str"),
+        "is_int" => ("_is_int", "_is_int"),
+        "is_float" => ("_is_float", "_is_float"),
+        "is_bool" => ("_is_bool", "_is_bool"),
+        "is_list" => ("_is_list", "_is_list"),
+        "is_numeric" => ("_is_numeric", "_is_numeric"),
+        "coalesce" => ("_coalesce", "_coalesce"),
+        "case" => ("eval_conditional", "eval_conditional"),
+        _ => return None,
+    };
+    Some(PyObject::named(
+        crate::value::singleton_id("eval_utils", name),
+        "function",
+        Repr::Addressed {
+            before: format!("<function {qualname} at "),
+            after: ">".to_owned(),
+        },
+        format!("linkml_map.utils.eval_utils.{python_name}"),
+    ))
+}
+
+/// Whether `v` is or holds a Python object with no data form.
+pub(super) fn holds_object(v: &Value) -> bool {
+    match v {
+        Value::Opaque(_) => true,
+        Value::List(items) | Value::Tuple(items) => items.iter().any(holds_object),
+        Value::Map(m) => m.values().any(holds_object),
+        Value::Dict(d) => d.iter().any(|(k, v)| holds_object(k) || holds_object(v)),
+        Value::Set(s) => s.iter().any(holds_object),
+        _ => false,
+    }
 }
 
 thread_local! {
@@ -326,9 +403,17 @@ fn resolve_name(name: &str, vars: &Bindings) -> ExprResult<Value> {
         None if is_ambiguous_name(name) => Err(ambiguous_name_error(name)),
         None if is_declared_slot(name) => Ok(Value::Null),
         // PARITY: simpleeval's `_eval_name` falls back to `self.functions[name]`, so
-        // a bare function name (`upper`, `max`) evaluates to the function itself,
-        // which has no `Value`.
-        None if is_function_name(name) => Err(ExprError::unrepresentable("function")),
+        // a bare function name (`upper`, `max`) evaluates to the function itself.
+        // `slot` is one inside `map_object` only (see `Ast::Call` below).
+        None if name == "slot" && vars.contains_key("__slot_values") => {
+            Ok(Value::Opaque(match vars.get(SLOT_FUNCTION) {
+                Some(Value::Opaque(o)) => o.clone(),
+                _ => slot_function(),
+            }))
+        }
+        None if name != "slot" && is_function_name(name) => Ok(Value::Opaque(
+            function_object(name).ok_or_else(|| ExprError::unrepresentable("function"))?,
+        )),
         None => {
             let message = format!(
                 "Expression references '{name}' which is not a slot on the source \
@@ -728,6 +813,32 @@ pub(super) fn eval_ast(node: &Ast, vars: &Bindings) -> ExprResult<Value> {
             // case() arguments are (cond, val) pairs that must be evaluated;
             // they go through the generic arg evaluation below.
             let evaled = syntax::eval_call_args(args, vars)?;
+            // PARITY: of the functions, only these are modelled for an object
+            // with no data form (a function, `bytes`): they test it, pass it
+            // on or format it. `len` of one is `bytes`' length or a `TypeError`.
+            if !matches!(
+                func.as_str(),
+                "str"
+                    | "bool"
+                    | "int"
+                    | "float"
+                    | "coalesce"
+                    | "case"
+                    | "is_str"
+                    | "is_int"
+                    | "is_float"
+                    | "is_bool"
+                    | "is_list"
+                    | "len"
+                    | "slot"
+            ) && evaled.iter().any(holds_object)
+            {
+                let found = evaled.iter().find(|v| holds_object(v)).cloned();
+                return Err(ExprError::unrepresentable(match found {
+                    Some(Value::Opaque(o)) => o.type_name(),
+                    _ => "object",
+                }));
+            }
             if func == "slot" {
                 if let Some((name, _)) = keywords.first() {
                     return Err(ExprError::Eval(format!(
@@ -790,6 +901,27 @@ fn index_overflow() -> ExprError {
 
 pub(super) fn eval_subscript(obj: &Value, idx: &Value) -> ExprResult<Value> {
     match obj {
+        // `bytes[i]` is the byte as an `int`.
+        Value::Opaque(o) if o.as_bytes().is_some() => {
+            let data = o.as_bytes().unwrap_or_default();
+            let i = match idx {
+                Value::Int(i) => *i,
+                Value::Bool(b) => i64::from(*b),
+                Value::BigInt(_) => return Err(index_overflow()),
+                other => {
+                    return Err(ExprError::Eval(format!(
+                        "byte indices must be integers or slices, not {}",
+                        type_name(other)
+                    )));
+                }
+            };
+            let len = data.len() as i64;
+            let resolved = if i < 0 { len + i } else { i };
+            if resolved < 0 || resolved >= len {
+                return Err(ExprError::Uncaught("index out of range".into()));
+            }
+            Ok(Value::Int(i64::from(data[resolved as usize])))
+        }
         Value::List(items) => seq_index(items, idx, "list"),
         Value::Tuple(items) => seq_index(items, idx, "tuple"),
         Value::Dict(d) => match d.get(idx) {
@@ -803,9 +935,11 @@ pub(super) fn eval_subscript(obj: &Value, idx: &Value) -> ExprResult<Value> {
                 Value::Int(i) => *i,
                 Value::Bool(b) => *b as i64,
                 Value::BigInt(_) => return Err(index_overflow()),
+                // PARITY: CPython 3.12 quotes the type (`not 'str'`), unlike
+                // the list and tuple messages.
                 other => {
                     return Err(ExprError::Eval(format!(
-                        "string indices must be integers, not {}",
+                        "string indices must be integers, not '{}'",
                         type_name(other)
                     )));
                 }
@@ -955,6 +1089,7 @@ pub(super) fn type_name(v: &Value) -> &'static str {
         Value::Tuple(_) => "tuple",
         Value::Set(_) => "set",
         Value::Proxy(_) => "ProxyObject",
+        Value::Opaque(o) => o.type_name(),
     }
 }
 
@@ -1171,7 +1306,8 @@ fn ordering_compare(op: CmpOp, l: &Value, r: &Value) -> ExprResult<Value> {
         // decides, else the length), as `list_richcompare` does.
         (Value::List(_), Value::List(_))
         | (Value::Tuple(_), Value::Tuple(_))
-        | (Value::Set(_), Value::Set(_)) => builtins::py_cmp(l, r, cmp_symbol(op))?,
+        | (Value::Set(_), Value::Set(_))
+        | (Value::Opaque(_), Value::Opaque(_)) => builtins::py_cmp(l, r, cmp_symbol(op))?,
         _ => {
             return Err(ExprError::Eval(format!(
                 "'{}' not supported between instances of '{}' and '{}'",
@@ -1239,6 +1375,29 @@ pub(super) fn membership(needle: &Value, haystack: &Value) -> ExprResult<bool> {
             ),
             _ => Ok(false),
         },
+        // `bytes_contains`: a bytes needle is a substring, an int one a byte.
+        Value::Opaque(o) if o.as_bytes().is_some() => {
+            let data = o.as_bytes().unwrap_or_default();
+            match needle {
+                Value::Opaque(n) if n.as_bytes().is_some() => {
+                    let sub = n.as_bytes().unwrap_or_default();
+                    Ok(sub.is_empty() || data.windows(sub.len()).any(|w| w == sub))
+                }
+                Value::Int(_) | Value::Bool(_) | Value::BigInt(_) => {
+                    match py_int(needle).ok().and_then(|v| match v {
+                        Value::Int(i) => u8::try_from(i).ok(),
+                        _ => None,
+                    }) {
+                        Some(b) => Ok(data.contains(&b)),
+                        None => Err(ExprError::Eval("byte must be in range(0, 256)".into())),
+                    }
+                }
+                other => Err(ExprError::Eval(format!(
+                    "a bytes-like object is required, not '{}'",
+                    type_name(other)
+                ))),
+            }
+        }
         other => Err(ExprError::Eval(format!(
             "argument of type '{}' is not iterable",
             type_name(other)
@@ -1571,6 +1730,10 @@ fn try_native_binary(op: BinOp, left: &Value, right: &Value) -> ExprResult<Optio
         }
     }
 
+    if let Some(v) = bytes_binary(op, left, right)? {
+        return Ok(Some(v));
+    }
+
     // Two numbers: the numeric tower (and simpleeval's `safe_power`/`safe_*shift`).
     numeric::native_binary(op, left, right)
 }
@@ -1623,33 +1786,9 @@ fn check_concat_length(
 /// through to the numeric retry). A float count still goes through the length
 /// check first, as `b * len(a) > MAX_STRING_LENGTH` runs before `a * b`.
 fn repeat_list(items: &[Value], n: &Value) -> ExprResult<Option<Value>> {
-    let too_long = || ExprError::Eval("Sorry, I will not evaluate something that long.".into());
-    let count = match n {
-        Value::Int(n) => *n,
-        Value::Bool(b) => i64::from(*b),
-        Value::BigInt(n) => {
-            // `b * len(a)` is checked first; what passes (a negative or empty
-            // product) still cannot be repeated, as the count is no `ssize_t`.
-            if !items.is_empty() && !n.is_negative() {
-                return Err(too_long());
-            }
-            return Err(ExprError::Uncaught(
-                "cannot fit 'int' into an index-sized integer".into(),
-            ));
-        }
-        Value::Float(f) => {
-            if f * items.len() as f64 > MAX_STRING_LENGTH as f64 {
-                return Err(too_long());
-            }
-            return Ok(None);
-        }
-        _ => return Ok(None),
+    let Some(count) = repeat_count(items.len(), n)? else {
+        return Ok(None);
     };
-    let count = usize::try_from(count).unwrap_or(0);
-    // `usize` cannot overflow `i128`; compare there to stay exact.
-    if (items.len() as i128) * (count as i128) > MAX_STRING_LENGTH as i128 {
-        return Err(too_long());
-    }
     // Nothing to repeat (and no point looping `count` times over nothing).
     if items.is_empty() {
         return Ok(Some(Value::List(Vec::new())));
@@ -1659,6 +1798,71 @@ fn repeat_list(items: &[Value], n: &Value) -> ExprResult<Option<Value>> {
         out.extend(items.iter().cloned());
     }
     Ok(Some(Value::List(out)))
+}
+
+/// `bytes * n` through `safe_mult`.
+fn repeat_bytes(data: &[u8], n: &Value) -> ExprResult<Option<Value>> {
+    Ok(repeat_count(data.len(), n)?
+        .map(|count| Value::Opaque(PyObject::bytes(&data.repeat(count)))))
+}
+
+/// `simpleeval.safe_mult`'s length check for a sequence of `len` items times
+/// `n`, then the repeat count (`None` when `n` is no int: a TypeError upstream).
+fn repeat_count(len: usize, n: &Value) -> ExprResult<Option<usize>> {
+    let too_long = || ExprError::Eval("Sorry, I will not evaluate something that long.".into());
+    let count = match n {
+        Value::Int(n) => *n,
+        Value::Bool(b) => i64::from(*b),
+        Value::BigInt(n) => {
+            // `b * len(a)` is checked first; what passes (a negative or empty
+            // product) still cannot be repeated, as the count is no `ssize_t`.
+            if len != 0 && !n.is_negative() {
+                return Err(too_long());
+            }
+            return Err(ExprError::Uncaught(
+                "cannot fit 'int' into an index-sized integer".into(),
+            ));
+        }
+        Value::Float(f) => {
+            if f * len as f64 > MAX_STRING_LENGTH as f64 {
+                return Err(too_long());
+            }
+            return Ok(None);
+        }
+        _ => return Ok(None),
+    };
+    let count = usize::try_from(count).unwrap_or(0);
+    // `usize` cannot overflow `i128`; compare there to stay exact.
+    if (len as i128) * (count as i128) > MAX_STRING_LENGTH as i128 {
+        return Err(too_long());
+    }
+    Ok(Some(count))
+}
+
+/// `bytes + bytes` (through `safe_add`'s length check) and `bytes * int` /
+/// `int * bytes` (through `safe_mult`'s): the operators `bytes` defines that an
+/// expression can reach. `None` for any other operands (a TypeError upstream).
+/// `bytes % x` formats, which this port does not model: it is refused.
+fn bytes_binary(op: BinOp, left: &Value, right: &Value) -> ExprResult<Option<Value>> {
+    let bytes = |v: &Value| match v {
+        Value::Opaque(o) => o.as_bytes().map(<[u8]>::to_vec),
+        _ => None,
+    };
+    let (lb, rb) = (bytes(left), bytes(right));
+    if lb.is_none() && rb.is_none() {
+        return Ok(None);
+    }
+    match (op, lb, rb) {
+        (BinOp::Add, Some(mut a), Some(b)) => {
+            check_concat_length(a.len(), b.len(), || a.len() + b.len())?;
+            a.extend_from_slice(&b);
+            Ok(Some(Value::Opaque(PyObject::bytes(&a))))
+        }
+        (BinOp::Mul, Some(a), None) => repeat_bytes(&a, right),
+        (BinOp::Mul, None, Some(b)) => repeat_bytes(&b, left),
+        (BinOp::Mod, Some(_), _) => Err(ExprError::unrepresentable("bytes")),
+        _ => Ok(None),
+    }
 }
 
 // --- scalar function implementations mirroring Python builtins ---
@@ -1783,6 +1987,20 @@ fn render(v: &Value, repr: bool, checked: bool) -> ExprResult<String> {
             .python_str()
             .map_err(|_| ExprError::unrepresentable("object address"))?,
         Value::Proxy(p) => p.python_str_lossy(),
+        // PARITY: a function's, a method's or an iterator's `repr` holds its
+        // address (CPython's `id()`), which no port reproduces.
+        Value::Opaque(o) => match (repr, checked) {
+            (true, true) => o
+                .repr_checked()
+                .ok_or_else(|| ExprError::unrepresentable("object address"))?
+                .to_owned(),
+            (true, false) => o.repr_lossy(),
+            (false, true) => o
+                .str_checked()
+                .ok_or_else(|| ExprError::unrepresentable("object address"))?
+                .to_owned(),
+            (false, false) => o.str_lossy(),
+        },
     })
 }
 
@@ -1798,6 +2016,20 @@ pub(crate) fn py_int(v: &Value) -> ExprResult<Value> {
         Value::Bool(b) => Ok(Value::Int(*b as i64)),
         Value::Float(f) => builtins::float_to_int(f.trunc()),
         Value::Str(s) => builtins::parse_int(s, 10),
+        // `int(b'12')` reads the bytes as ASCII text.
+        Value::Opaque(o) if o.as_bytes().is_some() => {
+            let data = o.as_bytes().unwrap_or_default();
+            std::str::from_utf8(data)
+                .ok()
+                .filter(|text| text.is_ascii())
+                .and_then(|text| builtins::parse_int(text, 10).ok())
+                .ok_or_else(|| {
+                    ExprError::Eval(format!(
+                        "invalid literal for int() with base 10: {}",
+                        crate::value::bytes_repr(data)
+                    ))
+                })
+        }
         other => Err(ExprError::Eval(format!(
             "int() argument must be a string, a bytes-like object or a real number, not '{}'",
             other.python_type_name()
@@ -1817,6 +2049,21 @@ pub(crate) fn py_float(v: &Value) -> ExprResult<Value> {
                 "could not convert string to float: '{s}'"
             ))),
         },
+        // `float(b'1.5')` reads the bytes as ASCII text.
+        Value::Opaque(o) if o.as_bytes().is_some() => {
+            let data = o.as_bytes().unwrap_or_default();
+            std::str::from_utf8(data)
+                .ok()
+                .filter(|text| text.is_ascii())
+                .and_then(crate::value::parse_python_float)
+                .map(|f| Value::Float(pynum::nan::new_float(f)))
+                .ok_or_else(|| {
+                    ExprError::Eval(format!(
+                        "could not convert string to float: {}",
+                        crate::value::bytes_repr(data)
+                    ))
+                })
+        }
         other => Err(ExprError::Eval(format!(
             "float() argument must be a string or a real number, not '{}'",
             other.python_type_name()
@@ -2179,7 +2426,7 @@ mod tests {
     }
 
     // Expected values from upstream v0.6.0-rc1 (`eval_expr_with_mapping`, CPython
-    // 3.13): an integer outside `i64` is exact, never wrapped or an error.
+    // 3.12.3): an integer outside `i64` is exact, never wrapped or an error.
     #[test]
     fn integer_arithmetic_never_wraps() {
         for (src, want) in [

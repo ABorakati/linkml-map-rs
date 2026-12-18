@@ -1,0 +1,3 @@
+out:
+- &id001 !!python/name:linkml_map.utils.eval_utils.len ''
+- *id001

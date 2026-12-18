@@ -1,5 +1,5 @@
 //! A port of `asteval` (1.0.x), the interpreter behind linkml-map's
-//! `unrestricted_eval`: Python 3.13's `ast.parse`, then a tree walk with
+//! `unrestricted_eval`: Python 3.12's `ast.parse`, then a tree walk with
 //! `asteval`'s symbol table, error list and control-flow quirks.
 //!
 //! [`super::stmt`] wraps it as [`Program`](super::stmt::Program) and
@@ -27,7 +27,7 @@ use self::ast::{Expr, Module, Stmt};
 use self::interp::Interp;
 pub(crate) use self::parse::Parsed;
 pub(crate) type PySrc = Py;
-use self::value::{Py, from_value, rf, to_value};
+use self::value::{Py, from_value, rf};
 use crate::value::Value;
 
 /// `Interpreter(max_statement_length=50000)`.
@@ -53,9 +53,6 @@ pub(crate) enum ExecError {
     /// An exception that escapes `_unrestricted_eval` (`KeyError` from
     /// `aeval.symtable["target"]` after `del target`) or the step limit.
     Uncaught(String),
-    /// `target` holds a Python object [`Value`] cannot represent (bytes, a
-    /// function, an iterator, ...): the kind, as upstream would hand it on.
-    Unrepresentable(&'static str),
 }
 
 /// The attributes of `src` a module reads, when every use of `src` is
@@ -175,7 +172,7 @@ pub(crate) fn build_src<'v>(
 ) -> Py {
     let mut m: IndexMap<String, Py> = IndexMap::new();
     for (k, v) in entries {
-        if matches!(k.as_str(), "NULL" | "__slot_values") {
+        if matches!(k.as_str(), "NULL" | "__slot_values" | "__slot_function") {
             continue;
         }
         if let Some(a) = attrs
@@ -199,6 +196,7 @@ pub(crate) fn execute(
     text: &str,
     src: Py,
     slot_values: Option<&IndexMap<String, Value>>,
+    slot_function: Option<&std::sync::Arc<crate::value::PyObject>>,
     raise_undefined: bool,
 ) -> Result<Value, ExecError> {
     let mut interp = Interp::new(text, src, slot_values);
@@ -223,10 +221,10 @@ pub(crate) fn execute(
         });
     }
     match interp.symbol("target") {
-        Some(v) => match value::unrepresentable_kind(&v, 0) {
-            Some(what) => Err(ExecError::Unrepresentable(what)),
-            None => Ok(to_value(&v, 0)),
-        },
+        Some(v) => {
+            let mut objects = value::Objects::with_slot(slot_function.cloned());
+            Ok(value::to_value_in(&v, 0, &mut objects))
+        }
         None => Err(ExecError::Uncaught("KeyError: 'target'".into())),
     }
 }

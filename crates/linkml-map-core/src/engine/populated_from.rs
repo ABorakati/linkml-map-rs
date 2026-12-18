@@ -208,7 +208,7 @@ impl<'s> ObjectTransformer<'s> {
 fn lookup_joined_value(li: &LookupIndex, table: &str, field: &str, key: &Value) -> Result<Value> {
     if !li.is_registered(table) {
         return Err(Error::Python(format!(
-            "duckdb.CatalogException: Catalog Error: Table with name {table} does not exist!"
+            "_duckdb.CatalogException: Catalog Error: Table with name {table} does not exist!"
         )));
     }
     let ks = match key {

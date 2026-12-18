@@ -162,6 +162,8 @@ pub fn encode(v: &Value) -> J {
         }
         // Expression cases bind no indexed row, so no proxy reaches here.
         Value::Proxy(p) => json!({"$proxy": p.python_str_lossy()}),
+        // As `codec.py::encode` writes any other Python object: its type's name.
+        Value::Opaque(o) => json!({"$other": o.type_name()}),
     }
 }
 

@@ -1,5 +1,5 @@
 {
   "exit_code": 1,
-  "class": "TransformationError",
+  "class": "linkml_map.transformer.errors.TransformationError",
   "message": "No such slot _source_class as an attribute of Rec ancestors or as a slot definition in the schema; class_derivation=Out (from Rec); slot_derivation=kind (from _source_class)"
 }

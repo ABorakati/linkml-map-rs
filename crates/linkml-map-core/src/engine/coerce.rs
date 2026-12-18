@@ -372,7 +372,9 @@ fn classify_input_val(v: &Value) -> InputValKind {
         | Value::Set(_)
         // A `ProxyObject` is, like a tuple or a set, an object no conversion
         // keeps: `str()`, `int()` and `float()` are called on it.
-        | Value::Proxy(_) => InputValKind::Collection,
+        | Value::Proxy(_)
+        // So is any other object (a function, `bytes`, a `range`).
+        | Value::Opaque(_) => InputValKind::Collection,
         Value::Complex(_) => InputValKind::Complex,
     }
 }
@@ -810,7 +812,7 @@ mod tests {
         ]);
         // JSON: `str(Decimal)`; YAML flow: `format(d, 'f')`.
         assert_eq!(super::super::py_json(&list).unwrap(), "[1E-7, 2.50]");
-        assert_eq!(super::super::yaml_flow(&list), "[0.0000001, 2.50]");
+        assert_eq!(super::super::yaml_flow(&list).unwrap(), "[0.0000001, 2.50]");
     }
 
     // Upstream: `dumps_json(vs, ensure_ascii=True)` is simplejson with

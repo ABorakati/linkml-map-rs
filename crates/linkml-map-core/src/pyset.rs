@@ -1,4 +1,5 @@
-//! Python's `set`, with CPython 3.13's iteration order.
+//! Python's `set`, with CPython 3.12.3's iteration order (the same table and
+//! probe sequence as 3.13's).
 //!
 //! A CPython set iterates its hash table in slot order, so the order of
 //! `list({3, 1, 2})` (and `repr`, `str`, JSON and YAML output, `join`, ...)
@@ -640,6 +641,28 @@ pub fn hash_tuple(item_hashes: &[i64]) -> i64 {
     acc as i64
 }
 
+/// `hash(frozenset)` from the hashes of its elements (`frozenset_hash` in
+/// `Objects/setobject.c`). CPython xors in the empty slots too and then removes
+/// their effect, so only the elements count; a frozenset never holds dummy
+/// entries, so its dummy correction is nil.
+#[must_use]
+pub fn hash_frozenset(element_hashes: &[i64]) -> i64 {
+    fn shuffle_bits(h: u64) -> u64 {
+        ((h ^ 89_869_747) ^ (h << 16)).wrapping_mul(3_644_798_167)
+    }
+    let mut hash = 0u64;
+    for &h in element_hashes {
+        hash ^= shuffle_bits(h as u64);
+    }
+    hash ^= (element_hashes.len() as u64 + 1).wrapping_mul(1_927_868_237);
+    hash ^= (hash >> 11) ^ (hash >> 25);
+    hash = hash.wrapping_mul(69_069).wrapping_add(907_133_923);
+    if hash == u64::MAX {
+        return 590_923_713;
+    }
+    hash as i64
+}
+
 /// `hash(Decimal)`: the hash of the number's rational value, so it equals the
 /// hash of the equal `int` or `float`.
 #[must_use]
@@ -764,8 +787,8 @@ mod tests {
 
     type Sets = std::collections::HashMap<String, PySet<E>>;
 
-    /// Replays `tests/data/pyset_scenarios.json` (CPython 3.13's iteration order
-    /// after every step of random set operations; see
+    /// Replays `tests/data/pyset_scenarios.json` (CPython 3.12.3's iteration
+    /// order after every step of random set operations; see
     /// `tools/gen_pyset_scenarios.py`).
     #[test]
     fn scenarios_iterate_as_cpython() {
@@ -895,7 +918,7 @@ mod tests {
     }
 
     /// Coefficients long enough that the running remainder times 10 passes
-    /// `u64::MAX` (python3.13: `hash(Decimal("9" * 40))`, ...).
+    /// `u64::MAX` (python3.12: `hash(Decimal("9" * 40))`, ...).
     #[test]
     fn long_decimal_coefficients_hash_as_cpython() {
         let nines = "9".repeat(40);
@@ -912,7 +935,7 @@ mod tests {
 
     #[test]
     fn small_int_sets_iterate_as_cpython() {
-        // python3.13: list({3, 1, 2}), list({10, 9, 8, 7, 6, 5}), list({-1, -2, 100})
+        // python3.12: list({3, 1, 2}), list({10, 9, 8, 7, 6, 5}), list({-1, -2, 100})
         assert_eq!(order(&ints(&[3, 1, 2])), [1, 2, 3]);
         assert_eq!(order(&ints(&[10, 9, 8, 7, 6, 5])), [5, 6, 7, 8, 9, 10]);
         assert_eq!(order(&ints(&[-1, -2, 100])), [100, -1, -2]);

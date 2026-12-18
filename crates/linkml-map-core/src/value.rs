@@ -30,6 +30,9 @@ pub use proxy::{
 };
 pub(crate) use proxy::{DynNode, KeyPart, ObjKey, SlotShape, camelcase, derive_node};
 
+mod opaque;
+pub use opaque::{Form, PyObject, Repr, bytes_repr, decode_utf8, fresh_id, singleton_id};
+
 /// A dynamically-typed value during transformation.
 ///
 /// Objects (dicts) are represented as [`Value::Map`]; an unbound variable
@@ -92,6 +95,13 @@ pub enum Value {
     /// (the engine refuses to emit it), and a generic serialisation is its `str()`.
     #[serde(serialize_with = "serialize_proxy")]
     Proxy(Box<ProxyObject>),
+    /// A Python object with no data form that an expression produced: a
+    /// function, a class, a bound method, `bytes`, a `range`, ... (see
+    /// [`opaque`]). Shared, as the object is: a repeated one is the same object
+    /// (a YAML alias). A generic serialisation is its `str()` (an address in it
+    /// made up).
+    #[serde(serialize_with = "serialize_opaque")]
+    Opaque(std::sync::Arc<PyObject>),
 }
 
 // `Value` is moved and cloned on every row: a new variant must not widen it.
@@ -103,6 +113,13 @@ fn serialize_bigint<S: serde::Serializer>(n: &BigInt, s: S) -> Result<S::Ok, S::
 
 fn serialize_proxy<S: serde::Serializer>(p: &ProxyObject, s: S) -> Result<S::Ok, S::Error> {
     s.serialize_str(&p.python_str_lossy())
+}
+
+fn serialize_opaque<S: serde::Serializer>(
+    o: &std::sync::Arc<PyObject>,
+    s: S,
+) -> Result<S::Ok, S::Error> {
+    s.serialize_str(&o.str_lossy())
 }
 
 fn serialize_complex<S: serde::Serializer>(z: &Complex64, s: S) -> Result<S::Ok, S::Error> {
@@ -146,6 +163,7 @@ impl Value {
             Value::Set(set) => Value::Set(set.clone()),
             Value::Dict(dict) => Value::Dict(dict.clone()),
             Value::Proxy(p) => Value::Proxy(p.clone()),
+            Value::Opaque(o) => Value::Opaque(o.clone()),
         }
     }
 }
@@ -286,6 +304,7 @@ impl Value {
             // PARITY: `ProxyObject` (linkml_runtime/index/object_index.py) defines neither
             // `__bool__` nor `__len__`.
             Value::Proxy(_) => true,
+            Value::Opaque(o) => o.truthy(),
         }
     }
 
@@ -469,6 +488,8 @@ impl From<&Value> for serde_json::Value {
             ),
             // Generic form only: the engine never emits a proxy.
             Value::Proxy(p) => serde_json::Value::String(p.python_str_lossy()),
+            // Generic form only; JSON *output* refuses these like upstream does.
+            Value::Opaque(o) => serde_json::Value::String(o.str_lossy()),
         }
     }
 }
@@ -613,6 +634,7 @@ impl Value {
                     && a.iter()
                         .all(|(k, v)| b.get(k).is_some_and(|w| v.rich_eq(w)))
             }
+            (Opaque(a), Opaque(b)) => a.py_eq(b),
             _ => containers::py_eq_containers(self, other),
         }
     }
@@ -638,6 +660,7 @@ impl PartialEq for Value {
             (Set(a), Set(b)) => a.set_equal(b),
             (Dict(a), Dict(b)) => a.py_eq(b),
             (Proxy(a), Proxy(b)) => a.identity() == b.identity(),
+            (Opaque(a), Opaque(b)) => a.py_eq(b),
             _ => false,
         }
     }

@@ -450,7 +450,7 @@ async fn lookup_index_for(
         // table, when the block registers its joins (so even with no rows to look up).
         // JSONL tables are a Rust extension (upstream's loader never finds them).
         if fmt == Format::Yaml {
-            anyhow::bail!("LookupIndex does not yet support 'yaml' files");
+            anyhow::bail!("NotImplementedError: LookupIndex does not yet support 'yaml' files");
         }
         let lookup_index_reads = per_row && matches!(fmt, Format::Csv | Format::Tsv | Format::Json);
         if lookup_index_reads {
@@ -523,7 +523,7 @@ async fn lookup_index_for(
         && joins.contains_key(loader.identifier())
         && JoinEngine::for_segment(plan, Some(loader), seg, index.as_ref()).is_none()
     {
-        anyhow::bail!("Cannot search for files when loader is in single-file mode.");
+        anyhow::bail!("ValueError: Cannot search for files when loader is in single-file mode.");
     }
     *cache = Some((joins, engine, index.clone()));
     Ok(index)

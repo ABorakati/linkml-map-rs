@@ -1676,20 +1676,7 @@ impl Caller for Interp<'_> {
 }
 
 fn ascii_repr(v: &Py) -> String {
-    let r = repr(v);
-    let mut out = String::new();
-    for c in r.chars() {
-        if c.is_ascii() {
-            out.push(c);
-        } else if (c as u32) < 0x100 {
-            out.push_str(&format!("\\x{:02x}", c as u32));
-        } else if (c as u32) < 0x10000 {
-            out.push_str(&format!("\\u{:04x}", c as u32));
-        } else {
-            out.push_str(&format!("\\U{:08x}", c as u32));
-        }
-    }
-    out
+    ascii_escape(&repr(v))
 }
 
 #[allow(dead_code)]

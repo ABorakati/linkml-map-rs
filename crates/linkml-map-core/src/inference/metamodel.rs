@@ -137,6 +137,7 @@ impl Node {
             ),
             // Only an expression builds a proxy, never a schema or spec.
             Value::Proxy(p) => Node::Str(p.python_str_lossy()),
+            Value::Opaque(o) => Node::Str(o.str_lossy()),
         }
     }
 

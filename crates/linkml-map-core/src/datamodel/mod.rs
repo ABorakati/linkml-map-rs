@@ -15,8 +15,8 @@ mod rust_extensions;
 pub use pydantic::validation_error as pydantic_validation_error;
 // gate:internal — spec loading, not part of the binding-consumed surface.
 pub use pydantic::{
-    datetime_json, publication_date_rejected, reference_validate_agents,
-    reference_validate_publication_date,
+    datetime_json, publication_date_rejected, python_scalars_json, reference_validate_agents,
+    reference_validate_publication_date, strip_temporal_markers, temporal_json,
 };
 
 pub use rust_extensions::mark_rust_extension_fields;
@@ -1093,7 +1093,9 @@ fn expand_compact_keys(items: &mut [serde_json::Value]) {
     use serde_json::Value;
     for item in items {
         let Value::Object(map) = item else { continue };
-        if map.len() != 1 {
+        // PARITY: a date or datetime is a scalar, not a `{name: body}` mapping (see
+        // `pydantic::temporal_json`).
+        if map.len() != 1 || pydantic::is_temporal_marker_map(map) {
             continue;
         }
         let Some((key, body)) = map.iter().next() else {
@@ -1608,6 +1610,11 @@ fn inject_copy_directive_names(node: &mut serde_json::Value) {
 /// `class_derivations` (v0.6.0 nested objects). The class's own `name` is
 /// expected to be set by the caller (from the mapping key).
 fn normalise_class_derivation_body(o: &mut serde_json::Map<String, serde_json::Value>) {
+    // PARITY: a date or datetime given as a class derivation is not a mapping; pydantic rejects
+    // it as a `model_type` error and the keyval short form does not apply.
+    if pydantic::is_temporal_marker_map(o) {
+        return;
+    }
     normalise_keyval_mappings(o);
     if let Some(sd) = o.get_mut("slot_derivations")
         && let Some(sdm) = sd.as_object_mut()

@@ -1,7 +1,7 @@
 //! Evaluation-time behaviour of the Python syntax beyond the basic operators,
 //! including the places that deliberately differ from upstream (each `PARITY`).
 //! Expected values were produced by running upstream v0.6.0-rc1 (simpleeval for
-//! the restricted evaluator, asteval for statement blocks) under CPython 3.13.
+//! the restricted evaluator, asteval for statement blocks) under CPython 3.12.3.
 
 use serde_json::{Value as Json, json};
 
@@ -132,10 +132,17 @@ fn methods_and_attributes_of_scalars() {
 }
 
 #[test]
-fn a_bound_method_or_function_has_no_value() {
-    for expr in ["s.upper", "upper", "b'x'", "..."] {
-        let err = eval(expr, json!({"s": "x"})).unwrap_err();
-        assert!(err.is_unrepresentable(), "{expr}: {err}");
+fn a_bound_method_or_function_is_an_object() {
+    for (expr, type_name) in [
+        ("s.upper", "builtin_function_or_method"),
+        ("upper", "function"),
+        ("b'x'", "bytes"),
+        ("...", "ellipsis"),
+    ] {
+        match eval(expr, json!({"s": "x"})) {
+            Ok(Value::Opaque(o)) => assert_eq!(o.type_name(), type_name, "{expr}"),
+            other => panic!("{expr}: {other:?}"),
+        }
     }
 }
 

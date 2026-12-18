@@ -4,6 +4,7 @@
 
 use std::collections::VecDeque;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use super::dirs;
 use super::ops::*;
@@ -222,11 +223,74 @@ fn is_math(name: &str) -> bool {
     )
 }
 
+/// A built-in that takes no keywords refuses any (`math.` names the `math`
+/// functions asteval's symbol table holds).
 fn no_kwargs(name: &str, kwargs: &Kwargs) -> PyRes<()> {
-    if let Some((k, _)) = kwargs.first() {
-        return type_err(format!("{name}() takes no keyword arguments (got '{k}')"));
+    if !kwargs.is_empty() {
+        let module = if is_math(name) { "math." } else { "" };
+        return type_err(format!("{module}{name}() takes no keyword arguments"));
     }
     Ok(())
+}
+
+/// Bind `args` and `kwargs` to `params` as CPython 3.12.3's
+/// `_PyArg_UnpackKeywords` does for an Argument Clinic function: the first
+/// `posonly` parameters are positional-only and the first `required` must be
+/// given. The checks, and their messages, come in its order.
+///
+/// PARITY: 3.12's wording for an unknown keyword ("'x' is an invalid keyword
+/// argument for int()"); 3.13 says "int() got an unexpected keyword argument
+/// 'x'".
+pub(super) fn unpack_keywords(
+    name: &str,
+    params: &[&str],
+    posonly: usize,
+    required: usize,
+    args: Vec<Py>,
+    kwargs: &Kwargs,
+) -> PyRes<Vec<Option<Py>>> {
+    let max = params.len();
+    let total = args.len() + kwargs.len();
+    if total > max {
+        return type_err(format!(
+            "{name}() takes at most {max} {}argument{} ({total} given)",
+            if args.is_empty() { "keyword " } else { "" },
+            if max == 1 { "" } else { "s" }
+        ));
+    }
+    let nargs = args.len();
+    let mut slots: Vec<Option<Py>> = args.into_iter().map(Some).collect();
+    slots.resize(max, None);
+    let mut used = 0;
+    for (i, slot) in slots.iter_mut().enumerate().skip(nargs.max(posonly)) {
+        if let Some(v) = kw(kwargs, params[i]) {
+            *slot = Some(v.clone());
+            used += 1;
+        } else if i < required {
+            return type_err(format!(
+                "{name}() missing required argument '{}' (pos {})",
+                params[i],
+                i + 1
+            ));
+        }
+    }
+    if used < kwargs.len() {
+        for (i, param) in params.iter().enumerate().take(nargs).skip(posonly) {
+            if kw(kwargs, param).is_some() {
+                return type_err(format!(
+                    "argument for {name}() given by name ('{param}') and position ({})",
+                    i + 1
+                ));
+            }
+        }
+        if let Some((k, _)) = kwargs
+            .iter()
+            .find(|(k, _)| !params[posonly..].contains(&k.as_str()))
+        {
+            return type_err(format!("'{k}' is an invalid keyword argument for {name}()"));
+        }
+    }
+    Ok(slots)
 }
 
 fn kw<'a>(kwargs: &'a Kwargs, name: &str) -> Option<&'a Py> {
@@ -351,7 +415,7 @@ pub(crate) fn call_builtin(
                     "ord() expected a character, but string of length {} found",
                     s.chars().count()
                 )),
-                Py::Bytes(b) if b.len() == 1 => Ok(Py::Int(b[0] as i64)),
+                Py::Bytes(b) | Py::ByteArray(b) if b.len() == 1 => Ok(Py::Int(b[0] as i64)),
                 other => type_err(format!(
                     "ord() expected string of length 1, but {} found",
                     other.type_name()
@@ -424,19 +488,19 @@ pub(crate) fn call_builtin(
             Ok(Py::str(repr_checked(&args[0])?))
         }
         "round" => {
-            check_args(name, &args, 1, 2)?;
-            let nd = match (args.get(1), kw(&kwargs, "ndigits")) {
-                (Some(Py::None), _) | (None, None) | (None, Some(Py::None)) => None,
-                (Some(v), _) | (None, Some(v)) => Some(int_arg(v)?),
+            let bound = unpack_keywords(name, &["number", "ndigits"], 0, 1, args, &kwargs)?;
+            let nd = match &bound[1] {
+                None | Some(Py::None) => None,
+                Some(v) => Some(int_arg(v)?),
             };
-            py_round(&args[0], nd)
+            py_round(bound[0].as_ref().expect("required"), nd)
         }
         "sorted" => {
             check_args(name, &args, 1, 1)?;
             let items = to_vec(&args[0])?;
             for (k, _) in &kwargs {
                 if k != "key" && k != "reverse" {
-                    return type_err(format!("sort() got an unexpected keyword argument '{k}'"));
+                    return type_err(format!("'{k}' is an invalid keyword argument for sort()"));
                 }
             }
             sort_items(c, items, kw(&kwargs, "key"), kw(&kwargs, "reverse")).map(Py::list)
@@ -477,11 +541,11 @@ pub(crate) fn call_builtin(
                 Py::Int(_) => dirs::DIR_INT,
                 Py::Float(_) => dirs::DIR_FLOAT,
                 Py::Str(_) => dirs::DIR_STR,
-                Py::Bytes(_) => dirs::DIR_BYTES,
+                Py::Bytes(_) | Py::ByteArray(_) => dirs::DIR_BYTES,
                 Py::List(_) => dirs::DIR_LIST,
                 Py::Tuple(_) => dirs::DIR_TUPLE,
                 Py::Dict(_) => dirs::DIR_DICT,
-                Py::Set(_) => dirs::DIR_SET,
+                Py::Set(_) | Py::FrozenSet(_) => dirs::DIR_SET,
                 Py::Range(..) => dirs::DIR_RANGE,
                 Py::Slice(_) => dirs::DIR_SLICE,
                 Py::Ellipsis => dirs::DIR_ELLIPSIS,
@@ -610,6 +674,13 @@ fn py_hash(v: &Py) -> PyRes<i64> {
             }
             acc as i64
         }
+        Py::FrozenSet(s) => {
+            let mut hashes = Vec::with_capacity(s.borrow().len());
+            for item in s.borrow().iter() {
+                hashes.push(py_hash(item)?);
+            }
+            crate::pyset::hash_frozenset(&hashes)
+        }
         other => {
             hkey(other)?;
             other.addr() as i64
@@ -641,11 +712,11 @@ fn instance_of(obj: &Py, t: &str) -> bool {
         (Py::Float(_), "float") => true,
         (Py::Complex(..), "complex") => true,
         (Py::Str(_), "str") => true,
-        (Py::Bytes(_), "bytes") => true,
+        (Py::Bytes(_), "bytes") | (Py::ByteArray(_), "bytearray") => true,
         (Py::List(_), "list") => true,
         (Py::Tuple(_), "tuple") => true,
         (Py::Dict(_), "dict") => true,
-        (Py::Set(_), "set" | "frozenset") => true,
+        (Py::Set(_), "set") | (Py::FrozenSet(_), "frozenset") => true,
         (Py::Range(..), "range") => true,
         (Py::Slice(_), "slice") => true,
         (Py::Iter(it), t) => it.borrow().kind == t,
@@ -664,7 +735,7 @@ fn min_max(c: &mut dyn Caller, name: &str, args: Vec<Py>, kwargs: Kwargs) -> PyR
             "default" => default = Some(v),
             other => {
                 return type_err(format!(
-                    "{name}() got an unexpected keyword argument '{other}'"
+                    "'{other}' is an invalid keyword argument for {name}()"
                 ));
             }
         }
@@ -771,29 +842,41 @@ pub(crate) fn sort_items(
         keyed.push((k, x));
     }
     let rev = reverse.is_some_and(Py::truthy);
-    // Merge sort with a fallible `<`.
-    let mut err: Option<Box<ExcObj>> = None;
+    // `list.sort` reverses the items before and after sorting when
+    // `reverse=True`, which keeps the sort stable.
     if rev {
         keyed.reverse();
     }
-    let mut less = |a: &(Py, Py), b: &(Py, Py)| -> bool {
-        if err.is_some() {
-            return false;
-        }
-        match py_rel(&a.0, &b.0, Rel::Lt) {
-            Ok(v) => v,
-            Err(e) => {
-                err = Some(e);
-                false
+    if keyed.len() < crate::expr::builtins::MIN_MERGE {
+        // CPython 3.12.3's own algorithm: the same pairs are compared in the
+        // same order, so NaNs land where CPython puts them and an unorderable
+        // pair raises the same `TypeError`.
+        crate::expr::builtins::list_sort_small_by(&mut keyed, &mut |a, b| {
+            py_rel(&a.0, &b.0, Rel::Lt)
+        })?;
+    } else {
+        // PARITY: a longer list is merge sorted: the same order for a total
+        // order, but timsort's merging and galloping are not ported.
+        let mut err: Option<Box<ExcObj>> = None;
+        let mut less = |a: &(Py, Py), b: &(Py, Py)| -> bool {
+            if err.is_some() {
+                return false;
             }
+            match py_rel(&a.0, &b.0, Rel::Lt) {
+                Ok(v) => v,
+                Err(e) => {
+                    err = Some(e);
+                    false
+                }
+            }
+        };
+        keyed = merge_sort(keyed, &mut less, rev);
+        if let Some(e) = err {
+            return Err(e);
         }
-    };
-    keyed = merge_sort(keyed, &mut less, rev);
+    }
     if rev {
         keyed.reverse();
-    }
-    if let Some(e) = err {
-        return Err(e);
     }
     Ok(keyed.into_iter().map(|(_, v)| v).collect())
 }
@@ -828,7 +911,7 @@ fn py_sum(c: &mut dyn Caller, args: Vec<Py>, kwargs: Kwargs) -> PyRes<Py> {
         if k == "start" {
             start = Some(v.clone());
         } else {
-            return type_err(format!("sum() got an unexpected keyword argument '{k}'"));
+            return type_err(format!("'{k}' is an invalid keyword argument for sum()"));
         }
     }
     if args.is_empty() {
@@ -845,6 +928,9 @@ fn py_sum(c: &mut dyn Caller, args: Vec<Py>, kwargs: Kwargs) -> PyRes<Py> {
     match &start {
         Py::Str(_) => return type_err("sum() can't sum strings [use ''.join(seq) instead]"),
         Py::Bytes(_) => return type_err("sum() can't sum bytes [use b''.join(seq) instead]"),
+        Py::ByteArray(_) => {
+            return type_err("sum() can't sum bytearray [use b''.join(seq) instead]");
+        }
         _ => {}
     }
     let mut acc = start;
@@ -1252,17 +1338,24 @@ pub(crate) fn call_type(
     }
     match name {
         "int" => {
-            no_kwargs_except(name, &kwargs, &["base"])?;
-            check_args(name, &args, 0, 2)?;
-            let base = args.get(1).or_else(|| kw(&kwargs, "base"));
-            let Some(x) = args.first() else {
+            // `int(x, /, base=10)`: CPython 3.12's `long_new` parses its
+            // arguments with `_PyArg_UnpackKeywords` (3.13's vectorcall says
+            // "int expected at most 2 arguments, got 3").
+            let bound = unpack_keywords(name, &["x", "base"], 1, 0, args, &kwargs)?;
+            let base = bound[1].as_ref();
+            let Some(x) = bound[0].as_ref() else {
+                if base.is_some() {
+                    return type_err("int() missing string argument");
+                }
                 return Ok(Py::Int(0));
             };
             if let Some(b) = base {
                 let b = int_arg(b)?;
                 return match x {
                     Py::Str(s) => parse_int_py(s, b),
-                    Py::Bytes(bytes) => parse_int_py(&String::from_utf8_lossy(bytes), b),
+                    Py::Bytes(bytes) | Py::ByteArray(bytes) => {
+                        parse_int_py(&String::from_utf8_lossy(bytes), b)
+                    }
                     _ => type_err("int() can't convert non-string with explicit base"),
                 };
             }
@@ -1271,7 +1364,7 @@ pub(crate) fn call_type(
                 Py::Bool(b) => Ok(Py::Int(*b as i64)),
                 Py::Float(f) => float_to_int(f.trunc()),
                 Py::Str(s) => parse_int_py(s, 10),
-                Py::Bytes(b) => parse_int_py(&String::from_utf8_lossy(b), 10),
+                Py::Bytes(b) | Py::ByteArray(b) => parse_int_py(&String::from_utf8_lossy(b), 10),
                 other => type_err(format!(
                     "int() argument must be a string, a bytes-like object or a real number, not '{}'",
                     other.type_name()
@@ -1308,11 +1401,32 @@ pub(crate) fn call_type(
             }
         }
         "str" => {
-            check_args(name, &args, 0, 3)?;
-            Ok(match args.first() {
+            // `str(object='', encoding=..., errors=...)` as CPython 3.12's
+            // `unicode_new` parses it (`_PyArg_UnpackKeywords`).
+            let bound =
+                unpack_keywords(name, &["object", "encoding", "errors"], 0, 0, args, &kwargs)?;
+            let decoding = bound[1].is_some() || bound[2].is_some();
+            for (value, param) in bound[1..].iter().zip(["encoding", "errors"]) {
+                if let Some(v) = value
+                    && !matches!(v, Py::Str(_))
+                {
+                    return type_err(format!(
+                        "str() argument '{param}' must be str, not {}",
+                        v.type_name()
+                    ));
+                }
+            }
+            Ok(match &bound[0] {
                 None => Py::str(""),
-                Some(Py::Bytes(b)) if args.len() > 1 => {
+                Some(Py::Bytes(b) | Py::ByteArray(b)) if decoding => {
                     Py::str(String::from_utf8_lossy(b).to_string())
+                }
+                Some(Py::Str(_)) if decoding => return type_err("decoding str is not supported"),
+                Some(v) if decoding => {
+                    return type_err(format!(
+                        "decoding to str: need a bytes-like object, {} found",
+                        v.type_name()
+                    ));
                 }
                 Some(v) => Py::str(to_str_checked(v)?),
             })
@@ -1345,7 +1459,7 @@ pub(crate) fn call_type(
             let mut s = PySet::new();
             match args.first() {
                 // `set_merge`: a set is copied table to table.
-                Some(Py::Set(other)) => s = other.borrow().copy(),
+                Some(Py::Set(other) | Py::FrozenSet(other)) => s = other.borrow().copy(),
                 // `set_update_internal` makes room for all of a dict's keys at once.
                 Some(Py::Dict(d)) => {
                     let keys = d.borrow().values().map(|(k, _)| k.clone()).collect();
@@ -1358,7 +1472,11 @@ pub(crate) fn call_type(
                 }
                 None => {}
             }
-            Ok(Py::Set(rf(s)))
+            Ok(if name == "frozenset" {
+                Py::FrozenSet(rf(s))
+            } else {
+                Py::Set(rf(s))
+            })
         }
         "dict" => build_dict(args, kwargs),
         "range" => {
@@ -1388,12 +1506,17 @@ pub(crate) fn call_type(
             Ok(Py::Slice(Rc::new((a, b, s))))
         }
         "enumerate" => {
-            check_args(name, &args, 1, 2)?;
-            let start = match (args.get(1), kw(&kwargs, "start")) {
-                (Some(v), _) | (None, Some(v)) => int_arg(v)?,
-                _ => 0,
+            // `enum_new` binds keywords with `_PyArg_UnpackKeywords`; without
+            // any, `enum_vectorcall` checks the count alone.
+            if kwargs.is_empty() {
+                check_args(name, &args, 1, 2)?;
+            }
+            let bound = unpack_keywords(name, &["iterable", "start"], 0, 1, args, &kwargs)?;
+            let start = match &bound[1] {
+                Some(v) => int_arg(v)?,
+                None => 0,
             };
-            let items: VecDeque<Py> = to_vec(&args[0])?
+            let items: VecDeque<Py> = to_vec(bound[0].as_ref().expect("required"))?
                 .into_iter()
                 .enumerate()
                 .map(|(i, x)| Py::tuple(vec![Py::Int(start + i as i64), x]))
@@ -1459,29 +1582,27 @@ pub(crate) fn call_type(
         "reversed" => {
             no_kwargs(name, &kwargs)?;
             check_args(name, &args, 1, 1)?;
-            let items: VecDeque<Py> = match &args[0] {
-                Py::List(_)
-                | Py::Tuple(_)
-                | Py::Str(_)
-                | Py::Range(..)
-                | Py::Bytes(_)
-                | Py::Dict(_) => to_vec(&args[0])?.into_iter().rev().collect(),
+            // `type(reversed(x)).__name__`: the type's own `__reversed__` iterator, or
+            // the generic `reversed` over `__len__` and `__getitem__`.
+            let kind = match &args[0] {
+                Py::List(_) => "list_reverseiterator",
+                Py::Range(..) => "range_iterator",
+                Py::Dict(_) => "dict_reversekeyiterator",
+                Py::Tuple(_) | Py::Str(_) | Py::Bytes(_) | Py::ByteArray(_) => "reversed",
                 other => {
                     return type_err(format!("'{}' object is not reversible", other.type_name()));
                 }
             };
-            Ok(Py::Iter(rf(PyIter {
-                kind: "reversed",
-                items,
-            })))
+            let items: VecDeque<Py> = to_vec(&args[0])?.into_iter().rev().collect();
+            Ok(Py::Iter(rf(PyIter { kind, items })))
         }
         "bytes" | "bytearray" => {
             check_args(name, &args, 0, 3)?;
-            Ok(Py::Bytes(match args.first() {
+            let out: Arc<[u8]> = match args.first() {
                 None => Vec::new().into(),
                 Some(Py::Int(n)) if *n >= 0 => vec![0u8; (*n).min(1 << 24) as usize].into(),
                 Some(Py::Str(s)) => s.as_bytes().to_vec().into(),
-                Some(Py::Bytes(b)) => b.clone(),
+                Some(Py::Bytes(b) | Py::ByteArray(b)) => b.clone(),
                 Some(x) => {
                     let mut out = Vec::new();
                     for v in to_vec(x)? {
@@ -1493,7 +1614,12 @@ pub(crate) fn call_type(
                     }
                     out.into()
                 }
-            }))
+            };
+            Ok(if name == "bytearray" {
+                Py::ByteArray(out)
+            } else {
+                Py::Bytes(out)
+            })
         }
         "complex" => {
             no_kwargs_except(name, &kwargs, &["real", "imag"])?;

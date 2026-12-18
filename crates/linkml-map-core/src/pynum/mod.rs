@@ -11,7 +11,7 @@
 //! complement), `float(int)` with its `OverflowError`, correctly rounded
 //! `int / int`, the exact `int`/`float` comparison of `float_richcompare`,
 //! `int()` of a float, `hash()` and the string conversions with the
-//! `sys.set_int_max_str_digits()` limit (4300 digits by default) that CPython 3.13
+//! `sys.set_int_max_str_digits()` limit (4300 digits by default) that CPython 3.12
 //! applies. Each takes the operands' integer value (an [`IntRef`], so an `i64`
 //! needs no allocation) and reports Python's exception as a [`NumError`], which
 //! the evaluator maps to its own error type.

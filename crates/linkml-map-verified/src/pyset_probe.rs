@@ -1,7 +1,8 @@
 //! Verified open-addressed probe sequence and capacity arithmetic for
 //! `linkml-map-core::pyset`.
 //!
-//! Mirrors CPython 3.13's `Objects/setobject.c` constants and arithmetic:
+//! Mirrors CPython 3.12.3's `Objects/setobject.c` constants and arithmetic
+//! (unchanged in 3.13):
 //! - Minimum table capacity `MIN_SIZE = 8` (`PySet_MINSIZE`)
 //! - Linear probe window `LINEAR_PROBES = 9` (`LINEAR_PROBES`)
 //! - Perturbation shift `PERTURB_SHIFT = 5` (`PERTURB_SHIFT`)
@@ -1360,7 +1361,7 @@ mod tests {
         }
     }
 
-    /// `set_add_entry`'s loop transcribed from CPython 3.13 `setobject.c`.
+    /// `set_add_entry`'s loop transcribed from CPython 3.12.3 `setobject.c`.
     fn cpython_probe(hash: u64, table: &[SlotState]) -> ProbeHit {
         let mask = table.len() - 1;
         let mut i = (hash as usize) & mask;

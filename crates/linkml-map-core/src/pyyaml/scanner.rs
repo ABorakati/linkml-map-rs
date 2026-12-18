@@ -91,11 +91,11 @@ impl RawYamlError {
         }))
     }
 
-    /// The exception's class name (`ScannerError`, `ReaderError`, ...).
+    /// The exception's class as its traceback names it (`yaml.scanner.ScannerError`, ...).
     pub fn class(&self) -> &'static str {
         match self {
             RawYamlError::Marked(m) => m.class,
-            RawYamlError::Reader { .. } => "ReaderError",
+            RawYamlError::Reader { .. } => "yaml.reader.ReaderError",
         }
     }
 
@@ -201,7 +201,7 @@ fn scanner_error(
     problem: String,
     mark: Mark,
 ) -> RawYamlError {
-    RawYamlError::marked("ScannerError", context, context_mark, problem, Some(mark))
+    RawYamlError::marked("yaml.scanner.ScannerError", context, context_mark, problem, Some(mark))
 }
 
 /// `Reader.NON_PRINTABLE` does not match `c`.

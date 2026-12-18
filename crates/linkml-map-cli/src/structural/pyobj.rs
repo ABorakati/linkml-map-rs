@@ -15,6 +15,7 @@ use std::rc::Rc;
 use indexmap::IndexMap;
 use linkml_map_core::pyfmt::{py_float_repr, py_repr_str};
 use linkml_map_core::pynum::{BigInt, big_eq_f64, big_to_f64, big_to_string};
+use linkml_map_core::pyset::PySet;
 use linkml_map_core::pyyaml::{Graph, GraphNode};
 use linkml_map_core::temporal::Temporal;
 use linkml_map_core::value::Value;
@@ -76,6 +77,8 @@ pub enum Obj {
     List(ListRef),
     /// `dict`.
     Dict(DictRef),
+    /// `set` (a `!!set` node): its elements, in the order the loader gave them.
+    Set(Vec<Obj>),
 }
 
 /// A `dict` key's identity under Python's `__eq__` / `__hash__`.
@@ -121,7 +124,7 @@ fn hkey(o: &Obj) -> PyResult<HKey> {
         Obj::Float(f) => HKey::Float(f.to_bits()),
         Obj::Str(s) => HKey::Str(s.clone()),
         Obj::Temporal(t) => HKey::Temporal(format!("{}{}", t.type_name(), t.eq_key())),
-        Obj::List(_) | Obj::Dict(_) => return Err(unhashable(o)),
+        Obj::List(_) | Obj::Dict(_) | Obj::Set(_) => return Err(unhashable(o)),
     })
 }
 
@@ -296,6 +299,7 @@ impl Obj {
             Obj::Temporal(t) => t.type_name(),
             Obj::List(_) => "list",
             Obj::Dict(_) => "dict",
+            Obj::Set(_) => "set",
         }
     }
 
@@ -318,12 +322,13 @@ impl Obj {
             Obj::Str(s) => !s.is_empty(),
             Obj::List(l) => !l.borrow().is_empty(),
             Obj::Dict(d) => !d.borrow().is_empty(),
+            Obj::Set(items) => !items.is_empty(),
         }
     }
 
     /// Whether `hash(x)` succeeds.
     pub fn hashable(&self) -> bool {
-        !matches!(self, Obj::List(_) | Obj::Dict(_))
+        !matches!(self, Obj::List(_) | Obj::Dict(_) | Obj::Set(_))
     }
 
     /// `x is y` for containers, `x == y` (with PyYAML's shared `nan`) otherwise: the
@@ -392,6 +397,17 @@ impl Obj {
                 }
                 out.push(']');
             }
+            Obj::Set(items) if items.is_empty() => out.push_str("set()"),
+            Obj::Set(items) => {
+                out.push('{');
+                for (i, item) in items.iter().enumerate() {
+                    if i > 0 {
+                        out.push_str(", ");
+                    }
+                    item.write_repr(out)?;
+                }
+                out.push('}');
+            }
             Obj::Dict(d) => {
                 out.push('{');
                 for (i, (k, v)) in d.borrow().entries.values().enumerate() {
@@ -422,7 +438,7 @@ impl Obj {
             Obj::Float(f) => py_float_repr(*f),
             Obj::Str(s) => s.to_string(),
             Obj::Temporal(t) => t.to_string(),
-            Obj::List(_) | Obj::Dict(_) => self.repr()?,
+            Obj::List(_) | Obj::Dict(_) | Obj::Set(_) => self.repr()?,
         })
     }
 
@@ -616,6 +632,12 @@ fn build_node(graph: &Graph, id: usize, built: &mut Vec<Option<Obj>>) -> Obj {
             *list.borrow_mut() = objs;
             Obj::List(list)
         }
+        GraphNode::Set(items) => {
+            let objs: Vec<Obj> = items.iter().map(|&i| build_node(graph, i, built)).collect();
+            let set = Obj::Set(objs);
+            built[id] = Some(set.clone());
+            set
+        }
         GraphNode::Map(pairs) => {
             let dict: DictRef = Rc::new(RefCell::new(Dict::default()));
             built[id] = Some(Obj::Dict(dict.clone()));
@@ -664,6 +686,10 @@ impl Obj {
                     .map(|(k, v)| (key_text(k), v.to_value()))
                     .collect(),
             ),
+            // The elements are hashable (the loader rejects an unhashable key).
+            Obj::Set(items) => Value::Set(Box::new(
+                PySet::from_items(items.iter().map(Obj::to_value)).unwrap_or_default(),
+            )),
         }
     }
 }

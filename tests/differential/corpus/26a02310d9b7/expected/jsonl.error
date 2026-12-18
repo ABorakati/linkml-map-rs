@@ -1,5 +1,5 @@
 {
   "exit_code": 1,
-  "class": "TransformationError",
+  "class": "linkml_map.transformer.errors.TransformationError",
   "message": "could not convert string to float: ''; class_derivation=StructuredSample (from StringSample); slot_derivation=depth"
 }

@@ -720,6 +720,61 @@ fn reader_errors_end_the_run_after_the_written_chunks() {
     assert_eq!(stdout(&out).lines().count(), 200);
 }
 
+/// A record that cannot be written (a complex number, which simplejson refuses as JSON) ends
+/// the run after the text written before it. Upstream's `write_chunk` is a generator and
+/// `MultiStreamWriter.write_all` writes each fragment as it is yielded, so with the default
+/// chunk size the opening bracket and the first object are output, and the comma that would
+/// precede the failing object is not (`prefix + dumps_json(...)` never forms). Written to a
+/// file, the same prefix is left in it.
+#[test]
+fn a_failing_record_leaves_the_text_before_it_written() {
+    let f = Fixture::new();
+    f.write(
+        "specs/complex.yaml",
+        "id: spec-complex\nclass_derivations:\n  Agent:\n    populated_from: Person\n    \
+         slot_derivations:\n      id: {}\n      name: {}\n      years:\n        \
+         expr: \"1j if age == 0 else age\"\n",
+    );
+    f.write(
+        "data/Person.tsv",
+        "id\tname\tage\nP1\tAnn\t1\nP2\tBob\t0\nP3\tCy\t3\n",
+    );
+    let json_prefix = "[\n{\n  \"id\": \"P1\",\n  \"name\": \"Ann\",\n  \"years\": 1\n}";
+    let jsonl_prefix = "{\"id\": \"P1\", \"name\": \"Ann\", \"years\": 1}\n";
+    for (format, prefix) in [("json", json_prefix), ("jsonl", jsonl_prefix)] {
+        for chunk in [None, Some("1")] {
+            let mut args = vec![
+                "map-data",
+                "-T",
+                "specs/complex.yaml",
+                "-s",
+                "schema.yaml",
+                "-f",
+                format,
+            ];
+            if let Some(size) = chunk {
+                args.extend(["--chunk-size", size]);
+            }
+            args.push("data/Person.tsv");
+            let out = f.run(&args);
+            assert_eq!(out.status.code(), Some(1), "{format}: {}", stderr(&out));
+            assert_eq!(stdout(&out), prefix, "{format} {chunk:?}");
+            assert!(
+                stderr(&out).ends_with("Error: Object of type complex is not JSON serializable\n"),
+                "{}",
+                stderr(&out)
+            );
+            let file_args = [&args[..], &["-o", "out.txt"]].concat();
+            let out = f.run(&file_args);
+            assert_eq!(out.status.code(), Some(1));
+            assert_eq!(
+                std::fs::read_to_string(f.root().join("out.txt")).unwrap(),
+                prefix
+            );
+        }
+    }
+}
+
 /// An existing `-F` module: upstream imports it; this port cannot run Python and says so.
 #[test]
 fn functions_module_is_refused() {

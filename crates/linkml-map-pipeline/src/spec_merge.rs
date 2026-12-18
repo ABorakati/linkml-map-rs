@@ -10,6 +10,7 @@
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::Context as _;
+use linkml_map_core::pyyaml::{Graph, GraphNode};
 use linkml_map_core::value::Value;
 use serde_json::{Map, Value as Json};
 
@@ -107,17 +108,41 @@ pub fn load_spec_file(path: &Path) -> anyhow::Result<Vec<Map<String, Json>>> {
     let value = linkml_map_io::yaml_load::safe_load_file(&text, &py_path_str(path))
         .with_context(|| format!("parsing transform YAML {}", path.display()))?;
     let mut data = Json::from(&value);
-    // A `publication_date` PyYAML built as a date or datetime keeps what pydantic sees of it.
+    // A `publication_date` PyYAML built as a date or datetime keeps what pydantic sees of it;
+    // so does every other date or datetime in the spec (see `temporal_markers`).
     match (&value, &mut data) {
-        (Value::Map(m), Json::Object(o)) => publication_date_json(m, o),
+        (Value::Map(m), Json::Object(o)) => {
+            publication_date_json(m, o);
+            temporal_markers(m, o);
+        }
         (Value::List(items), Json::Array(objs)) => {
             for (item, obj) in items.iter().zip(objs) {
                 if let (Value::Map(m), Json::Object(o)) = (item, obj) {
                     publication_date_json(m, o);
+                    temporal_markers(m, o);
                 }
             }
         }
         _ => {}
+    }
+    // So do the untyped fields of a permissible value derivation, mapping keys included,
+    // which only the graph keeps typed (it loads without error when `safe_load` did).
+    if text.contains("permissible_value_derivations")
+        && let Ok(graph) = linkml_map_io::yaml_load::safe_load_graph_file(&text, &py_path_str(path))
+    {
+        match (graph.root.map(|r| &graph.nodes[r]), &mut data) {
+            (Some(GraphNode::Map(_)), Json::Object(o)) => {
+                pv_derivation_scalars(&graph, graph.root.unwrap_or_default(), o);
+            }
+            (Some(GraphNode::Seq(items)), Json::Array(objs)) => {
+                for (&item, obj) in items.iter().zip(objs) {
+                    if let Json::Object(o) = obj {
+                        pv_derivation_scalars(&graph, item, o);
+                    }
+                }
+            }
+            _ => {}
+        }
     }
     Ok(match data {
         Json::Object(map) => vec![map],
@@ -160,6 +185,158 @@ fn publication_date_json(spec: &indexmap::IndexMap<String, Value>, obj: &mut Map
     }
 }
 
+/// Keep what PyYAML built in the fields of a spec's permissible value derivations that
+/// pydantic keeps as they are (`Any`): dates, datetimes, non-finite floats and typed
+/// mapping keys (`1`, `None`, a date), with
+/// [`linkml_map_core::datamodel::python_scalars_json`]. derive-schema's `Missing
+/// populated_from or sources for {pv_derivation}` shows them by their `repr`.
+///
+/// `graph` is the same document loaded with its mapping keys typed (`safe_load` turns
+/// them into text).
+///
+/// PARITY: the spec is read before `normalize_spec`, so both shapes upstream accepts are
+/// walked: enum derivations and their permissible value derivations as a mapping of name to
+/// derivation or as a list of derivations.
+fn pv_derivation_scalars(graph: &Graph, spec: usize, obj: &mut Map<String, Json>) {
+    /// The untyped fields, and those whose items hold one (`KeyVal.value`).
+    const FIELDS: &[&str] = &[
+        "overrides",
+        "copy_directives",
+        "value_mappings",
+        "expression_mappings",
+        "expression_to_value_mappings",
+        "expression_to_expression_mappings",
+    ];
+    /// The derivations of a mapping (by name) or of a list, with their JSON.
+    fn each<'j>(
+        graph: &Graph,
+        node: usize,
+        json: &'j mut Json,
+    ) -> Vec<(usize, &'j mut Map<String, Json>)> {
+        match (&graph.nodes[node], json) {
+            (GraphNode::Map(_), Json::Object(o)) => o
+                .iter_mut()
+                .filter_map(|(k, j)| match (graph_get(graph, node, k), j) {
+                    (Some(v), Json::Object(j)) => Some((v, j)),
+                    _ => None,
+                })
+                .collect(),
+            (GraphNode::Seq(items), Json::Array(objs)) => items
+                .iter()
+                .zip(objs.iter_mut())
+                .filter_map(|(&v, j)| match j {
+                    Json::Object(j) => Some((v, j)),
+                    _ => None,
+                })
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+    let (Some(eds), Some(eds_json)) = (
+        graph_get(graph, spec, "enum_derivations"),
+        obj.get_mut("enum_derivations"),
+    ) else {
+        return;
+    };
+    for (ed, ed_json) in each(graph, eds, eds_json) {
+        let (Some(pvds), Some(pvds_json)) = (
+            graph_get(graph, ed, "permissible_value_derivations"),
+            ed_json.get_mut("permissible_value_derivations"),
+        ) else {
+            continue;
+        };
+        for (pvd, pvd_json) in each(graph, pvds, pvds_json) {
+            for field in FIELDS {
+                if let (Some(v), Some(j)) = (graph_get(graph, pvd, field), pvd_json.get_mut(*field))
+                {
+                    *j = linkml_map_core::datamodel::python_scalars_json(&graph_value(graph, v));
+                }
+            }
+        }
+    }
+}
+
+/// Replace each date or datetime PyYAML built in a spec's top-level fields with the marker
+/// [`linkml_map_core::datamodel::temporal_json`] makes of it, so that pydantic's validation of
+/// the spec rejects it where a `str` is wanted (`description: 2020-01-02`). `publication_date`
+/// is left to [`publication_date_json`].
+fn temporal_markers(spec: &indexmap::IndexMap<String, Value>, obj: &mut Map<String, Json>) {
+    for (key, value) in spec {
+        if key == "publication_date" {
+            continue;
+        }
+        if let Some(json) = obj.get_mut(key) {
+            mark_temporals(value, json);
+        }
+    }
+}
+
+/// `d[key]` of the mapping at `node` with text keys: the last value given for `key`.
+fn graph_get(graph: &Graph, node: usize, key: &str) -> Option<usize> {
+    let GraphNode::Map(pairs) = &graph.nodes[node] else {
+        return None;
+    };
+    pairs.iter().rev().find_map(|&(k, v)| {
+        matches!(&graph.nodes[k], GraphNode::Scalar(Value::Str(s)) if s == key).then_some(v)
+    })
+}
+
+/// The object at `node`, a mapping with a key that is no `str` as a [`Value::Dict`].
+fn graph_value(graph: &Graph, node: usize) -> Value {
+    match &graph.nodes[node] {
+        GraphNode::Scalar(v) => v.clone(),
+        GraphNode::Seq(items) => {
+            Value::List(items.iter().map(|&i| graph_value(graph, i)).collect())
+        }
+        GraphNode::Map(pairs) => {
+            let text_keys = pairs
+                .iter()
+                .all(|&(k, _)| matches!(&graph.nodes[k], GraphNode::Scalar(Value::Str(_))));
+            if text_keys {
+                let mut map = indexmap::IndexMap::with_capacity(pairs.len());
+                for &(k, v) in pairs {
+                    if let GraphNode::Scalar(Value::Str(k)) = &graph.nodes[k] {
+                        map.insert(k.clone(), graph_value(graph, v));
+                    }
+                }
+                Value::Map(map)
+            } else {
+                let mut dict = linkml_map_core::value::PyDict::new();
+                for &(k, v) in pairs {
+                    // A key PyYAML could hash; an unhashable one failed the load.
+                    let _ = dict.insert(graph_value(graph, k), graph_value(graph, v));
+                }
+                linkml_map_core::value::dict_value(dict)
+            }
+        }
+        // A `!!set`: its elements were hashable, or the load failed.
+        GraphNode::Set(items) => {
+            linkml_map_core::pyset::PySet::from_items(items.iter().map(|&i| graph_value(graph, i)))
+                .map_or(Value::Null, linkml_map_core::value::set_value)
+        }
+    }
+}
+
+/// [`temporal_markers`] for one value, walking a mapping and a list alongside their JSON.
+fn mark_temporals(value: &Value, json: &mut Json) {
+    match (value, json) {
+        (Value::Temporal(t), json) => *json = linkml_map_core::datamodel::temporal_json(t),
+        (Value::Map(m), Json::Object(o)) => {
+            for (key, v) in m {
+                if let Some(j) = o.get_mut(key) {
+                    mark_temporals(v, j);
+                }
+            }
+        }
+        (Value::List(items), Json::Array(jsons)) => {
+            for (v, j) in items.iter().zip(jsons.iter_mut()) {
+                mark_temporals(v, j);
+            }
+        }
+        _ => {}
+    }
+}
+
 /// `spec_merge.load_and_merge_specs`: load the spec files and directories in `paths` and merge
 /// them into one spec dict (see [`merge_spec_dicts`]).
 ///
@@ -168,6 +345,21 @@ fn publication_date_json(spec: &indexmap::IndexMap<String, Value>, obj: &mut Map
 /// dict is found or the specs conflict, or a file that cannot be read or parsed.
 // gate:internal — CLI spec loading, not part of the binding-consumed surface.
 pub fn load_and_merge_specs(paths: &[impl AsRef<str>]) -> anyhow::Result<Map<String, Json>> {
+    let mut merged = load_and_merge_specs_marked(paths)?;
+    for value in merged.values_mut() {
+        linkml_map_core::datamodel::strip_temporal_markers(value);
+    }
+    Ok(merged)
+}
+
+/// [`load_and_merge_specs`] with the spec's dates and datetimes still in the marked form
+/// [`linkml_map_core::datamodel::temporal_json`] gives them, for the validation of the spec
+/// (which then restores them with `strip_temporal_markers`).
+///
+/// # Errors
+/// As [`load_and_merge_specs`].
+// gate:internal — CLI spec loading, not part of the binding-consumed surface.
+pub fn load_and_merge_specs_marked(paths: &[impl AsRef<str>]) -> anyhow::Result<Map<String, Json>> {
     let files = resolve_spec_paths(paths)?;
     if files.is_empty() {
         return Err(SpecMergeError("No YAML files found in the provided paths".to_owned()).into());

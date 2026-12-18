@@ -196,7 +196,7 @@ fn a_row_key_naming_a_top_level_slot_is_known_to_an_expression() {
     // PARITY: `_slot_error_context` wraps the `ValueError` in a `TransformationError`
     // naming the derivations (object_transformer.py L536-547).
     let wrapped = format!(
-        "TransformationError: {}; class_derivation=Agent (from Person); slot_derivation=x",
+        "linkml_map.transformer.errors.TransformationError: {}; class_derivation=Agent (from Person); slot_derivation=x",
         NO_SUCH_NAME2.trim_start_matches("ValueError: ")
     );
     assert!(stderr(&out).contains(&wrapped), "{}", stderr(&out));

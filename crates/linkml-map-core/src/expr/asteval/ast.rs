@@ -1,6 +1,6 @@
 //! The Python syntax tree `asteval` walks.
 //!
-//! Upstream parses the text with `ast.parse` (CPython 3.13) and dispatches on
+//! Upstream parses the text with `ast.parse` (CPython 3.12.3) and dispatches on
 //! `node.__class__.__name__.lower()`. This is that tree, restricted to the
 //! shapes `asteval` can act on; syntax it refuses at run time (`import`,
 //! `class`, `global`, `yield`, `:=`, `match`, ...) is kept as a node of the

@@ -36,12 +36,27 @@ fn contains_decimal(value: &Value) -> bool {
         | Value::Temporal(_)
         | Value::Set(_)
         | Value::Proxy(_) => false,
+        // Staged as stdlib `json` writes it: see `decimals_as_strings`.
+        Value::Opaque(o) => o.as_bytes().is_some(),
     }
 }
 
-/// Copy of *value* with every decimal replaced by its fixed-point text.
+/// Copy of *value* with every decimal replaced by its fixed-point text, and
+/// every `bytes` by an object JSON refuses: the staging write is stdlib
+/// `json.dumps`, which (unlike simplejson) has no `bytes` case and raises
+/// `TypeError: Object of type bytes is not JSON serializable`.
 fn decimals_as_strings(value: &Value) -> Value {
     match value {
+        Value::Opaque(o) if o.as_bytes().is_some() => {
+            Value::Opaque(linkml_map_core::value::PyObject::other(
+                o.id(),
+                "bytes",
+                linkml_map_core::value::Repr::Exact(o.repr_lossy()),
+                None,
+                o.truthy(),
+                linkml_map_core::value::Form::Unported,
+            ))
+        }
         Value::Decimal(d) => Value::Str(d.to_fixed_string()),
         Value::List(items) => Value::List(items.iter().map(decimals_as_strings).collect()),
         Value::Tuple(items) => Value::Tuple(items.iter().map(decimals_as_strings).collect()),
@@ -65,7 +80,8 @@ fn decimals_as_strings(value: &Value) -> Value {
         | Value::Str(_)
         | Value::Temporal(_)
         | Value::Set(_)
-        | Value::Proxy(_)) => scalar.clone(),
+        | Value::Proxy(_)
+        | Value::Opaque(_)) => scalar.clone(),
     }
 }
 
@@ -102,12 +118,11 @@ impl ColumnarStreamWriter {
 }
 
 impl StreamWriter for ColumnarStreamWriter {
-    fn write_chunk(&mut self, chunk: &[Value]) -> Result<String> {
+    fn write_chunk(&mut self, chunk: &[Value], out: &mut String) -> Result<()> {
         // PARITY: output_streams.py::ColumnarStreamWriter.write_chunk stages
         // `json.dumps(_strip_nulls(obj), ensure_ascii=False)`; an all-null slot is
         // therefore absent from the artifact's schema.
         // `_decimal_as_string`: decimals are staged as strings (see the module docs).
-        let mut out = String::new();
         for obj in chunk {
             if contains_decimal(obj) {
                 out.push_str(&jsonl_line(&decimals_as_strings(obj)).map_err(anyhow::Error::msg)?);
@@ -116,7 +131,7 @@ impl StreamWriter for ColumnarStreamWriter {
             }
             out.push('\n');
         }
-        Ok(out)
+        Ok(())
     }
 
     fn staging_path(&self, target: &Path) -> Option<PathBuf> {
@@ -498,8 +513,9 @@ mod decimal_tests {
             .into_iter()
             .collect(),
         );
-        let staged = ColumnarStreamWriter::new(Format::Parquet, None)
-            .write_chunk(&[row])
+        let mut staged = String::new();
+        ColumnarStreamWriter::new(Format::Parquet, None)
+            .write_chunk(&[row], &mut staged)
             .unwrap();
         assert_eq!(staged, "{\"id\": \"a\", \"v\": \"52.30\"}\n");
     }

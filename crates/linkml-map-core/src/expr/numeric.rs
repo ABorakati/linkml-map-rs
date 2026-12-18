@@ -417,7 +417,8 @@ fn float_binary(op: BinOp, a: f64, b: f64) -> ExprResult<Option<Value>> {
         }
         BinOp::Mod => {
             if b == 0.0 {
-                return Err(ExprError::zero_division("float modulo by zero"));
+                // PARITY: CPython 3.12's message (3.13 says "float modulo by zero").
+                return Err(ExprError::zero_division("float modulo"));
             }
             Value::Float(python_mod_float(a, b))
         }

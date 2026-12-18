@@ -13,6 +13,8 @@ pub mod eval;
 pub mod gate;
 pub mod lexer;
 mod numeric;
+#[cfg(test)]
+mod opaque_tests;
 pub mod parser;
 mod pegen;
 mod pyformat;

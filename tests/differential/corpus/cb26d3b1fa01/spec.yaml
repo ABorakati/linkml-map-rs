@@ -1,0 +1,7 @@
+id: https://example.org/spec
+class_derivations:
+  Person:
+    populated_from: Person
+    slot_derivations:
+      out:
+        expr: "[b'ab' + b'c', b'ab'[1:], b'ab'[0], 97 in b'ab', b'ab' < b'b', b'ab' * 2, b'ab' + 1]"

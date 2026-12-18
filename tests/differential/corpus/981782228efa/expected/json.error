@@ -1,0 +1,5 @@
+{
+  "exit_code": 1,
+  "class": "TypeError",
+  "message": "Object of type dict_keys is not JSON serializable"
+}

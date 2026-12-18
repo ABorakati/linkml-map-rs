@@ -1,5 +1,5 @@
 {
   "exit_code": 1,
-  "class": "Error",
+  "class": "_csv.Error",
   "message": "field larger than field limit (131072)"
 }

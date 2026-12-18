@@ -40,7 +40,7 @@ use tokio::fs::File;
 use tokio::io::{AsyncWrite, AsyncWriteExt, BufWriter};
 
 use crate::format::Format;
-use crate::pycompat::{dumps_json, flatten, py_str, strip_empty, strip_nulls, tabular_cell};
+use crate::pycompat::{checked_str, dumps_json, flatten, strip_empty, strip_nulls, tabular_cell};
 use crate::serialization::decimal_placeholder;
 use linkml_map_core::pyyaml::{self, DumpOptions};
 
@@ -89,8 +89,13 @@ pub struct WriteOptions {
 /// Mirrors upstream `StreamWriter` (`write_chunk` / `finalize` /
 /// `staging_path` / `finalize_path`).
 pub trait StreamWriter: Send {
-    /// Emit formatted text for a single chunk of objects.
-    fn write_chunk(&mut self, chunk: &[Value]) -> Result<String>;
+    /// Append the formatted text for a single chunk of objects to *out*.
+    ///
+    /// Text is appended object by object, as upstream's `write_chunk` is a generator
+    /// that yields each fragment before rendering the next object.  When an object cannot
+    /// be written, *out* keeps the text of the objects before it and the error is returned,
+    /// so the caller can still write that prefix.
+    fn write_chunk(&mut self, chunk: &[Value], out: &mut String) -> Result<()>;
 
     /// Emit any trailing text after all chunks have been processed.
     fn finalize(&mut self) -> Result<String> {
@@ -172,19 +177,21 @@ impl Default for JsonStreamWriter {
 }
 
 impl StreamWriter for JsonStreamWriter {
-    fn write_chunk(&mut self, chunk: &[Value]) -> Result<String> {
-        let mut out = String::new();
-        self.emit_preamble(&mut out);
+    fn write_chunk(&mut self, chunk: &[Value], out: &mut String) -> Result<()> {
+        self.emit_preamble(out);
         for obj in chunk {
+            // PARITY: output_streams.py::JSONStreamWriter.write_chunk — `_strip_nulls`
+            // then `dumps_json(indent=2)`.  Upstream yields `prefix + dumps_json(...)` as
+            // one fragment, so a comma is written only with the object it precedes: when
+            // the object cannot be dumped (a complex number), the comma is not written.
+            let text = dumps_json(obj, Some(2), true).map_err(anyhow::Error::msg)?;
             if !self.first_object {
                 out.push_str(",\n");
             }
             self.first_object = false;
-            // PARITY: output_streams.py::JSONStreamWriter.write_chunk — `_strip_nulls`
-            // then `dumps_json(indent=2)`.
-            out.push_str(&dumps_json(obj, Some(2), true).map_err(anyhow::Error::msg)?);
+            out.push_str(&text);
         }
-        Ok(out)
+        Ok(())
     }
 
     fn finalize(&mut self) -> Result<String> {
@@ -202,13 +209,12 @@ impl StreamWriter for JsonStreamWriter {
 pub struct JsonlStreamWriter;
 
 impl StreamWriter for JsonlStreamWriter {
-    fn write_chunk(&mut self, chunk: &[Value]) -> Result<String> {
-        let mut out = String::new();
+    fn write_chunk(&mut self, chunk: &[Value], out: &mut String) -> Result<()> {
         for obj in chunk {
             out.push_str(&jsonl_line(obj).map_err(anyhow::Error::msg)?);
             out.push('\n');
         }
-        Ok(out)
+        Ok(())
     }
 }
 
@@ -250,8 +256,7 @@ impl Default for YamlStreamWriter {
 }
 
 impl StreamWriter for YamlStreamWriter {
-    fn write_chunk(&mut self, chunk: &[Value]) -> Result<String> {
-        let mut out = String::new();
+    fn write_chunk(&mut self, chunk: &[Value], out: &mut String) -> Result<()> {
         for obj in chunk {
             // PARITY: output_streams.py::YAMLStreamWriter.write_chunk (upstream
             // e201702, "Separate YAML output documents instead of ending each with
@@ -260,6 +265,8 @@ impl StreamWriter for YamlStreamWriter {
             // trailing separator.  `_first_chunk` is per writer instance, so "first"
             // is first in the whole stream, not per chunk; an empty chunk changes
             // nothing (upstream returns early on `not chunk`, this loop is empty).
+            // The separator is yielded before its document is dumped, so a document
+            // that fails leaves its separator behind, as upstream does.
             if !self.first_chunk {
                 out.push_str("---\n");
             }
@@ -267,10 +274,10 @@ impl StreamWriter for YamlStreamWriter {
             // with its default `sort_keys=True`, so stream YAML is key-sorted
             // (unlike `dump_output`, which passes `sort_keys=False`).
             refuse_proxy(obj)?;
-            dump_yaml_into(&mut out, &strip_nulls(obj), true);
+            dump_yaml_into(out, &strip_nulls(obj), true)?;
             self.first_chunk = false;
         }
-        Ok(out)
+        Ok(())
     }
 }
 
@@ -278,15 +285,20 @@ impl StreamWriter for YamlStreamWriter {
 /// `default_flow_style=False`, `allow_unicode=True` and a Decimal written as a
 /// plain scalar (`utils/serialization.py::dump_yaml`), emitted by the ported
 /// PyYAML emitter in [`linkml_map_core::pyyaml`].
-fn dump_yaml_into(out: &mut String, value: &Value, sort_keys: bool) {
-    pyyaml::dump_yaml_into(
+///
+/// # Errors
+/// What PyYAML's representer raises for an object an expression produced
+/// (see [`pyyaml::try_dump_yaml`]); nothing is written then.
+fn dump_yaml_into(out: &mut String, value: &Value, sort_keys: bool) -> Result<()> {
+    pyyaml::try_dump_yaml_into(
         out,
         value,
         DumpOptions {
             sort_keys,
             ..DumpOptions::default()
         },
-    );
+    )
+    .map_err(|e| anyhow::anyhow!("{e}"))
 }
 
 // ─── CSV / TSV ───────────────────────────────────────────────────────────────
@@ -342,8 +354,7 @@ impl TabularStreamWriter {
 }
 
 impl StreamWriter for TabularStreamWriter {
-    fn write_chunk(&mut self, chunk: &[Value]) -> Result<String> {
-        let mut out = String::new();
+    fn write_chunk(&mut self, chunk: &[Value], out: &mut String) -> Result<()> {
         let sep = self.separator.to_string();
         for obj in chunk {
             refuse_proxy(obj)?;
@@ -357,14 +368,15 @@ impl StreamWriter for TabularStreamWriter {
                 }
             }
 
-            // Emit the header row on the first object.
+            // Emit the header row on the first object.  Upstream yields it before the
+            // data row is built, so it is written even when that row fails.
             if self.initial_headers.is_empty() {
                 self.initial_headers = self.headers.clone();
                 out.push_str(&self.headers.join(&sep));
                 out.push('\n');
             }
 
-            // Emit the data row.
+            // Emit the data row, built whole before it is written.
             let row = self
                 .headers
                 .iter()
@@ -376,7 +388,7 @@ impl StreamWriter for TabularStreamWriter {
             out.push_str(&row.join(&sep));
             out.push('\n');
         }
-        Ok(out)
+        Ok(())
     }
 
     fn finalize(&mut self) -> Result<String> {
@@ -664,8 +676,13 @@ async fn fan_out(
     chunk: &[Value],
 ) -> Result<()> {
     for (writer, sink) in writers.iter_mut().zip(sinks.iter_mut()) {
-        let fragment = writer.write_chunk(chunk)?;
+        let mut fragment = String::new();
+        let rendered = writer.write_chunk(chunk, &mut fragment);
+        // PARITY: a generator's fragments are written as they are yielded, so when a record
+        // of the chunk fails, the text of the records before it is already in the output
+        // (output_streams.py `MultiStreamWriter.write_all`, `handles[idx].write(fragment)`).
         sink.write_all(fragment.as_bytes()).await?;
+        rendered?;
     }
     Ok(())
 }
@@ -695,7 +712,7 @@ pub fn dump_output(data: &Value, format: Format) -> Result<String> {
         Format::Yaml => {
             // PARITY: cli.py::dump_output — `dump_yaml(_strip_empty(data), sort_keys=False)`.
             let mut text = String::new();
-            dump_yaml_into(&mut text, &strip_empty(data), false);
+            dump_yaml_into(&mut text, &strip_empty(data), false)?;
             text
         }
         Format::Json => format!(
@@ -794,15 +811,16 @@ fn dump_delimited(data: &Value, separator: &str) -> Result<String> {
         // PARITY: cli.py::dump_output — cells are `str(c)` with no quoting (a
         // `Decimal` goes through `format_decimal`: `1E+2` is `100`), and a
         // present-but-null value renders as the text `None` (a missing key is empty).
+        // PARITY: a cell whose `str()` holds a memory address (a function) is
+        // refused (see `pycompat::checked_str`).
         let cells: Vec<String> = headers
             .iter()
-            .map(|h| {
-                row.get(*h).map_or_else(String::new, |v| match v {
-                    Value::Decimal(d) => crate::serialization::format_decimal(d),
-                    other => py_str(other),
-                })
+            .map(|h| match row.get(*h) {
+                None => Ok(String::new()),
+                Some(Value::Decimal(d)) => Ok(crate::serialization::format_decimal(d)),
+                Some(other) => checked_str(other).map_err(anyhow::Error::msg),
             })
-            .collect();
+            .collect::<Result<_>>()?;
         lines.push(cells.join(separator));
     }
     Ok(format!("{}\n", lines.join("\n")))
@@ -1085,7 +1103,7 @@ pub fn value_to_json(v: &Value) -> Result<serde_json::Value> {
         Value::List(items) | Value::Tuple(items) => {
             serde_json::Value::Array(items.iter().map(value_to_json).collect::<Result<_>>()?)
         }
-        Value::Set(_) => anyhow::bail!("Object of type set is not JSON serializable"),
+        Value::Set(_) => anyhow::bail!("TypeError: Object of type set is not JSON serializable"),
         // PARITY: simplejson probes `_asdict`, which `ProxyObject.__getattr__` refuses
         // (`ValueError: No such slot _asdict ...`).
         Value::Proxy(p) => anyhow::bail!(
@@ -1095,12 +1113,21 @@ pub fn value_to_json(v: &Value) -> Result<serde_json::Value> {
                 |e| format!("{}: {}", e.class, e.message),
             )
         ),
+        // As `pycompat::dumps_json`: simplejson writes `bytes` as its UTF-8 text.
+        Value::Opaque(o) => match o.as_bytes() {
+            Some(b) => serde_json::Value::String(
+                linkml_map_core::value::decode_utf8(b)
+                    .map_err(|e| anyhow::anyhow!("UnicodeDecodeError: {e}"))?
+                    .to_owned(),
+            ),
+            None => anyhow::bail!("{}", o.json_error()),
+        },
         Value::Dict(dict) => {
             let obj: serde_json::Map<String, serde_json::Value> = dict
                 .iter()
                 .map(|(k, v)| {
-                    let key =
-                        linkml_map_core::value::simplejson_key(k).map_err(anyhow::Error::msg)?;
+                    let key = linkml_map_core::value::simplejson_key(k)
+                        .map_err(|e| anyhow::anyhow!("TypeError: {e}"))?;
                     value_to_json(v).map(|jv| (key, jv))
                 })
                 .collect::<Result<_>>()?;
@@ -1243,7 +1270,7 @@ mod tests {
             let mut writer = YamlStreamWriter::new();
             let mut result = String::new();
             for chunk in &chunks {
-                result.push_str(&writer.write_chunk(chunk).unwrap());
+                writer.write_chunk(chunk, &mut result).unwrap();
             }
             result.push_str(&writer.finalize().unwrap());
             let loaded = crate::yaml_load::safe_load_all(&result).unwrap();
@@ -1397,6 +1424,49 @@ mod tests {
         write_all_writer_with(&mut buf, Format::Jsonl, &options, failing)
             .await
             .unwrap();
+    }
+
+    /// A record that cannot be written ends the run with the records of its chunk before it
+    /// already written (upstream's `write_chunk` is a generator; `MultiStreamWriter` writes
+    /// each fragment as it is yielded).  Here the second record of a default-size chunk holds a
+    /// complex number, which simplejson refuses: the preamble and the first object are
+    /// output, with no comma, as the `prefix + dumps_json(...)` fragment never forms.
+    #[tokio::test]
+    async fn json_stream_keeps_the_records_before_a_failing_one() {
+        let rows = vec![
+            v(r#"{"id": "P1", "years": 1}"#),
+            Value::Map(
+                [
+                    ("id".to_owned(), Value::Str("P2".to_owned())),
+                    (
+                        "years".to_owned(),
+                        Value::Complex(Box::new(linkml_map_core::pynum::complex::Complex64::new(
+                            0.0, 1.0,
+                        ))),
+                    ),
+                ]
+                .into_iter()
+                .collect(),
+            ),
+            v(r#"{"id": "P3", "years": 3}"#),
+        ];
+        let mut buf: Vec<u8> = Vec::new();
+        let err = write_all_writer_with(
+            &mut buf,
+            Format::Json,
+            &WriteOptions::default(),
+            stream_of(rows),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "TypeError: Object of type complex is not JSON serializable"
+        );
+        assert_eq!(
+            String::from_utf8(buf).unwrap(),
+            "[\n{\n  \"id\": \"P1\",\n  \"years\": 1\n}"
+        );
     }
 
     /// A negative size fails as `islice` does, before any record is pulled.

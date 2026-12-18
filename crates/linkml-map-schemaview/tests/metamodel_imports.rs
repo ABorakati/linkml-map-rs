@@ -191,18 +191,18 @@ fn invalid_and_inline_data_imports_fail_as_upstream() {
         ("a'b", "ValueError: Unexpected type a'b.yaml"),
         (
             "'a",
-            "ScannerError: while scanning a quoted scalar\n  in \"<file>\", line 1, column 1\n\
+            "yaml.scanner.ScannerError: while scanning a quoted scalar\n  in \"<file>\", line 1, column 1\n\
              found unexpected end of stream\n  in \"<file>\", line 1, column 8",
         ),
         (
             "&a'b",
-            "ScannerError: while scanning an anchor\n  in \"<file>\", line 1, column 1\n\
+            "yaml.scanner.ScannerError: while scanning an anchor\n  in \"<file>\", line 1, column 1\n\
              did not find expected alphabetic or numeric character\n  in \"<file>\", line 1, \
              column 3",
         ),
         (
             "'a'",
-            "ParserError: did not find expected <document start>\n  in \"<file>\", line 1, \
+            "yaml.parser.ParserError: did not find expected <document start>\n  in \"<file>\", line 1, \
              column 4",
         ),
         (
@@ -215,7 +215,7 @@ fn invalid_and_inline_data_imports_fail_as_upstream() {
         ),
         (
             "!a'b",
-            "ConstructorError: could not determine a constructor for the tag \"!a'b.yaml\"\n  \
+            "yaml.constructor.ConstructorError: could not determine a constructor for the tag \"!a'b.yaml\"\n  \
              in \"<file>\", line 1, column 1",
         ),
     ] {

@@ -1,4 +1,4 @@
-//! Verified hash table of `linkml-map-core::pyset`: CPython 3.13's set table
+//! Verified hash table of `linkml-map-core::pyset`: CPython 3.12.3's set table
 //! (`Objects/setobject.c`) with its bookkeeping.
 //!
 //! [`SlotTable`] holds the slots, `fill` (active and dummy entries), `used`
@@ -1027,7 +1027,7 @@ impl<K> SlotTable<K> {
         proof! {
             lemma_count_bounds(self.slots@);
         }
-        // PARITY: CPython 3.13 `setobject.c` `set_add_entry` (L174-176) sets
+        // PARITY: CPython 3.12.3 `setobject.c` `set_add_entry` (L152-155) sets
         // `freeslot = entry` at every dummy it passes, so the *last* dummy met
         // before the unused slot is the one reused.
         if let Some(slot) = freeslot {

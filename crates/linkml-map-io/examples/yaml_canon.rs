@@ -41,6 +41,7 @@ fn canon(out: &mut String, v: &Value) {
         Value::Str(x) => s(out, x),
         // Never loaded from YAML.
         Value::Proxy(p) => s(out, &p.python_str_lossy()),
+        Value::Opaque(o) => s(out, &o.str_lossy()),
         Value::List(l) => {
             out.push('[');
             for (i, x) in l.iter().enumerate() {

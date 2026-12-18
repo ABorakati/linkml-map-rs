@@ -1,5 +1,5 @@
 //! The Python numbers pint computes with: `int` (exact), `float` and, where a
-//! negative base meets a fractional power, `complex`, with CPython 3.13's
+//! negative base meets a fractional power, `complex`, with CPython 3.12's
 //! arithmetic and exceptions (`int * float` converts the `int` first,
 //! `int / int` rounds the exact quotient once, `int ** -n` is a `float` power,
 //! and so on).

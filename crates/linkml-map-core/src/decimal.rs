@@ -611,7 +611,7 @@ mod tests {
         );
     }
 
-    // Expected values from CPython 3.13 (`decimal` 2.5.1, default context).
+    // Expected values from CPython 3.12.3 (`decimal` 2.5.1, default context).
     #[test]
     fn construction_accepts_python_exponent_range() {
         for (text, sci) in [

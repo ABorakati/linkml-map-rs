@@ -173,7 +173,7 @@ fn shape(ty: &Ty, value: &Json) -> Json {
         (Ty::List(item), Json::Array(items)) => {
             Json::Array(items.iter().map(|v| shape(item, v)).collect())
         }
-        (Ty::List(item), Json::Object(map)) => {
+        (Ty::List(item), Json::Object(map)) if !is_marker(value) => {
             Json::Array(map.values().map(|v| shape(item, v)).collect())
         }
         (Ty::List(item), scalar) => Json::Array(vec![shape(item, scalar)]),
@@ -253,7 +253,7 @@ fn validate(ty: &Ty, input: &Json, shaping: bool, loc: &mut Vec<Loc>, errors: &m
             _ => fail("list_type", "Input should be a valid list".to_owned()),
         },
         Ty::Dict(value) => match input {
-            Json::Object(map) => {
+            Json::Object(map) if !is_marker(input) => {
                 for (k, v) in map {
                     loc.push(Loc::Key(k.clone()));
                     let v = if shaping {
@@ -268,7 +268,7 @@ fn validate(ty: &Ty, input: &Json, shaping: bool, loc: &mut Vec<Loc>, errors: &m
             _ => fail("dict_type", "Input should be a valid dictionary".to_owned()),
         },
         Ty::Model(model) => match input {
-            Json::Object(raw) => {
+            Json::Object(raw) if !is_marker(input) => {
                 // A union's members are validated as they are (see the module docs).
                 let shaped: serde_json::Map<String, Json> = raw
                     .iter()
@@ -364,6 +364,58 @@ fn datetime_repr(v: &Json) -> Option<&str> {
     match v.as_object()?.get(DATETIME_KEY)? {
         Json::String(repr) => Some(repr),
         _ => None,
+    }
+}
+
+/// The key of the object [`temporal_json`] stands a `datetime.date` or `datetime.datetime` in
+/// with, wherever a spec holds one (not only `publication_date`).
+const TEMPORAL_KEY: &str = "\u{0}temporal";
+
+/// The JSON a spec's date or datetime (PyYAML built from an unquoted scalar) is carried in
+/// while the spec is validated: an object holding its type name (`date` or `datetime`), its
+/// `repr` and its `str`, so that a `str` field rejects it as pydantic does (`string_type`,
+/// `input_type=date`), and every other field rejects it as its type does. [`strip_temporal_markers`]
+/// restores the `str` before the spec is read.
+// gate:internal — spec loading, not part of the binding-consumed surface.
+pub fn temporal_json(t: &crate::value::Temporal) -> Json {
+    let mut inner = serde_json::Map::new();
+    inner.insert("type".to_owned(), Json::String(t.type_name().to_owned()));
+    inner.insert("repr".to_owned(), Json::String(t.repr()));
+    inner.insert("iso".to_owned(), Json::String(t.to_string()));
+    let mut map = serde_json::Map::new();
+    map.insert(TEMPORAL_KEY.to_owned(), Json::Object(inner));
+    Json::Object(map)
+}
+
+/// Whether the object `o` is a [`temporal_json`] marker (so a normaliser leaves it alone: it is
+/// a scalar in the spec, not a mapping).
+pub(crate) fn is_temporal_marker_map(o: &serde_json::Map<String, Json>) -> bool {
+    o.contains_key(TEMPORAL_KEY)
+}
+
+/// The inner object of a [`temporal_json`] marker.
+fn temporal_marker(v: &Json) -> Option<&serde_json::Map<String, Json>> {
+    v.as_object()?.get(TEMPORAL_KEY)?.as_object()
+}
+
+/// Whether `v` is a date or datetime marker, of either kind (see [`datetime_json`]).
+fn is_marker(v: &Json) -> bool {
+    temporal_marker(v).is_some() || datetime_repr(v).is_some()
+}
+
+/// Replace every [`temporal_json`] marker in `root` with its `str`, the text the port reads a
+/// spec's dates as. Called once the spec has been validated, so that its values are as they
+/// were before the markers were introduced.
+// gate:internal — spec loading, not part of the binding-consumed surface.
+pub fn strip_temporal_markers(root: &mut Json) {
+    if let Some(inner) = temporal_marker(root) {
+        *root = inner.get("iso").cloned().unwrap_or(Json::Null);
+        return;
+    }
+    match root {
+        Json::Array(items) => items.iter_mut().for_each(strip_temporal_markers),
+        Json::Object(map) => map.values_mut().for_each(strip_temporal_markers),
+        _ => {}
     }
 }
 
@@ -702,7 +754,7 @@ fn shape_dict_value(ty: &Ty, key: &str, v: &Json) -> Json {
         return v.clone();
     }
     let mut body = match v {
-        Json::Object(map) => map.clone(),
+        Json::Object(map) if !is_marker(v) => map.clone(),
         Json::Null => serde_json::Map::new(),
         scalar => serde_json::Map::from_iter([("mint_ids".to_owned(), scalar.clone())]),
     };
@@ -773,6 +825,12 @@ fn expected_list(values: &[&str]) -> String {
 
 /// `type(value).__name__` of a YAML-loaded value.
 fn py_type_name(v: &Json) -> &'static str {
+    if let Some(inner) = temporal_marker(v) {
+        return match inner.get("type").and_then(Json::as_str) {
+            Some("date") => "date",
+            _ => "datetime",
+        };
+    }
     if datetime_repr(v).is_some() {
         return "datetime";
     }
@@ -789,10 +847,85 @@ fn py_type_name(v: &Json) -> &'static str {
 
 /// `repr(value)` of a YAML-loaded value.
 pub(crate) fn json_repr(v: &Json) -> String {
+    if let Some(repr) = temporal_marker(v).and_then(|m| m.get("repr")?.as_str()) {
+        return repr.to_owned();
+    }
     datetime_repr(v).map_or_else(
-        || crate::expr::eval::py_repr(&Value::from(v)),
+        || crate::expr::eval::py_repr(&python_value(v)),
         ToOwned::to_owned,
     )
+}
+
+/// The JSON of a value PyYAML loaded into a spec field pydantic keeps as it is (`Any`: a
+/// permissible value derivation's `overrides`, a `KeyVal`'s `value`, a copy directive's
+/// lists), keeping what JSON cannot hold: a date or datetime, a non-finite float and a dict
+/// key that is no `str` are a string holding their `repr` between U+0002 and U+0003, which
+/// [`json_repr`] shows as Python does (`datetime.date(2020, 1, 2)`, `inf`) where plain
+/// JSON would show a string or `None`.
+// gate:internal — spec loading, not part of the binding-consumed surface.
+#[must_use]
+pub fn python_scalars_json(v: &Value) -> Json {
+    let marked = |repr: String| Json::String(format!("\u{2}{repr}\u{3}"));
+    match v {
+        Value::Temporal(t) => marked(t.repr()),
+        Value::Float(f) if !f.is_finite() => marked(crate::pyfmt::py_float_repr(*f)),
+        Value::List(items) => Json::Array(items.iter().map(python_scalars_json).collect()),
+        Value::Map(m) => Json::Object(
+            m.iter()
+                .map(|(k, v)| (k.clone(), python_scalars_json(v)))
+                .collect(),
+        ),
+        Value::Dict(d) => Json::Object(
+            d.iter()
+                .map(|(k, v)| {
+                    let key = match k {
+                        Value::Str(s) => s.clone(),
+                        Value::Temporal(t) => format!("\u{2}{}\u{3}", t.repr()),
+                        other => format!("\u{2}{}\u{3}", crate::expr::eval::py_repr(other)),
+                    };
+                    (key, python_scalars_json(v))
+                })
+                .collect(),
+        ),
+        other => Json::from(other),
+    }
+}
+
+/// The `repr` a [`python_scalars_json`] string carries.
+fn marked_repr(s: &str) -> Option<&str> {
+    s.strip_prefix('\u{2}')?.strip_suffix('\u{3}')
+}
+
+/// The [`Value`] whose `repr` is what Python shows of a [`python_scalars_json`] tree.
+fn python_value(j: &Json) -> Value {
+    let object = |repr: &str| {
+        Value::Opaque(crate::value::PyObject::other(
+            crate::value::fresh_id(),
+            "object",
+            crate::value::Repr::Exact(repr.to_owned()),
+            None,
+            true,
+            crate::value::Form::Unported,
+        ))
+    };
+    match j {
+        Json::String(s) => marked_repr(s).map_or_else(|| Value::from(j), object),
+        Json::Array(items) => Value::List(items.iter().map(python_value).collect()),
+        Json::Object(m) if m.keys().any(|k| marked_repr(k).is_some()) => crate::value::dict_value(
+            m.iter()
+                .map(|(k, v)| {
+                    let key = marked_repr(k).map_or_else(|| Value::Str(k.clone()), object);
+                    (key, python_value(v))
+                })
+                .collect(),
+        ),
+        Json::Object(m) => Value::Map(
+            m.iter()
+                .map(|(k, v)| (k.clone(), python_value(v)))
+                .collect(),
+        ),
+        _ => Value::from(j),
+    }
 }
 
 /// `repr(value)` as pydantic-core shows it: longer than 50 bytes, its first 25 and last 24
@@ -2189,5 +2322,53 @@ mod tests {
         let mut obj = json!({"publication_date": []});
         assert_eq!(reference_validate_publication_date(&mut obj), Ok(()));
         assert_eq!(obj, json!({"publication_date": null}));
+    }
+
+    /// A date or datetime PyYAML built from an unquoted scalar, given where a `str` is wanted
+    /// (`description: 2020-01-02`), is pydantic's `string_type` error, not an accepted string.
+    /// Upstream: `TransformationSpecification(**obj)` on `class_derivations[0].description` raises
+    /// `Input should be a valid string [type=string_type, input_value=datetime.date(2020, 1, 2),
+    /// input_type=date]` (probed with linkml-map v0.6.0, pydantic 2.14.1).
+    #[test]
+    fn a_date_or_datetime_in_a_str_field_is_a_string_type_error() {
+        let date = crate::value::Temporal::from_yaml_timestamp("2020-01-02").unwrap();
+        let datetime = crate::value::Temporal::from_yaml_timestamp("2020-01-02 10:00:00").unwrap();
+        let midnight = crate::value::Temporal::from_yaml_timestamp("2020-01-02 00:00:00").unwrap();
+        for (t, input) in [
+            (date, "datetime.date(2020, 1, 2), input_type=date"),
+            (
+                datetime,
+                "datetime.datetime(2020, 1, 2, 10, 0), input_type=datetime",
+            ),
+            (
+                midnight,
+                "datetime.datetime(2020, 1, 2, 0, 0), input_type=datetime",
+            ),
+        ] {
+            let obj = json!({"class_derivations": [{
+                "name": "A",
+                "description": temporal_json(&t),
+            }]});
+            assert_eq!(
+                lines(obj),
+                [format!(
+                    "class_derivations.0.description |  Input should be a valid string [type=string_type, input_value={input}]"
+                )]
+            );
+        }
+    }
+
+    /// A date given where a model is wanted is pydantic's `model_type` error, not a walk
+    /// through the marker's keys as a dict (`class_derivations: [2020-01-02]`, probed upstream).
+    #[test]
+    fn a_date_in_a_model_field_is_a_model_type_error() {
+        let date = crate::value::Temporal::from_yaml_timestamp("2020-01-02").unwrap();
+        let obj = json!({"class_derivations": [temporal_json(&date)]});
+        assert_eq!(
+            lines(obj),
+            [
+                "class_derivations.0 |  Input should be a valid dictionary or instance of ClassDerivation [type=model_type, input_value=datetime.date(2020, 1, 2), input_type=date]"
+            ]
+        );
     }
 }

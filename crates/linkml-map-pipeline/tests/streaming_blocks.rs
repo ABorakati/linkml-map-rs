@@ -838,7 +838,7 @@ async fn jsonl_file_input_is_not_a_streaming_source() {
     };
     let err = case.run_on(&file, &spec, &run).await.unwrap_err();
     assert!(
-        format!("{err:#}").contains("JSONDecodeError: Extra data: line 2 column 1 (char 13)"),
+        format!("{err:#}").contains("json.decoder.JSONDecodeError: Extra data: line 2 column 1 (char 13)"),
         "{err:#}"
     );
     let run = Run {

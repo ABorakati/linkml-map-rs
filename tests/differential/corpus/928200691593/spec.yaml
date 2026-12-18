@@ -1,0 +1,7 @@
+id: https://example.org/spec
+class_derivations:
+  Person:
+    populated_from: Person
+    slot_derivations:
+      out:
+        expr: "..."

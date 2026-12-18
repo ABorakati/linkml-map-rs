@@ -69,7 +69,7 @@ shrink it as divergences are fixed.
   (class `dynobj-truthiness`) covers it by hand.
 * **Containers.** `tuple`, `set` and a dict with any hashable key are
   `Value::Tuple`, `Value::Set` and `Value::Dict`. A set iterates in the order of
-  CPython 3.13's table (`crates/linkml-map-core/src/pyset.rs`) when every element
+  CPython 3.12.3's table (`crates/linkml-map-core/src/pyset.rs`) when every element
   has a deterministic hash (`int`, `bool`, `None`, `float`, `Decimal`, tuples of
   those); a set with a `str` (whose hash Python randomises per process) keeps
   insertion order, and `codec.canon` compares such results order-insensitively.
@@ -79,12 +79,12 @@ shrink it as divergences are fixed.
   keys; a set is a `TypeError` in JSON and a `!!set` in YAML, a tuple an array and
   `!!python/tuple`). `probes_containers.py` writes `corpus/containers.jsonl`.
 * **Unicode data** for `repr`, `isprintable`, case mapping, `Cased`, decimal digits
-  and whitespace is generated from CPython 3.13 (Unicode 15.1) by
+  and whitespace is generated from CPython 3.12.3 (Unicode 15.0), upstream's interpreter, by
   `crates/linkml-map-core/tools/gen_pytables.py`, not taken from Rust's `char`.
   To follow another Python version run the script with that interpreter (for
   3.14, Unicode 16.0) and redirect it to `crates/linkml-map-core/src/expr/pytables.rs`;
   `chars.py` should then show no differing code point.
-* **`sorted`** reproduces CPython 3.13's `count_run` and binary insertion exactly
+* **`sorted`** reproduces CPython 3.12.3's `count_run` and binary insertion exactly
   for fewer than 64 items (so NaNs land where CPython puts them); longer lists use
   a stable merge sort.
 * **Not ported:** `text-unidecode`'s tables

@@ -34,7 +34,9 @@ fn main() {
     let start = Instant::now();
     let mut bytes = 0usize;
     for chunk in rows.chunks(1000) {
-        bytes += writer.write_chunk(chunk).unwrap().len();
+        let mut text = String::new();
+        writer.write_chunk(chunk, &mut text).unwrap();
+        bytes += text.len();
     }
     let dt = start.elapsed();
     println!(

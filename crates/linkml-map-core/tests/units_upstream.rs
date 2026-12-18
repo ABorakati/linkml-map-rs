@@ -45,44 +45,45 @@ pub const UNMATCHABLE: &[(&str, &str)] = &[
     ),
 ];
 
+/// Replays one `[value, from, to, system, outcome]` case; `Some(description)`
+/// when the port's answer differs from upstream's.
+fn check_case(case: &Json) -> Option<String> {
+    let value = case[0].as_f64().unwrap();
+    let (from, to) = (case[1].as_str().unwrap(), case[2].as_str().unwrap());
+    let system = match case[3].as_str().unwrap() {
+        "ucum" => UnitSystem::Ucum,
+        "other" => UnitSystem::Other,
+        "iec" => UnitSystem::Iec61360,
+        other => panic!("unknown system {other}"),
+    };
+    let outcome = &case[4];
+    let got = convert_units(value, from, to, system);
+    let ok = match (outcome.get("ok").and_then(Json::as_str), &got) {
+        (Some(want), Ok(v)) => {
+            let want = match want {
+                "nan" => f64::NAN,
+                "inf" => f64::INFINITY,
+                "-inf" => f64::NEG_INFINITY,
+                w => w.parse::<f64>().unwrap(),
+            };
+            want.to_bits() == v.to_bits() || (want.is_nan() && v.is_nan())
+        }
+        (Some(_), Err(_)) | (None, Ok(_)) => false,
+        (None, Err(e)) => {
+            e.exception == outcome["err"].as_str().unwrap()
+                && e.message == outcome["msg"].as_str().unwrap()
+        }
+    };
+    (!ok).then(|| {
+        format!("{value} {from:?} -> {to:?} ({system:?}): upstream {outcome}, rust {got:?}")
+    })
+}
+
 #[test]
 fn units_match_upstream_convert_units() {
     let cases: Vec<Json> =
         serde_json::from_str(include_str!("units/units_cases.json")).expect("valid JSON");
-    let mut failures = Vec::new();
-    for case in &cases {
-        let value = case[0].as_f64().unwrap();
-        let (from, to) = (case[1].as_str().unwrap(), case[2].as_str().unwrap());
-        let system = match case[3].as_str().unwrap() {
-            "ucum" => UnitSystem::Ucum,
-            "other" => UnitSystem::Other,
-            "iec" => UnitSystem::Iec61360,
-            other => panic!("unknown system {other}"),
-        };
-        let outcome = &case[4];
-        let got = convert_units(value, from, to, system);
-        let ok = match (outcome.get("ok").and_then(Json::as_str), &got) {
-            (Some(want), Ok(v)) => {
-                let want = match want {
-                    "nan" => f64::NAN,
-                    "inf" => f64::INFINITY,
-                    "-inf" => f64::NEG_INFINITY,
-                    w => w.parse::<f64>().unwrap(),
-                };
-                want.to_bits() == v.to_bits() || (want.is_nan() && v.is_nan())
-            }
-            (Some(_), Err(_)) | (None, Ok(_)) => false,
-            (None, Err(e)) => {
-                e.exception == outcome["err"].as_str().unwrap()
-                    && e.message == outcome["msg"].as_str().unwrap()
-            }
-        };
-        if !ok {
-            failures.push(format!(
-                "{value} {from:?} -> {to:?} ({system:?}): upstream {outcome}, rust {got:?}"
-            ));
-        }
-    }
+    let failures: Vec<String> = cases.iter().filter_map(check_case).collect();
     assert!(cases.len() > 4000, "only {} cases", cases.len());
     assert!(
         failures.is_empty(),
@@ -91,4 +92,22 @@ fn units_match_upstream_convert_units() {
         cases.len(),
         failures.join("\n")
     );
+}
+
+/// Replays a differential file given in `UNITS_DIFF_CASES` (the same rows as
+/// `units_cases.json`, with outcomes from a frozen upstream). Ignored by
+/// default: run with `UNITS_DIFF_CASES=<file> cargo test -p linkml-map-core
+/// --test units_upstream -- --ignored --nocapture`.
+#[test]
+#[ignore = "needs UNITS_DIFF_CASES=<rows file>"]
+fn units_match_upstream_diff_file() {
+    let path = std::env::var("UNITS_DIFF_CASES").expect("UNITS_DIFF_CASES is set");
+    let text = std::fs::read_to_string(&path).expect("readable rows file");
+    let cases: Vec<Json> = serde_json::from_str(&text).expect("valid JSON");
+    let failures: Vec<String> = cases.iter().filter_map(check_case).collect();
+    for f in &failures {
+        println!("MISMATCH {f}");
+    }
+    println!("DIFF mismatches {} of {}", failures.len(), cases.len());
+    assert!(failures.is_empty(), "{} mismatches", failures.len());
 }

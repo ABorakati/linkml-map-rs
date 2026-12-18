@@ -1,7 +1,7 @@
 //! Unit conversion: upstream `linkml_map.functions.unit_conversion`.
 //!
 //! Upstream's `convert_units(magnitude, from_unit, to_unit, system)` hands the
-//! units to pint 0.26.2: for UCUM (`ucum_code`, and every unit given only by
+//! units to pint 0.25.3: for UCUM (`ucum_code`, and every unit given only by
 //! the spec or by a structured value) through ucumvert 0.4.0's
 //! `PintUcumRegistry`, otherwise to pint's default `UnitRegistry`; an
 //! `iec61360code` unit has no registry. This module does what those libraries
@@ -14,7 +14,7 @@
 //! - [`ucum`] parses a UCUM code as lark's Earley parser parses ucumvert's
 //!   grammar, with the same `InvalidUcumError` message, and transforms it into
 //!   a pint quantity as `UcumToPintTransformer` does.
-//! - [`tokenize`] and [`pinteval`] parse a pint unit expression: Python 3.13's
+//! - [`tokenize`] and [`pinteval`] parse a pint unit expression: CPython 3.12's
 //!   tokenizer, pint's string preprocessor and its expression evaluator.
 //! - [`registry`] resolves unit names (prefixes, plurals) and computes
 //!   dimensionalities, root units and conversions as pint's registry does,
@@ -212,7 +212,7 @@ fn plan_source(reg: &mut Registry, from_unit: &str, to_unit: &str) -> Plan {
         // `Quantity(magnitude, unit)` unchecked for a magnitude of exactly 1
         // and otherwise multiplies, which pint refuses for an offset or
         // logarithmic unit.
-        plan.offset = match reg.non_multiplicative(src) {
+        plan.offset = match reg.has_non_multiplicative(src) {
             Ok(false) => None,
             Ok(true) => Some(match src.to_str() {
                 Ok(units) => UnitError::undefined(
@@ -222,7 +222,7 @@ fn plan_source(reg: &mut Registry, from_unit: &str, to_unit: &str) -> Plan {
                 ),
                 Err(e) => UnitError::raised(e, from_unit),
             }),
-            Err(e) => Some(UnitError::raised(e, from_unit)),
+            Err(f) => Some(UnitError::failure(f, from_unit)),
         };
     }
     plan
@@ -878,11 +878,107 @@ mod tests {
         }
     }
 
+    /// `convert_units(v, from, to, None)` of pint 0.25.3 (frozen upstream, CPython
+    /// 3.12.3): `<>` is one operator that pint ignores, so `m<>g` is `m g`; a `$`,
+    /// `!` or a dangling operator is not an error of its own; a `+` or `-` between
+    /// units is a `TypeError`, not pint's 0.26 message.
+    #[test]
+    fn pint_0_25_3_expressions_fail_as_upstream() {
+        let fails = |v: f64, from: &str, to: &str| {
+            let e = convert_units(v, from, to, UnitSystem::Other).unwrap_err();
+            (e.exception, e.message)
+        };
+        let dimensionality = |from: &str, to: &str| {
+            (
+                "DimensionalityError",
+                format!("Cannot convert from {from} to {to}"),
+            )
+        };
+        assert_eq!(fails(2.25, "m<>g", "m"), dimensionality("m<>g", "m"));
+        assert_eq!(fails(2.25, "m<>=g", "m"), dimensionality("m<>=g", "m"));
+        assert_eq!(fails(2.25, "m <> g", "m"), dimensionality("m <> g", "m"));
+        assert_eq!(fails(2.25, "m", "m<>g"), dimensionality("m", "m<>g"));
+        assert_eq!(fails(2.25, "$", "m"), ("AssertionError", String::new()));
+        assert_eq!(fails(2.25, "+", "m"), ("AssertionError", String::new()));
+        assert_eq!(fails(2.25, "m /", "m"), ("AssertionError", String::new()));
+        assert_eq!(fails(2.25, "m⁻", "m"), ("AssertionError", String::new()));
+        assert_eq!(
+            fails(2.25, "US$", "m"),
+            ("UndefinedUnitError", "Unknown source unit: US$".into())
+        );
+        assert_eq!(
+            fails(2.25, "mm ⋅ s", "m"),
+            ("UndefinedUnitError", "Unknown source unit: mm ⋅ s".into())
+        );
+        assert_eq!(fails(2.25, "m ⁻¹", "m"), dimensionality("m ⁻¹", "m"));
+        assert_eq!(
+            fails(2.25, "2 3 m", "m"),
+            (
+                "ValueError",
+                "Unit expression cannot have a scaling factor.".into()
+            )
+        );
+        assert_eq!(
+            fails(1.0, "1 + 2 m", "m"),
+            (
+                "TypeError",
+                "unsupported operand type(s) for +: 'int' and 'ParserHelper'".into()
+            )
+        );
+        assert_eq!(
+            fails(1.0, "m - g", "m"),
+            (
+                "TypeError",
+                "unsupported operand type(s) for -: 'ParserHelper' and 'ParserHelper'".into()
+            )
+        );
+        // A magnitude of 1 skips the offset check of `magnitude * unit`, so the
+        // delta unit reaches `_validate_and_extract`, which asserts.
+        assert_eq!(
+            fails(1.0, "mccount/(Np)", "gauss"),
+            ("AssertionError", String::new())
+        );
+        // Any other magnitude multiplies, and that looks the delta unit up.
+        assert_eq!(
+            fails(0.0, "decibelwatt$abfarad", "ton"),
+            (
+                "UndefinedUnitError",
+                "'delta_decibelwatt' is not defined in the unit registry".into()
+            )
+        );
+    }
+
+    /// `!` is an operator pint does not know, which it skips: `m!` is `m`.
+    #[test]
+    fn pint_0_25_3_skips_unknown_operators() {
+        assert_eq!(convert_units(2.25, "m!", "m", UnitSystem::Other), Ok(2.25));
+        assert_eq!(
+            convert_units(2.25, "m ^ 2", "m**2", UnitSystem::Other),
+            Ok(2.25)
+        );
+    }
+
     /// A negative zero keeps its sign through the multiplication.
     #[test]
     fn negative_zero_keeps_its_sign() {
         let converted = convert(-0.0, "kg", "g").unwrap();
         assert_eq!(converted, 0.0);
         assert!(converted.is_sign_negative());
+    }
+
+    /// PARITY: Python 3.12's tokenizer does not add "; perhaps you escaped the
+    /// end quote?" to an unterminated string (3.13 does). Values from
+    /// linkml-map 0.6.0 on CPython 3.12.3.
+    #[test]
+    fn the_tokenizer_follows_python_3_12() {
+        for (unit, col) in [("'abc\\'", 1), ("\"x\\\"", 1), ("m*'a\\'", 3)] {
+            let err = convert_units(2.25, unit, "m", UnitSystem::Other).unwrap_err();
+            assert_eq!(err.exception, "TokenError", "{unit:?}");
+            assert_eq!(
+                err.message,
+                format!("('unterminated string literal (detected at line 1)', (1, {col}))"),
+                "{unit:?}"
+            );
+        }
     }
 }

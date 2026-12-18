@@ -151,6 +151,12 @@ After `.index()` an expression sees a reference or an inlined object as upstream
 `ProxyFor: {...}`, and `{boss.zzz}` raises `No such slot zzz ...`. A proxy left in a
 transformed object is an error (upstream returns the proxy object itself).
 
+An expression's `bytes` value (`b'ab'`) comes back as `bytes`. Any other object an
+expression can produce but that has no data form (a function such as `len`, a bound
+method such as `name.upper`, a class, a `range`, an iterator) raises `ValueError:
+unrepresentable value: a Python <type>` when it reaches a transformed object (upstream
+returns the object itself).
+
 As upstream's `derived_specification`, building a transformer raises `ValueError: No such
 slot <name> ...` when a slot derivation with no `range` reads (by its `populated_from`, or
 by its own name when it has no `populated_from`, `expr` or `value`) a slot its block's

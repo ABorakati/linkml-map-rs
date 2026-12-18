@@ -438,7 +438,7 @@ fn derive_schema_and_invert_report_pyyaml_errors() {
             "source_schema: [error] Could not load source schema 'bad.yaml': while parsing a \
              flow sequence\n  in \"bad.yaml\", line 2, column 10\ndid not find expected ',' or \
              ']'\n  in \"bad.yaml\", line 3, column 1\n\
-             Error: ParserError: while parsing a flow sequence\n  in \"bad.yaml\", line 2, \
+             Error: yaml.parser.ParserError: while parsing a flow sequence\n  in \"bad.yaml\", line 2, \
              column 10\ndid not find expected ',' or ']'\n  in \"bad.yaml\", line 3, column 1\n",
             "{command}"
         );
@@ -654,7 +654,7 @@ fn a_keyword_join_key_fails_when_a_later_block_reuses_the_joins() {
     assert_eq!(
         stderr,
         format!(
-            "Error: duckdb.ParserException: Parser Error: syntax error at or near \"order\"\n\n\
+            "Error: _duckdb.ParserException: Parser Error: syntax error at or near \"order\"\n\n\
              LINE 1: CREATE INDEX IF NOT EXISTS idx_Tab_order ON Tab (order)\n{}^\n",
             " ".repeat(57)
         )
@@ -733,7 +733,7 @@ classes:
     assert_eq!(
         run("Order", "id", "tsv", false),
         format!(
-            "Error: duckdb.ParserException: Parser Error: syntax error at or near \"Order\"\n\n\
+            "Error: _duckdb.ParserException: Parser Error: syntax error at or near \"Order\"\n\n\
              LINE 1: CREATE OR REPLACE TABLE Order AS {tsv_read}\n{}^\n",
             " ".repeat(32)
         )
@@ -741,7 +741,7 @@ classes:
     assert_eq!(
         run("order", "id", "json", false),
         format!(
-            "Error: duckdb.ParserException: Parser Error: syntax error at or near \"order\"\n\n\
+            "Error: _duckdb.ParserException: Parser Error: syntax error at or near \"order\"\n\n\
              LINE 1: CREATE OR REPLACE TABLE order AS SELECT CAST(columns(*) AS VARCHAR) \
              FROM read_json_...\n{}^\n",
             " ".repeat(32)
@@ -750,7 +750,7 @@ classes:
     assert_eq!(
         run("Tab", "order", "tsv", false),
         format!(
-            "Error: duckdb.ParserException: Parser Error: syntax error at or near \"order\"\n\n\
+            "Error: _duckdb.ParserException: Parser Error: syntax error at or near \"order\"\n\n\
              LINE 1: CREATE INDEX IF NOT EXISTS idx_Tab_order ON Tab (order)\n{}^\n",
             " ".repeat(57)
         )
@@ -758,7 +758,7 @@ classes:
     assert_eq!(
         run("Tab", "at", "json", false),
         format!(
-            "Error: duckdb.ParserException: Parser Error: syntax error at or near \")\"\n\n\
+            "Error: _duckdb.ParserException: Parser Error: syntax error at or near \")\"\n\n\
              LINE 1: CREATE INDEX IF NOT EXISTS idx_Tab_at ON Tab (at)\n{}^\n",
             " ".repeat(56)
         )

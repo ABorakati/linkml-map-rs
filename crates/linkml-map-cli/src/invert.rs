@@ -15,7 +15,7 @@ use linkml_map_core::{
     validate::{Severity, check_deprecated_fields, expr_refs::extract_expr_attribute_references},
 };
 
-use linkml_map_pipeline::spec_merge::load_and_merge_specs;
+use linkml_map_pipeline::spec_merge::load_and_merge_specs_marked;
 
 /// What `linkml-map invert` was asked to do.
 #[derive(Debug, Clone)]
@@ -40,7 +40,7 @@ pub fn run_invert(opts: &InvertOptions) -> Result<String, String> {
     );
     // `_load_specs`: `load_and_merge_specs`, `normalize_spec`, `TransformationSpecification(**obj)`.
     let paths: Vec<&str> = opts.spec_files.iter().map(String::as_str).collect();
-    let merged = load_and_merge_specs(&paths).map_err(|e| {
+    let merged = load_and_merge_specs_marked(&paths).map_err(|e| {
         match e.downcast_ref::<linkml_map_pipeline::spec_merge::SpecMergeError>() {
             Some(merge) => format!("linkml_map.utils.spec_merge.SpecMergeError: {merge}"),
             None => linkml_map_pipeline::upstream_error_message(&e),
@@ -82,6 +82,7 @@ pub fn run_invert(opts: &InvertOptions) -> Result<String, String> {
             "pydantic_core._pydantic_core.ValidationError: {text}"
         ));
     }
+    linkml_map_core::datamodel::strip_temporal_markers(&mut obj);
     let spec: TransformationSpecification =
         serde_json::from_value(obj.clone()).map_err(|e| e.to_string())?;
 

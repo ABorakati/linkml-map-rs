@@ -509,7 +509,8 @@ fn is_null(v: Option<&Value>) -> bool {
 /// The error `JSONTransform` raises for a value that does not fit the column type.
 fn transform_error(v: &Value, ty: &str) -> anyhow::Error {
     anyhow::anyhow!(
-        "Invalid Input Error: JSON transform error in file, in record/value: Failed to cast value to {ty}: {}",
+        "_duckdb.InvalidInputException: Invalid Input Error: JSON transform error in file, in record/value: \
+         Failed to cast value to {ty}: {}",
         serde_json::to_string(v).unwrap_or_default()
     )
 }

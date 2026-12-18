@@ -1,4 +1,4 @@
-//! A tokenizer following CPython 3.13's (`Parser/tokenizer.c`) closely enough
+//! A tokenizer following CPython 3.12.3's (`Parser/tokenizer.c`) closely enough
 //! that the same texts are accepted and rejected: indentation (including the
 //! tab/space consistency check), implicit line joining inside brackets,
 //! backslash continuations, numeric literal forms and string prefixes.

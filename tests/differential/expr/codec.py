@@ -42,7 +42,9 @@ def encode(v: Any, depth: int = 0) -> Any:
         return [encode(x, depth + 1) for x in v]
     if isinstance(v, tuple):
         return {"$tuple": [encode(x, depth + 1) for x in v]}
-    if isinstance(v, (set, frozenset)):
+    if isinstance(v, set):
+        # A `frozenset` is its own type, with no data form in the engine: it
+        # falls through to `$other`.
         # In iteration order: for elements with a deterministic hash it is the
         # order CPython's table gives (and Rust reproduces); see `canon`.
         return {"$set": [encode(x, depth + 1) for x in v]}

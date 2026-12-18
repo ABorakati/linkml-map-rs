@@ -17,7 +17,7 @@ fn parser_error(
     problem_mark: Mark,
 ) -> RawYamlError {
     RawYamlError::marked(
-        "ParserError",
+        "yaml.parser.ParserError",
         context,
         context_mark,
         problem,
@@ -760,7 +760,7 @@ impl Composer {
                 .as_ref()
                 .map(|d: &Document| d.nodes[d.root].start_mark);
             return Err(RawYamlError::marked(
-                "ComposerError",
+                "yaml.composer.ComposerError",
                 Some("expected a single document in the stream"),
                 document_mark,
                 "but found another document",
@@ -796,7 +796,7 @@ impl Composer {
             return match self.anchors.get(&anchor) {
                 Some(&node) => Ok(node),
                 None => Err(RawYamlError::marked(
-                    "ComposerError",
+                    "yaml.composer.ComposerError",
                     None,
                     None,
                     format!("found undefined alias {}", py_repr_str(&anchor)),
@@ -810,7 +810,7 @@ impl Composer {
             && let Some(&first) = self.anchors.get(anchor)
         {
             return Err(RawYamlError::marked(
-                "ComposerError",
+                "yaml.composer.ComposerError",
                 Some(&format!(
                     "found duplicate anchor {}; first occurrence",
                     py_repr_str(anchor)

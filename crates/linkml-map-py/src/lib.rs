@@ -372,6 +372,17 @@ fn value_to_bound<'py>(py: Python<'py>, val: &Value) -> PyResult<Bound<'py, PyAn
                 ),
             ));
         }
+        // `bytes` is data; a function, a method or an iterator an expression
+        // produced has no Python value here.
+        Value::Opaque(o) => match o.as_bytes() {
+            Some(b) => pyo3::types::PyBytes::new(py, b).into_any(),
+            None => {
+                return Err(PyValueError::new_err(format!(
+                    "unrepresentable value: a Python {}",
+                    o.type_name()
+                )));
+            }
+        },
     })
 }
 

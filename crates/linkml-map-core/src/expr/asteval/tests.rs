@@ -15,7 +15,7 @@ fn run_with(text: &str, src: IndexMap<String, Value>) -> Result<Value, ExecError
         return Ok(Value::Null);
     };
     let src = build_src(src.iter(), None);
-    execute(&parsed, text, src, None, true)
+    execute(&parsed, text, src, None, None, true)
 }
 
 fn int(i: i64) -> Value {
@@ -819,5 +819,325 @@ fn syntax_error_matches_cpython() {
         let got = got.as_ref().map(|e| (e.class, e.msg.as_str(), e.lineno));
         let want = want.map(|(c, m, l)| (c, m, Some(l)));
         assert_eq!(got, want, "{text:?}");
+    }
+}
+
+/// `sorted` compares the pairs CPython 3.12.3's `list.sort` compares, in its
+/// order (with `reverse=True` around a reversed copy): NaNs land where it puts
+/// them and an unorderable list raises on its pair (values from asteval 1.0.10
+/// on CPython 3.12.3).
+#[test]
+fn sorted_compares_the_pairs_cpython_does() {
+    let nan_last = |text: &str, want: &str| {
+        let got = run(&format!("target = '|'.join([str(x) for x in {text}])")).unwrap();
+        assert_eq!(got, s(want), "{text}");
+    };
+    nan_last("sorted([3, 2, 2, 1, float('nan'), 0])", "0|1|2|2|3|nan");
+    nan_last("sorted([2, 2, 1, float('nan'), 5, 4])", "1|2|2|nan|4|5");
+    nan_last(
+        "sorted([2, 2, 1, float('nan'), 5, 4], reverse=True)",
+        "2|2|1|nan|5|4",
+    );
+    nan_last(
+        "sorted([float('nan'), 2.5, 2.5, 2.5, 0, 2, 0, 3], reverse=True)",
+        "nan|3|2.5|2.5|2.5|2|0|0",
+    );
+    for (text, types) in [
+        ("sorted([1, 0, 1.5, 'a'])", "'str' and 'int'"),
+        ("sorted([1.5, 0, 2, 'a'])", "'str' and 'float'"),
+        (
+            "sorted([1, 0, 1.5, 'a'], reverse=True)",
+            "'float' and 'str'",
+        ),
+        ("sorted(['b', 1, 0], key=None)", "'int' and 'str'"),
+    ] {
+        let got = run(&format!(
+            "try:\n    sorted_ = {text}\nexcept TypeError as e:\n    target = str(e)"
+        ))
+        .unwrap();
+        let want = format!("'<' not supported between instances of {types}");
+        assert!(
+            matches!(&got, Value::Str(m) if m.ends_with(&want)),
+            "{text}: {got:?}"
+        );
+    }
+}
+
+/// PARITY: CPython 3.12 says "float modulo" for a float `%` by zero (3.13
+/// added "by zero").
+#[test]
+fn float_modulo_by_zero_names_python_3_12s_message() {
+    for expr in ["1.0 % 0", "1 % 0.0", "-2.5 % 0.0"] {
+        let text = format!(
+            "try:\n    target = {expr}\nexcept ZeroDivisionError as e:\n    target = str(e)"
+        );
+        assert_eq!(run(&text).unwrap(), s("float modulo"), "{expr}");
+    }
+    assert_eq!(
+        run("try:\n    target = 1 % 0\nexcept ZeroDivisionError as e:\n    target = str(e)")
+            .unwrap(),
+        s("integer modulo by zero")
+    );
+}
+
+/// PARITY: `dir()` of a `DynObj` (`src`) under CPython 3.12.3: classes gained
+/// `__firstlineno__` and `__static_attributes__` only in 3.13.
+#[test]
+fn dir_of_src_lists_python_3_12s_attributes() {
+    let mut src = IndexMap::new();
+    src.insert("a".to_string(), int(1));
+    assert_eq!(
+        run_with(
+            "d = dir(src)\ntarget = ['__firstlineno__' in d, '__static_attributes__' in d, len(d), d[-1]]",
+            src
+        )
+        .unwrap(),
+        Value::List(vec![Value::Bool(false), Value::Bool(false), int(29), s("a")])
+    );
+}
+
+/// PARITY: the `TypeError`s CPython 3.12.3 raises for a method's or a
+/// built-in's arguments inside a statement block, where 3.13 words them
+/// otherwise (or, for `str.replace(count=)`, succeeds), and keywords the port
+/// used to ignore. Values from upstream (asteval 1.0.6) on 3.12.3.
+#[test]
+fn argument_errors_follow_python_3_12() {
+    let cases: &[(&str, &str)] = &[
+        (
+            "s.replace('l', 'L', count=1)",
+            "str.replace() takes no keyword arguments",
+        ),
+        (
+            "s.replace('l')",
+            "replace expected at least 2 arguments, got 1",
+        ),
+        (
+            "s.replace('l', 'L', 1, 2)",
+            "replace expected at most 3 arguments, got 4",
+        ),
+        ("s.count(1)", "must be str, not int"),
+        ("s.find(1)", "must be str, not int"),
+        ("s.index(1)", "must be str, not int"),
+        ("s.rfind(1)", "must be str, not int"),
+        ("s.rindex(1)", "must be str, not int"),
+        ("s.partition(1)", "must be str, not int"),
+        ("s.count(x=1)", "count() takes no keyword arguments"),
+        (
+            "s.center(9, x=1)",
+            "str.center() takes no keyword arguments",
+        ),
+        ("s.upper(x=1)", "str.upper() takes no keyword arguments"),
+        ("[1].copy(x=1)", "list.copy() takes no keyword arguments"),
+        ("{'a': 1}.get(x=1)", "dict.get() takes no keyword arguments"),
+        ("{1}.union(x=1)", "union() takes no keyword arguments"),
+        (
+            "s.split(x=1)",
+            "'x' is an invalid keyword argument for split()",
+        ),
+        (
+            "s.rsplit(x=1)",
+            "'x' is an invalid keyword argument for rsplit()",
+        ),
+        (
+            "s.splitlines(x=1)",
+            "'x' is an invalid keyword argument for splitlines()",
+        ),
+        (
+            "s.expandtabs(x=1)",
+            "'x' is an invalid keyword argument for expandtabs()",
+        ),
+        (
+            "s.encode(errors='x', encoding='ascii', x=1)",
+            "encode() takes at most 2 keyword arguments (3 given)",
+        ),
+        (
+            "[2, 1].sort(x=1)",
+            "'x' is an invalid keyword argument for sort()",
+        ),
+        ("[2, 1].sort(1)", "sort() takes no positional arguments"),
+        (
+            "sorted([1], x=1)",
+            "'x' is an invalid keyword argument for sort()",
+        ),
+        (
+            "max([1], x=1)",
+            "'x' is an invalid keyword argument for max()",
+        ),
+        (
+            "sum([1], x=1)",
+            "'x' is an invalid keyword argument for sum()",
+        ),
+        (
+            "int('1', 2, 3)",
+            "int() takes at most 2 arguments (3 given)",
+        ),
+        ("int(x=1)", "'x' is an invalid keyword argument for int()"),
+        (
+            "int('1', base=2, x=3)",
+            "int() takes at most 2 arguments (3 given)",
+        ),
+        ("int(base=2)", "int() missing string argument"),
+        (
+            "str(1, 2, 3, 4)",
+            "str() takes at most 3 arguments (4 given)",
+        ),
+        ("str(x=1)", "'x' is an invalid keyword argument for str()"),
+        (
+            "str(1, object=2)",
+            "argument for str() given by name ('object') and position (1)",
+        ),
+        (
+            "str([1], 'x')",
+            "decoding to str: need a bytes-like object, list found",
+        ),
+        (
+            "round(1.5, x=1)",
+            "'x' is an invalid keyword argument for round()",
+        ),
+        (
+            "round(x=1)",
+            "round() missing required argument 'number' (pos 1)",
+        ),
+        (
+            "enumerate([1], x=1)",
+            "'x' is an invalid keyword argument for enumerate()",
+        ),
+        ("float(x=1)", "float() takes no keyword arguments"),
+        ("sqrt(1, x=1)", "math.sqrt() takes no keyword arguments"),
+    ];
+    let mut failures = Vec::new();
+    for (expr, want) in cases {
+        let text = format!(
+            "s = 'hello'\ntry:\n    target = {expr}\nexcept TypeError as e:\n    target = str(e)"
+        );
+        match run(&text) {
+            // asteval prefixes "Error running function '...' with args ...: ".
+            Ok(Value::Str(got)) if got.ends_with(&format!(": {want}")) => {}
+            other => failures.push(format!("{expr}: want {want:?}, got {other:?}")),
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    // Keywords the methods take are bound, not ignored.
+    assert_eq!(
+        run("target = 'a\\nb'.splitlines(keepends=True)").unwrap(),
+        Value::List(vec![s("a\n"), s("b")])
+    );
+    assert_eq!(
+        run("target = 'a b c'.split(maxsplit=1)").unwrap(),
+        Value::List(vec![s("a"), s("b c")])
+    );
+    assert_eq!(run("target = str(object='a')").unwrap(), s("a"));
+}
+
+/// PARITY: type parameter defaults (PEP 696, `def f[T=int]()`) are Python 3.13
+/// syntax; CPython 3.12.3's parser refuses them, so the block is a
+/// `SyntaxError` and the result `None`.
+#[test]
+fn type_parameter_defaults_are_python_3_13_syntax() {
+    for text in [
+        "def f[T=int](): return 1\ntarget = f()",
+        "def f[*Ts=int](): return 1\ntarget = f()",
+        "def f[**P=int](): return 1\ntarget = f()",
+        "def f[T: int = str](): return 1\ntarget = f()",
+    ] {
+        assert_eq!(run(text).unwrap(), Value::Null, "{text}");
+    }
+    assert_eq!(
+        run("def f[T: int, *Ts, **P](): return 1\ntarget = f()").unwrap(),
+        int(1)
+    );
+}
+
+/// `bytearray` and `frozenset` are their own types: the `repr`, `type`, `isinstance` and
+/// `str` of each are upstream's, and a `bytes`/`set` is not one of them.
+/// Expected values from upstream linkml-map v0.6.0 (`--unrestricted-eval`, statement block).
+#[test]
+fn bytearray_and_frozenset_are_their_own_types() {
+    let cases = [
+        ("target = repr(bytearray(b'ab'))", "bytearray(b'ab')"),
+        ("target = repr(bytearray())", "bytearray(b'')"),
+        ("target = str(type(bytearray(b'a')))", "bytearray"),
+        ("target = str(isinstance(bytearray(b'a'), bytes))", "False"),
+        ("target = str(bytearray(b'a') == b'a')", "True"),
+        ("target = str(bytearray(b'a') + b'b')", "bytearray(b'ab')"),
+        ("target = str(bytes(bytearray(b'a')))", "b'a'"),
+        ("target = str(str(bytearray(b'ab')))", "bytearray(b'ab')"),
+        ("target = repr(frozenset({1}))", "frozenset({1})"),
+        ("target = repr(frozenset())", "frozenset()"),
+        ("target = str(type(frozenset({1})))", "frozenset"),
+        ("target = str(isinstance(frozenset({1}), set))", "False"),
+        (
+            "target = str(isinstance(frozenset({1}), frozenset))",
+            "True",
+        ),
+        ("target = str(frozenset({1}) == {1})", "True"),
+        ("target = str(frozenset({1}) | {2})", "frozenset({1, 2})"),
+        ("target = str({frozenset({1}): 1}[frozenset({1})])", "1"),
+        (
+            "target = str(hash(frozenset({1})) == hash(frozenset({1})))",
+            "True",
+        ),
+        (
+            "target = str(hash(frozenset({1, 2})))",
+            "-1826646154956904602",
+        ),
+        (
+            "target = str(hash(frozenset({1, 2, 3})))",
+            "-272375401224217160",
+        ),
+        ("target = str(hash(frozenset()))", "133146708735736"),
+        ("target = str({1} in {frozenset({1})})", "True"),
+        ("target = str(frozenset({1}) & {1, 2})", "frozenset({1})"),
+        ("target = str({2} | frozenset({1}))", "{1, 2}"),
+    ];
+    for (text, want) in cases {
+        assert_eq!(run(text).unwrap(), s(want), "{text:?}");
+    }
+}
+
+/// `bytes % values` is printf-style formatting that returns `bytes` (`%s` and `%b` take
+/// bytes-like objects, `%r` and `%a` take a repr).
+#[test]
+fn bytes_percent_formatting() {
+    let cases = [
+        ("target = repr(b'%d' % 5)", "b'5'"),
+        ("target = repr(b'%s-%d' % (b'a', 5))", "b'a-5'"),
+        ("target = repr(b'x %r' % 'a')", "b\"x 'a'\""),
+        ("target = repr(bytearray(b'%d' % 5))", "bytearray(b'5')"),
+        ("target = repr(b'%r' % 'é')", "b\"'\\\\xe9'\""),
+        ("target = repr(b'%a' % 'é')", "b\"'\\\\xe9'\""),
+        ("target = repr(b'%(a)s' % {b'a': b'x'})", "b'x'"),
+        ("target = repr(b'%c' % 65)", "b'A'"),
+    ];
+    for (text, want) in cases {
+        assert_eq!(run(text).unwrap(), s(want), "{text:?}");
+    }
+    // A failing conversion leaves `target` unset, which the engine reads as `None`.
+    for text in [
+        "target = repr(b'%c' % 'a')",
+        "target = repr(b'%c' % 300)",
+        "target = repr(b'%s' % 5)",
+        "target = repr(b'%b' % 'x')",
+        "target = repr(b'%(a)s' % {'a': b'x'})",
+        "target = repr(b'%s %s' % (b'a',))",
+        "target = repr(b'%s' % (b'a', b'b'))",
+        "target = repr(b'%q' % 1)",
+    ] {
+        assert_eq!(run(text).unwrap(), Value::Null, "{text:?}");
+    }
+}
+
+/// `is` between names bound to one list or dict, and between distinct displays.
+#[test]
+fn identity_of_mutable_containers() {
+    let cases = [
+        ("a = [1]\nb = a\ntarget = str(a is b)", "True"),
+        ("target = str([1] is [1])", "False"),
+        ("a = [1]\nb = [1]\ntarget = str(a is b)", "False"),
+        ("a = [1]\nb = a\ntarget = str(a is not b)", "False"),
+        ("b = {}\na = b\ntarget = str(a is b)", "True"),
+    ];
+    for (text, want) in cases {
+        assert_eq!(run(text).unwrap(), s(want), "{text:?}");
     }
 }

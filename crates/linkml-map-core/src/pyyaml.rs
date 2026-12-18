@@ -24,18 +24,29 @@
 //! recursive methods over the [`Value`] tree, which preserves the emitted text
 //! (the queue only provides the look-ahead for "is this collection empty?").
 //!
+//! The full `yaml.Dumper` upstream uses also writes the Python objects an
+//! expression can leave in a slot ([`Value::Opaque`], see
+//! [`crate::value::PyObject`]): a function or class as
+//! `!!python/name:<module>.<name> ''` (`represent_name`, its tag escaped by
+//! `prepare_tag`), `bytes` as a `!!binary` literal block (`represent_binary`,
+//! `write_literal`) and other objects through `__reduce_ex__`
+//! (`represent_object`), or the error that raises. PyYAML represents the whole
+//! document before it emits a character, so [`try_dump_yaml`] finds such an
+//! error first and writes nothing.
+//!
 //! Not ported because the upstream call sites cannot reach them:
-//! `write_folded` / `write_literal` (no node carries a `|` / `>` style),
-//! anchors and aliases, tags other than the five core scalar tags, canonical
-//! output, explicit document markers and the `indent` / `width` / `line_break`
-//! options (upstream leaves them at their defaults).
+//! `write_folded` (no node carries a `>` style), canonical output, explicit
+//! document markers and the `indent` / `width` / `line_break` options
+//! (upstream leaves them at their defaults).
 //!
 //! PARITY: PyYAML turns a repeated Python object into an anchor / alias pair
-//! (`&id001` / `*id001`) for everything `SafeRepresenter.ignore_aliases` does
-//! not exempt. `Decimal` is not exempt, so upstream writes the *same*
-//! `Decimal` object twice (for example one source value copied into two target
-//! slots) as `a: &id001 1.50` then `b: *id001`. [`Value`] has no object
-//! identity, so this port always writes the value out twice.
+//! (`&id001` / `*id001`, numbered in the order the second occurrences are met)
+//! for everything `SafeRepresenter.ignore_aliases` does not exempt. Only a
+//! [`Value::Opaque`] keeps its identity here, so only it is anchored. A
+//! `Decimal`, a date, a list or a dict is not exempt either, so upstream writes
+//! the *same* `Decimal` object twice (for example one source value copied into
+//! two target slots) as `a: &id001 1.50` then `b: *id001`; [`Value`] has no
+//! identity for those, so this port always writes the value out twice.
 
 mod constructor;
 mod load;
@@ -50,7 +61,7 @@ pub use scanner::YamlSource;
 use std::borrow::Cow;
 
 use crate::pyfmt::py_float_repr;
-use crate::value::Value;
+use crate::value::{Form, Value};
 
 /// The keyword arguments upstream passes to `yaml.dump`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -97,9 +108,256 @@ pub fn dump_yaml(value: &Value, opts: DumpOptions) -> String {
 }
 
 /// [`dump_yaml`], appending to `out` instead of allocating.
+///
+/// For callers whose values come from data, never from an expression: an
+/// object PyYAML cannot represent (see [`try_dump_yaml`]) is written as its
+/// `str()`, and nothing after it is anchored.
 pub fn dump_yaml_into(out: &mut String, value: &Value, opts: DumpOptions) {
-    let mut emitter = Emitter::new(out, opts);
+    let anchors = Anchors::collect(value, opts).unwrap_or_else(|(partial, _)| partial);
+    let mut emitter = Emitter::new(out, opts, anchors);
     emitter.emit_document(value);
+}
+
+/// What PyYAML's representer raises for an object in the document (pickling
+/// refuses it), or, with no `class`, an object whose representation is not
+/// ported.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReprError {
+    /// The exception's class (`TypeError`), `None` for an unported object.
+    pub class: Option<&'static str>,
+    /// `str(exc)`, or for an unported object `unrepresentable value: ...`.
+    pub message: String,
+}
+
+impl std::fmt::Display for ReprError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.class {
+            Some(class) => write!(f, "{class}: {}", self.message),
+            None => f.write_str(&self.message),
+        }
+    }
+}
+
+impl std::error::Error for ReprError {}
+
+/// [`dump_yaml`] for a value that may hold a Python object PyYAML cannot
+/// write.
+///
+/// # Errors
+/// The first object (in PyYAML's representation order) whose `__reduce_ex__`
+/// raises, or whose representation is not ported; nothing is written then.
+pub fn try_dump_yaml(value: &Value, opts: DumpOptions) -> Result<String, ReprError> {
+    let mut out = String::new();
+    try_dump_yaml_into(&mut out, value, opts)?;
+    Ok(out)
+}
+
+/// [`try_dump_yaml`], appending to `out` instead of allocating.
+///
+/// # Errors
+/// As [`try_dump_yaml`]; `out` is left as it was.
+pub fn try_dump_yaml_into(
+    out: &mut String,
+    value: &Value,
+    opts: DumpOptions,
+) -> Result<(), ReprError> {
+    let anchors = Anchors::collect(value, opts).map_err(|(_, e)| e)?;
+    let mut emitter = Emitter::new(out, opts, anchors);
+    emitter.emit_document(value);
+    Ok(())
+}
+
+// ─── Serializer.anchor_node (yaml/serializer.py) ─────────────────────────────
+
+/// The anchors of a document: for each [`Value::Opaque`] PyYAML would alias,
+/// `None` while it has been met once and its anchor number from its second
+/// occurrence on.
+#[derive(Debug, Default)]
+struct Anchors {
+    nodes: std::collections::HashMap<u64, Option<usize>>,
+    last: usize,
+}
+
+impl Anchors {
+    /// `Representer.represent` then `Serializer.anchor_node` over the document,
+    /// in the order both visit it (a mapping's items as `represent_mapping`
+    /// sorts them, a key before its value).
+    ///
+    /// # Errors
+    /// The first object the representer cannot write, with the anchors found
+    /// before it.
+    fn collect(value: &Value, opts: DumpOptions) -> Result<Self, (Self, ReprError)> {
+        let mut anchors = Self::default();
+        match anchors.anchor_node(value, opts) {
+            Ok(()) => Ok(anchors),
+            Err(e) => Err((anchors, e)),
+        }
+    }
+
+    fn anchor_node(&mut self, value: &Value, opts: DumpOptions) -> Result<(), ReprError> {
+        match value {
+            Value::List(items) | Value::Tuple(items) => {
+                for item in items {
+                    self.anchor_node(item, opts)?;
+                }
+            }
+            Value::Map(map) => {
+                for (_, item) in mapping_entries(opts, map) {
+                    self.anchor_node(item, opts)?;
+                }
+            }
+            Value::Dict(dict) => {
+                for (key, item) in sorted_entries(opts, dict.iter().collect()) {
+                    if let Key::Value(key) = key {
+                        self.anchor_node(key, opts)?;
+                    }
+                    self.anchor_node(item, opts)?;
+                }
+            }
+            Value::Set(set) => {
+                for (key, _) in sorted_entries(opts, set.iter().map(|k| (k, &NULL)).collect()) {
+                    if let Key::Value(key) = key {
+                        self.anchor_node(key, opts)?;
+                    }
+                }
+            }
+            Value::Opaque(object) => {
+                match object.form() {
+                    Form::Refused { class, message } => {
+                        return Err(ReprError {
+                            class: Some(class),
+                            message: message.clone(),
+                        });
+                    }
+                    Form::Unported => {
+                        return Err(ReprError {
+                            class: None,
+                            message: format!(
+                                "unrepresentable value: a Python {}",
+                                object.type_name()
+                            ),
+                        });
+                    }
+                    Form::Name(_) | Form::Method { .. } | Form::Bytes(_) | Form::Apply { .. } => {}
+                }
+                if !object.yaml_aliasable() {
+                    return Ok(());
+                }
+                match self.nodes.get_mut(&object.id()) {
+                    Some(anchor) => {
+                        if anchor.is_none() {
+                            self.last += 1;
+                            *anchor = Some(self.last);
+                        }
+                    }
+                    None => {
+                        self.nodes.insert(object.id(), None);
+                        if let Form::Apply { args, .. } = object.form() {
+                            for arg in args {
+                                self.anchor_node(arg, opts)?;
+                            }
+                        }
+                    }
+                }
+            }
+            Value::Null
+            | Value::Bool(_)
+            | Value::Int(_)
+            | Value::Float(_)
+            | Value::Decimal(_)
+            | Value::Temporal(_)
+            | Value::Str(_)
+            | Value::BigInt(_)
+            | Value::Complex(_)
+            | Value::Proxy(_) => {}
+        }
+        Ok(())
+    }
+
+    /// The anchor of `id`, when it has one.
+    fn get(&self, id: u64) -> Option<usize> {
+        self.nodes.get(&id).copied().flatten()
+    }
+}
+
+/// `represent_mapping`'s items: sorted when `sort_keys`.
+fn mapping_entries<'v>(
+    opts: DumpOptions,
+    map: &'v indexmap::IndexMap<String, Value>,
+) -> Vec<(Key<'v>, &'v Value)> {
+    let mut entries: Vec<(&str, &Value)> = map.iter().map(|(k, v)| (k.as_str(), v)).collect();
+    if opts.sort_keys {
+        entries.sort_by(|a, b| a.0.cmp(b.0));
+    }
+    entries.into_iter().map(|(k, v)| (Key::Str(k), v)).collect()
+}
+
+/// `represent_mapping` for items with arbitrary keys: `sorted(mapping)` when
+/// `sort_keys`, which Python abandons (keeping the insertion order) when two
+/// keys do not compare.
+fn sorted_entries<'v>(
+    opts: DumpOptions,
+    pairs: Vec<(&'v Value, &'v Value)>,
+) -> Vec<(Key<'v>, &'v Value)> {
+    let mut pairs = pairs;
+    if opts.sort_keys {
+        let comparable = pairs.iter().enumerate().all(|(i, (a, _))| {
+            pairs[i + 1..]
+                .iter()
+                .all(|(b, _)| crate::expr::py_order(a, b).is_some())
+        });
+        if comparable {
+            pairs.sort_by(|(a, _), (b, _)| {
+                crate::expr::py_order(a, b)
+                    .flatten()
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            });
+        }
+    }
+    pairs.into_iter().map(|(k, v)| (Key::Value(k), v)).collect()
+}
+
+/// `Emitter.prepare_tag` of `tag:yaml.org,2002:<suffix>`: the `!!` handle and
+/// the suffix with every character outside the URI set `%`-escaped (its UTF-8
+/// bytes).
+fn prepare_tag(suffix: &str) -> String {
+    let mut out = String::from("!!");
+    for ch in suffix.chars() {
+        if ch.is_ascii_alphanumeric() || "-;/?:@&=+$,_.~*'()[]!".contains(ch) {
+            out.push(ch);
+        } else {
+            let mut buf = [0u8; 4];
+            for b in ch.encode_utf8(&mut buf).bytes() {
+                out.push_str(&format!("%{b:02X}"));
+            }
+        }
+    }
+    out
+}
+
+/// `base64.encodebytes`: lines of 76 characters, each ending in a newline.
+fn encodebytes(data: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(data.len() * 4 / 3 + data.len() / 57 + 4);
+    for line in data.chunks(57) {
+        for chunk in line.chunks(3) {
+            let b = [
+                chunk[0],
+                *chunk.get(1).unwrap_or(&0),
+                *chunk.get(2).unwrap_or(&0),
+            ];
+            let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
+            for i in 0..4 {
+                if i <= chunk.len() {
+                    out.push(char::from(ALPHABET[((n >> (18 - 6 * i)) & 63) as usize]));
+                } else {
+                    out.push('=');
+                }
+            }
+        }
+        out.push('\n');
+    }
+    out
 }
 
 // ─── Resolver (yaml/resolver.py) ─────────────────────────────────────────────
@@ -460,6 +718,7 @@ fn represent_scalar(value: &Value) -> (Cow<'_, str>, Tag) {
         Value::Str(s) => (Cow::Borrowed(s.as_str()), Tag::Str),
         // The engine never emits a proxy; its `str()` stands in.
         Value::Proxy(p) => (Cow::Owned(p.python_str_lossy()), Tag::Str),
+        Value::Opaque(_) => unreachable!("an object is written by `expect_node`"),
         Value::List(_) | Value::Map(_) | Value::Tuple(_) | Value::Set(_) | Value::Dict(_) => {
             unreachable!("collections are not scalars")
         }
@@ -491,6 +750,7 @@ struct ScalarAnalysis {
     allow_flow_plain: bool,
     allow_block_plain: bool,
     allow_single_quoted: bool,
+    allow_block: bool,
 }
 
 /// `Emitter.analyze_scalar`.
@@ -504,6 +764,7 @@ fn analyze_scalar(scalar: &str, allow_unicode: bool) -> ScalarAnalysis {
             allow_flow_plain: false,
             allow_block_plain: true,
             allow_single_quoted: true,
+            allow_block: false,
         };
     }
 
@@ -648,11 +909,16 @@ fn analyze_scalar(scalar: &str, allow_unicode: bool) -> ScalarAnalysis {
     let mut allow_flow_plain = true;
     let mut allow_block_plain = true;
     let mut allow_single_quoted = true;
+    let mut allow_block = true;
 
     // Leading and trailing whitespaces are bad for plain scalars.
     if leading_space || leading_break || trailing_space || trailing_break {
         allow_flow_plain = false;
         allow_block_plain = false;
+    }
+    // We do not permit trailing spaces for block scalars.
+    if trailing_space {
+        allow_block = false;
     }
     // Spaces at the beginning of a new line are only acceptable for block
     // scalars.
@@ -667,6 +933,7 @@ fn analyze_scalar(scalar: &str, allow_unicode: bool) -> ScalarAnalysis {
         allow_flow_plain = false;
         allow_block_plain = false;
         allow_single_quoted = false;
+        allow_block = false;
     }
     // Although the plain scalar writer supports breaks, we never emit
     // multiline plain scalars.
@@ -690,6 +957,7 @@ fn analyze_scalar(scalar: &str, allow_unicode: bool) -> ScalarAnalysis {
         allow_flow_plain,
         allow_block_plain,
         allow_single_quoted,
+        allow_block,
     }
 }
 
@@ -770,11 +1038,18 @@ struct Emitter<'o> {
 
     best_indent: usize,
     best_width: usize,
+
+    /// The document's anchors, and the anchored objects already written (a
+    /// later occurrence is an alias).
+    anchors: Anchors,
+    serialized: std::collections::HashSet<u64>,
 }
 
 impl<'o> Emitter<'o> {
-    fn new(out: &'o mut String, opts: DumpOptions) -> Self {
+    fn new(out: &'o mut String, opts: DumpOptions, anchors: Anchors) -> Self {
         Self {
+            anchors,
+            serialized: std::collections::HashSet::new(),
             out,
             opts,
             indents: Vec::new(),
@@ -853,11 +1128,131 @@ impl<'o> Emitter<'o> {
                 let entries = self.sorted_entries(pairs);
                 self.expect_mapping(&entries);
             }
+            Value::Opaque(object) => {
+                self.set_context(ctx);
+                let anchor = self.anchors.get(object.id());
+                if let Some(anchor) = anchor {
+                    // `serialize_node`: a node already written is an alias.
+                    if !self.serialized.insert(object.id()) {
+                        self.write_indicator(&format!("*id{anchor:03}"), true, false, false);
+                        return;
+                    }
+                    // process_anchor
+                    self.write_indicator(&format!("&id{anchor:03}"), true, false, false);
+                }
+                match object.form() {
+                    Form::Name(path) => {
+                        self.expect_tagged_scalar(
+                            "",
+                            &prepare_tag(&format!("python/name:{path}")),
+                            false,
+                        );
+                    }
+                    // A bound method's `__module__` is `None`.
+                    Form::Method { name, .. } => {
+                        let tag = prepare_tag(&format!("python/name:None.{name}"));
+                        self.expect_tagged_scalar("", &tag, false);
+                    }
+                    Form::Bytes(data) => {
+                        self.expect_tagged_scalar(&encodebytes(data), "!!binary", true);
+                    }
+                    Form::Apply { function, args } => {
+                        let tag = prepare_tag(&format!("python/object/apply:{function}"));
+                        self.write_indicator(&tag, true, false, false);
+                        self.expect_sequence(args);
+                    }
+                    // Unreachable once `Anchors::collect` accepted the document
+                    // (see `dump_yaml_into`).
+                    Form::Refused { .. } | Form::Unported => {
+                        let text = object.str_lossy();
+                        let analysis = analyze_scalar(&text, self.opts.allow_unicode);
+                        self.expect_scalar(&text, Tag::Str, &analysis, ctx);
+                    }
+                }
+            }
             scalar => {
                 let (text, tag) = represent_scalar(scalar);
                 let analysis = analyze_scalar(&text, self.opts.allow_unicode);
                 self.expect_scalar(&text, tag, &analysis, ctx);
             }
+        }
+    }
+
+    /// `process_tag` and `expect_scalar` for a scalar with a tag that no plain
+    /// scalar resolves to, so both implicit flags are false and the tag is
+    /// always written. `literal` is the `|` style `represent_binary` asks for,
+    /// which `choose_scalar_style` keeps only for a block scalar outside a
+    /// simple key and otherwise turns into a double-quoted one.
+    fn expect_tagged_scalar(&mut self, text: &str, prepared_tag: &str, literal: bool) {
+        let analysis = analyze_scalar(text, self.opts.allow_unicode);
+        let style = if literal {
+            if self.flow_level == 0 && !self.simple_key_context && analysis.allow_block {
+                None
+            } else {
+                Some(Style::Double)
+            }
+        } else if analysis.allow_single_quoted && !(self.simple_key_context && analysis.multiline) {
+            Some(Style::Single)
+        } else {
+            Some(Style::Double)
+        };
+        self.write_indicator(prepared_tag, true, false, false);
+        self.increase_indent(true, false);
+        let split = !self.simple_key_context;
+        match style {
+            None => self.write_literal(text),
+            Some(Style::Single) => self.write_single_quoted(text, split),
+            Some(_) => self.write_double_quoted(text, split),
+        }
+        self.pop_indent();
+    }
+
+    /// `Emitter.write_literal` (`determine_block_hints` included).
+    fn write_literal(&mut self, text: &str) {
+        let chars: Vec<char> = text.chars().collect();
+        let mut hints = String::new();
+        if let (Some(&first), Some(&last)) = (chars.first(), chars.last()) {
+            if first == ' ' || is_break(first) {
+                hints.push_str(&self.best_indent.to_string());
+            }
+            if !is_break(last) {
+                hints.push('-');
+            } else if chars.len() == 1 || is_break(chars[chars.len() - 2]) {
+                hints.push('+');
+            }
+        }
+        self.write_indicator(&format!("|{hints}"), true, false, false);
+        if hints.ends_with('+') {
+            self.open_ended = true;
+        }
+        self.write_line_break(None);
+        let mut breaks = true;
+        let mut start = 0;
+        let mut end = 0;
+        while end <= chars.len() {
+            let ch = chars.get(end).copied();
+            if breaks {
+                if ch.is_none_or(|c| !is_break(c)) {
+                    for &br in &chars[start..end] {
+                        self.write_line_break(if br == '\n' { None } else { Some(br) });
+                    }
+                    if ch.is_some() {
+                        self.write_indent();
+                    }
+                    start = end;
+                }
+            } else if ch.is_none_or(is_break) {
+                // `self.stream.write(data)`: the column is not advanced.
+                self.out.extend(&chars[start..end]);
+                if ch.is_none() {
+                    self.write_line_break(None);
+                }
+                start = end;
+            }
+            if let Some(c) = ch {
+                breaks = is_break(c);
+            }
+            end += 1;
         }
     }
 
@@ -877,26 +1272,9 @@ impl<'o> Emitter<'o> {
         }
     }
 
-    /// `represent_mapping` for items with arbitrary keys: `sorted(mapping)` when
-    /// `sort_keys`, which Python abandons (keeping the insertion order) when two
-    /// keys do not compare.
+    /// See [`sorted_entries`].
     fn sorted_entries<'v>(&self, pairs: Vec<(&'v Value, &'v Value)>) -> Vec<(Key<'v>, &'v Value)> {
-        let mut pairs = pairs;
-        if self.opts.sort_keys {
-            let comparable = pairs.iter().enumerate().all(|(i, (a, _))| {
-                pairs[i + 1..]
-                    .iter()
-                    .all(|(b, _)| crate::expr::py_order(a, b).is_some())
-            });
-            if comparable {
-                pairs.sort_by(|(a, _), (b, _)| {
-                    crate::expr::py_order(a, b)
-                        .flatten()
-                        .unwrap_or(std::cmp::Ordering::Equal)
-                });
-            }
-        }
-        pairs.into_iter().map(|(k, v)| (Key::Value(k), v)).collect()
+        sorted_entries(self.opts, pairs)
     }
 
     fn set_context(&mut self, ctx: Context) {
@@ -905,16 +1283,12 @@ impl<'o> Emitter<'o> {
         self.simple_key_context = ctx.simple_key;
     }
 
-    /// `represent_mapping`: the items, sorted when `sort_keys`.
+    /// See [`mapping_entries`].
     fn mapping_entries<'v>(
         &self,
         map: &'v indexmap::IndexMap<String, Value>,
     ) -> Vec<(Key<'v>, &'v Value)> {
-        let mut entries: Vec<(&str, &Value)> = map.iter().map(|(k, v)| (k.as_str(), v)).collect();
-        if self.opts.sort_keys {
-            entries.sort_by(|a, b| a.0.cmp(b.0));
-        }
-        entries.into_iter().map(|(k, v)| (Key::Str(k), v)).collect()
+        mapping_entries(self.opts, map)
     }
 
     /// `expect_node` for a scalar, then `process_tag` and `expect_scalar`.
@@ -1019,6 +1393,11 @@ impl<'o> Emitter<'o> {
     /// multi-line, or an empty collection.
     fn value_key_is_simple(&self, key: &Value) -> bool {
         match key {
+            // Only an alias: a name's text is empty, `bytes`' multi-line or
+            // empty, and an applied object is a non-empty sequence.
+            Value::Opaque(object) => {
+                self.anchors.get(object.id()).is_some() && self.serialized.contains(&object.id())
+            }
             Value::List(items) | Value::Tuple(items) => items.is_empty(),
             Value::Map(m) => m.is_empty(),
             Value::Dict(d) => d.is_empty(),

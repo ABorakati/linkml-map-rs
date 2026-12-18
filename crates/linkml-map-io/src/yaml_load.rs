@@ -26,8 +26,9 @@
 //!   PARITY: upstream keeps the key's type, so PyYAML writes `1: a` where this
 //!   port writes `'1': a`; `simplejson` converts the key to text just as here.
 //!
-//! Not supported (PyYAML builds Python types [`Value`] cannot hold): `!!binary`,
-//! `!!set`, `!!omap`, `!!pairs` (a `ConstructorError` here) and recursive aliases.
+//! `!!set` is a [`Value::Set`] of its keys. Not supported (PyYAML builds Python types
+//! [`Value`] cannot hold): `!!binary`, `!!omap`, `!!pairs` (a `ConstructorError` here) and
+//! recursive aliases.
 
 pub use linkml_map_core::pyyaml::{Graph, GraphNode, LoadError, YamlSource};
 use linkml_map_core::value::Value;

@@ -45,7 +45,9 @@ def run_up(path):
     is_exc = False
     if exc is not None and not isinstance(exc, SystemExit):
         is_exc = True
-        last = f"Error: {type(exc).__name__}: {exc}"
+        # the class as the traceback names it (``module.Class`` outside ``builtins``), as ``harness.py_class_name``
+        module, name = type(exc).__module__, type(exc).__qualname__
+        last = f"Error: {name if module in ('builtins', '__main__') else f'{module}.{name}'}: {exc}"
     return res.exit_code, res.stdout_bytes, err, last, is_exc
 
 

@@ -159,9 +159,22 @@ pub(super) fn lookup(recv: &Value, name: &str) -> Lookup {
 ///
 /// A missing attribute is an `AttributeError`.
 pub(super) fn scalar_getattr(recv: &Value, attr: &str) -> ExprResult<Value> {
+    // `bytes` and a class have methods of their own, not modelled; a function,
+    // a method and `Ellipsis` have no public attribute.
+    if let Value::Opaque(o) = recv
+        && matches!(o.type_name(), "bytes" | "type")
+    {
+        return Err(ExprError::unrepresentable(o.type_name()));
+    }
     match lookup(recv, attr) {
         Lookup::Data(v) => Ok(v),
-        Lookup::Method => Err(ExprError::unrepresentable("builtin_function_or_method")),
+        // PARITY: the bound method itself, a new object each time
+        // (`!!python/name:None.upper ''` in YAML).
+        Lookup::Method => Ok(Value::Opaque(crate::value::PyObject::method(
+            attr,
+            recv.clone(),
+            python_type(recv),
+        ))),
         Lookup::Missing => Err(ExprError::Uncaught(format!(
             "AttributeError: '{}' object has no attribute '{attr}'",
             python_type(recv)
@@ -211,11 +224,15 @@ impl Bound {
         args: Vec<Value>,
         kwargs: Vec<(String, Value)>,
     ) -> ExprResult<Self> {
-        if args.len() > params.len() {
+        // `_PyArg_UnpackKeywords` counts keywords too, and says "keyword"
+        // when every argument is one.
+        let total = args.len() + kwargs.len();
+        if total > params.len() {
             return Err(type_error(format!(
-                "{method}() takes at most {} arguments ({} given)",
+                "{method}() takes at most {} {}argument{} ({total} given)",
                 params.len(),
-                args.len()
+                if args.is_empty() { "keyword " } else { "" },
+                if params.len() == 1 { "" } else { "s" },
             )));
         }
         let mut slots: Vec<Option<Value>> = vec![None; params.len()];
@@ -225,14 +242,17 @@ impl Bound {
         for (key, value) in kwargs {
             match params.iter().position(|(name, kw)| *kw && *name == key) {
                 Some(i) if slots[i].is_none() => slots[i] = Some(value),
-                Some(_) => {
+                Some(i) => {
                     return Err(type_error(format!(
-                        "argument for {method}() given by name ('{key}') and position"
+                        "argument for {method}() given by name ('{key}') and position ({})",
+                        i + 1
                     )));
                 }
+                // PARITY: CPython 3.12's `_PyArg_UnpackKeywords` wording (3.13
+                // says "{method}() got an unexpected keyword argument '{key}'").
                 None => {
                     return Err(type_error(format!(
-                        "{method}() got an unexpected keyword argument '{key}'"
+                        "'{key}' is an invalid keyword argument for {method}()"
                     )));
                 }
             }
@@ -294,6 +314,174 @@ impl Bound {
     }
 }
 
+/// The `TypeError` message CPython 3.12.3 raises when a keyword argument
+/// reaches the built-in method `method` of a `type_name` object that takes
+/// none, or `None` when the method takes keywords (`str.split`, `list.sort`,
+/// ...) or is not a method of the type. The check comes before any other
+/// (a missing positional argument included).
+///
+/// PARITY: CPython 3.12 names a method by its type (`str.upper() takes no
+/// keyword arguments`), except the `METH_VARARGS` ones it had not yet moved to
+/// Argument Clinic, the search methods of `str` and `bytes` and the multi-
+/// argument `set` methods (`count() takes no keyword arguments`); 3.13 names
+/// those by their type too. Tables from `dir()` on CPython 3.12.3.
+pub(super) fn keyword_refusal(type_name: &str, method: &str) -> Option<String> {
+    const STR_SEARCH: &[&str] = &[
+        "count",
+        "endswith",
+        "find",
+        "index",
+        "rfind",
+        "rindex",
+        "startswith",
+    ];
+    const STR: &[&str] = &[
+        "capitalize",
+        "casefold",
+        "center",
+        "format_map",
+        "isalnum",
+        "isalpha",
+        "isascii",
+        "isdecimal",
+        "isdigit",
+        "isidentifier",
+        "islower",
+        "isnumeric",
+        "isprintable",
+        "isspace",
+        "istitle",
+        "isupper",
+        "join",
+        "ljust",
+        "lower",
+        "lstrip",
+        "maketrans",
+        "partition",
+        "removeprefix",
+        "removesuffix",
+        "replace",
+        "rjust",
+        "rpartition",
+        "rstrip",
+        "strip",
+        "swapcase",
+        "title",
+        "translate",
+        "upper",
+        "zfill",
+    ];
+    const BYTES: &[&str] = &[
+        "capitalize",
+        "center",
+        "fromhex",
+        "isalnum",
+        "isalpha",
+        "isascii",
+        "isdigit",
+        "islower",
+        "isspace",
+        "istitle",
+        "isupper",
+        "join",
+        "ljust",
+        "lower",
+        "lstrip",
+        "maketrans",
+        "partition",
+        "removeprefix",
+        "removesuffix",
+        "replace",
+        "rjust",
+        "rpartition",
+        "rstrip",
+        "strip",
+        "swapcase",
+        "title",
+        "upper",
+        "zfill",
+    ];
+    const LIST: &[&str] = &[
+        "append", "clear", "copy", "count", "extend", "index", "insert", "pop", "remove", "reverse",
+    ];
+    const DICT: &[&str] = &[
+        "clear",
+        "copy",
+        "fromkeys",
+        "get",
+        "items",
+        "keys",
+        "pop",
+        "popitem",
+        "setdefault",
+        "values",
+    ];
+    const INT: &[&str] = &[
+        "as_integer_ratio",
+        "bit_count",
+        "bit_length",
+        "conjugate",
+        "is_integer",
+    ];
+    const FLOAT: &[&str] = &[
+        "as_integer_ratio",
+        "conjugate",
+        "fromhex",
+        "hex",
+        "is_integer",
+    ];
+    const SEQ: &[&str] = &["count", "index"];
+    const SET_MULTI: &[&str] = &[
+        "difference",
+        "difference_update",
+        "intersection",
+        "intersection_update",
+        "union",
+        "update",
+    ];
+    const SET: &[&str] = &[
+        "add",
+        "clear",
+        "copy",
+        "discard",
+        "isdisjoint",
+        "issubset",
+        "issuperset",
+        "pop",
+        "remove",
+        "symmetric_difference",
+        "symmetric_difference_update",
+    ];
+    const FROZENSET_MULTI: &[&str] = &["difference", "intersection", "union"];
+    const FROZENSET: &[&str] = &[
+        "copy",
+        "isdisjoint",
+        "issubset",
+        "issuperset",
+        "symmetric_difference",
+    ];
+    let (bare, typed): (&[&str], &[&str]) = match type_name {
+        "str" => (STR_SEARCH, STR),
+        "bytes" => (STR_SEARCH, BYTES),
+        "list" => (&[], LIST),
+        "dict" => (&[], DICT),
+        "int" | "bool" => (&[], INT),
+        "float" => (&[], FLOAT),
+        "complex" => (&[], &["conjugate"]),
+        "tuple" | "range" => (&[], SEQ),
+        "set" => (SET_MULTI, SET),
+        "frozenset" => (FROZENSET_MULTI, FROZENSET),
+        _ => return None,
+    };
+    if bare.contains(&method) {
+        Some(format!("{method}() takes no keyword arguments"))
+    } else if typed.contains(&method) {
+        Some(format!("{type_name}.{method}() takes no keyword arguments"))
+    } else {
+        None
+    }
+}
+
 fn no_args(method: &str, args: &[Value], kwargs: &[(String, Value)]) -> ExprResult<()> {
     if args.is_empty() && kwargs.is_empty() {
         Ok(())
@@ -318,6 +506,23 @@ pub(super) fn call_method(
     args: Vec<Value>,
     kwargs: Vec<(String, Value)>,
 ) -> ExprResult<Value> {
+    if !kwargs.is_empty()
+        && let Some(message) = keyword_refusal(python_type(recv), name)
+    {
+        return Err(type_error(message));
+    }
+    // A method handed an object with no data form (a function, `bytes`) is
+    // not modelled.
+    if let Some(found) = std::iter::once(recv)
+        .chain(&args)
+        .chain(kwargs.iter().map(|(_, v)| v))
+        .find(|v| super::eval::holds_object(v))
+    {
+        return Err(ExprError::unrepresentable(match found {
+            Value::Opaque(o) => o.type_name(),
+            _ => "object",
+        }));
+    }
     match recv {
         Value::Str(s) => str_method(s, name, args, kwargs),
         Value::Int(_) | Value::BigInt(_) | Value::Bool(_) => {
@@ -948,15 +1153,37 @@ fn str_method(
             text(parts.join(s))
         }
         "replace" => {
+            // PARITY: CPython 3.12's `str.replace` takes no keywords (refused
+            // by `keyword_refusal`; 3.13 added `count=`) and checks its arity
+            // with `_PyArg_CheckPositional`.
+            if !(2..=3).contains(&args.len()) {
+                return Err(type_error(format!(
+                    "replace expected {} arguments, got {}",
+                    if args.len() < 2 {
+                        "at least 2"
+                    } else {
+                        "at most 3"
+                    },
+                    args.len()
+                )));
+            }
             let bound = Bound::new(
                 name,
-                &[("old", false), ("new", false), ("count", true)],
+                &[("old", false), ("new", false), ("count", false)],
                 2,
                 args,
                 kwargs,
             )?;
-            let old = bound.str(name, 0)?.expect("required");
-            let new = bound.str(name, 1)?.expect("required");
+            let arg_str = |i: usize| match bound.get(i) {
+                Some(Value::Str(v)) => Ok(v.as_str()),
+                other => Err(type_error(format!(
+                    "replace() argument {} must be str, not {}",
+                    i + 1,
+                    other.map_or("NoneType", python_type)
+                ))),
+            };
+            let old = arg_str(0)?;
+            let new = arg_str(1)?;
             let limit = bound.int(name, 2, false)?.unwrap_or(-1);
             text(replace(s, old, new, limit))
         }
@@ -1019,7 +1246,18 @@ fn str_method(
                 args,
                 kwargs,
             )?;
-            let sub: Vec<char> = bound.str(name, 0)?.expect("required").chars().collect();
+            // PARITY: CPython 3.12's `parse_args_finds_unicode` names neither
+            // the method nor the argument (3.13: "find() argument 1 must be
+            // str, not int").
+            let sub: Vec<char> = match bound.get(0) {
+                Some(Value::Str(sub)) => sub.chars().collect(),
+                other => {
+                    return Err(type_error(format!(
+                        "must be str, not {}",
+                        other.map_or("NoneType", python_type)
+                    )));
+                }
+            };
             let hay: Vec<char> = s.chars().collect();
             let (start, end) =
                 adjust_indices(hay.len(), bound.index(name, 1)?, bound.index(name, 2)?);

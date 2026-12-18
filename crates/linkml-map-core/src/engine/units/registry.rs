@@ -1,4 +1,4 @@
-//! pint's `UnitRegistry` (0.26.2) as upstream's two registries hold it: the
+//! pint's `UnitRegistry` (0.25.3) as upstream's two registries hold it: the
 //! unit, prefix and dimension definitions ([`super::tables`], generated from
 //! the loaded registries), unit-name resolution with prefixes and plurals
 //! (`get_name`, which defines each prefixed unit it resolves, as pint does),
@@ -20,7 +20,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex, MutexGuard};
 
 use num_bigint::BigInt;
-use num_traits::{FromPrimitive, Zero};
+use num_traits::FromPrimitive;
 
 use super::num::{Num, PyErr, PyResult};
 use super::pinteval::{ParseError, apply_preprocessors, helper_from_string, py_strip};
@@ -576,7 +576,7 @@ impl Registry {
             }
             if many || !value.is_one() {
                 let def = self.lookup_known(&cname)?;
-                if !(def.is_multiplicative() || def.is_logarithmic()) {
+                if !def.is_multiplicative() {
                     cname = format!("delta_{cname}");
                 }
             }
@@ -616,9 +616,6 @@ impl Registry {
                 }
             } else {
                 let name = self.get_name(key)?;
-                if name.is_empty() {
-                    continue;
-                }
                 if let Some(reference) = self.lookup_known(&name)?.reference() {
                     self.dims_recurse(&reference, &exp2, acc)?;
                 }
@@ -639,12 +636,7 @@ impl Registry {
         let mut acc = Vec::new();
         self.dims_recurse(units, &Num::int(1), &mut acc)?;
         acc.retain(|(k, _)| k != "[]");
-        let dims = Container(
-            acc.into_iter()
-                .map(|(k, v)| (k, clean_exponent(v)))
-                .filter(|(_, v)| !v.is_zero())
-                .collect(),
-        );
+        let dims = Container(acc.into_iter().filter(|(_, v)| !v.is_zero()).collect());
         if let Some(k) = key {
             self.st.dim_cache.insert(k, dims.clone());
         }
@@ -661,9 +653,6 @@ impl Registry {
         for (key, v) in &r.0 {
             let exp2 = exp.mul(v)?;
             let key = self.get_name(key)?;
-            if key.is_empty() {
-                continue;
-            }
             let def = self.lookup_known(&key)?;
             if def.is_base() {
                 accumulate(acc, &key, &exp2)?;
@@ -772,7 +761,7 @@ impl Registry {
     fn validate_and_extract(&self, units: &Container) -> PyResult<Result<Option<String>, ()>> {
         let mut nonmult = Vec::new();
         for (u, e) in &units.0 {
-            if !self.lookup_known(u)?.is_multiplicative() {
+            if !self.is_multiplicative_name(u)? {
                 nonmult.push((u.clone(), e.clone()));
             }
         }
@@ -848,6 +837,43 @@ impl Registry {
         }
         steps.factor = self.conversion_factor(&src, &dst);
         Ok(ConvPlan::NonMultiplicative(steps))
+    }
+
+    /// `_is_multiplicative(unit_name)` of pint's nonmultiplicative registry,
+    /// as `_validate_and_extract` asks it: a name that is not registered is
+    /// parsed, and must be a single prefixed unit (`assert`).
+    fn is_multiplicative_name(&self, unit: &str) -> PyResult<bool> {
+        if let Some(d) = self.lookup(unit) {
+            return Ok(d.is_multiplicative());
+        }
+        let candidates = self.parse_unit_name(unit);
+        let [(_, base)] = candidates.as_slice() else {
+            return Err(PyErr::new("AssertionError", ""));
+        };
+        self.lookup(base)
+            .map(|d| d.is_multiplicative())
+            .ok_or_else(|| undefined(unit))
+    }
+
+    /// `_get_unit_definition(unit)` of pint's `PlainQuantity`: the registered
+    /// definition, or the one `parse_units(unit)` gives the name.
+    fn unit_definition(&mut self, unit: &str) -> FResult<Def> {
+        if let Some(d) = self.lookup(unit) {
+            return Ok(d);
+        }
+        self.parse_units(unit)?;
+        Ok(self.lookup_known(unit)?)
+    }
+
+    /// `_get_non_multiplicative_units()` is not empty: whether a unit of
+    /// `units` is offset or logarithmic, looked up as `unit_definition` does.
+    pub fn has_non_multiplicative(&mut self, units: &Container) -> FResult<bool> {
+        for (u, _) in &units.0 {
+            if !self.unit_definition(u)?.is_multiplicative() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// Whether every unit of `units` is multiplicative.
@@ -1029,103 +1055,6 @@ fn from_reference(conv: Conv, value: &Num) -> PyResult<Num> {
                 .mul(&Num::Float(l))?
                 .truediv(&Num::Float(math_log(&base.num())?))
         }
-    }
-}
-
-/// `util._clean_exponent`: a float exponent within 1e-9 of a fraction with
-/// a denominator up to 1000 becomes that fraction.
-fn clean_exponent(v: Num) -> Num {
-    let Num::Float(f) = v else {
-        return v;
-    };
-    if !f.is_finite() {
-        return v;
-    }
-    let (n, d) = exact_ratio(f);
-    let (p, q) = limit_denominator(&n, &d, 1000);
-    let Ok(Num::Float(nearby)) = Num::Int(p).truediv(&Num::Int(q)) else {
-        return v;
-    };
-    if is_close(f, nearby) {
-        Num::Float(nearby)
-    } else {
-        v
-    }
-}
-
-/// `math.isclose(a, b, abs_tol=1e-9)`.
-fn is_close(a: f64, b: f64) -> bool {
-    if a == b {
-        return true;
-    }
-    if a.is_infinite() || b.is_infinite() {
-        return false;
-    }
-    let diff = (b - a).abs();
-    diff <= (1e-9 * b).abs() || diff <= (1e-9 * a).abs() || diff <= 1e-9
-}
-
-/// `float.as_integer_ratio()`.
-fn exact_ratio(f: f64) -> (BigInt, BigInt) {
-    let bits = f.to_bits();
-    let exp_bits = ((bits >> 52) & 0x7ff) as i64;
-    let frac = bits & ((1u64 << 52) - 1);
-    let (m, e) = if exp_bits == 0 {
-        (frac, -1074)
-    } else {
-        (frac | (1 << 52), exp_bits - 1075)
-    };
-    let mut n = BigInt::from(m);
-    if f.is_sign_negative() {
-        n = -n;
-    }
-    if e >= 0 {
-        (n << (e as usize), BigInt::from(1))
-    } else {
-        let mut d = BigInt::from(1) << ((-e) as usize);
-        // Reduce.
-        let g = num_integer::Integer::gcd(&n, &d);
-        if !g.is_zero() {
-            n /= &g;
-            d /= &g;
-        }
-        (n, d)
-    }
-}
-
-/// `Fraction(n, d).limit_denominator(max_d)` (CPython 3.13).
-fn limit_denominator(n0: &BigInt, d0: &BigInt, max_d: i64) -> (BigInt, BigInt) {
-    let max = BigInt::from(max_d);
-    if *d0 <= max {
-        return (n0.clone(), d0.clone());
-    }
-    let (mut p0, mut q0, mut p1, mut q1) = (
-        BigInt::from(0),
-        BigInt::from(1),
-        BigInt::from(1),
-        BigInt::from(0),
-    );
-    let (mut n, mut d) = (n0.clone(), d0.clone());
-    loop {
-        let a = num_integer::Integer::div_floor(&n, &d);
-        let q2 = &q0 + &a * &q1;
-        if q2 > max {
-            break;
-        }
-        let new_p1 = &p0 + &a * &p1;
-        p0 = p1;
-        q0 = q1;
-        p1 = new_p1;
-        q1 = q2;
-        let new_d = &n - &a * &d;
-        n = d;
-        d = new_d;
-    }
-    let k = num_integer::Integer::div_floor(&(&max - &q0), &q1);
-    if BigInt::from(2) * &d * (&q0 + &k * &q1) <= *d0 {
-        (p1, q1)
-    } else {
-        (&p0 + &k * &p1, &q0 + &k * &q1)
     }
 }
 

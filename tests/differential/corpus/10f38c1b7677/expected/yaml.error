@@ -1,5 +1,5 @@
 {
   "exit_code": 1,
-  "class": "ScannerError",
+  "class": "yaml.scanner.ScannerError",
   "message": "while scanning for the next token\nfound character '\\t' that cannot start any token\n  in \"/tmp/dfz-case/data/Person.yaml\", line 2, column 12"
 }

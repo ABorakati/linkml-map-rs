@@ -1,5 +1,5 @@
 {
   "exit_code": 1,
-  "class": "ParserError",
+  "class": "yaml.parser.ParserError",
   "message": "while parsing a flow sequence\n  in \"/tmp/dfz-case/data/Person.yaml\", line 2, column 9\nexpected ',' or ']', but got '<stream end>'\n  in \"/tmp/dfz-case/data/Person.yaml\", line 3, column 1"
 }

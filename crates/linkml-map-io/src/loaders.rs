@@ -329,12 +329,21 @@ async fn jsonl_stream(path: impl AsRef<Path>) -> Result<BoxStream<'static, Resul
 
 // ─── JSON (whole-file) ────────────────────────────────────────────────────────
 
+/// The records of a JSON table file, as upstream's `JsonFileLoader.iter_instances` reads them:
+/// `json.load(open(path))`, then each item of a list, or the value itself.
+///
+/// PARITY: loaders/data_loaders.py L114-121. `json.load` reads the whole text (universal
+/// newlines) and raises `JSONDecodeError`, or `ValueError` for an integer of more than 4300
+/// digits; the traceback names the former by its module.
 async fn json_stream(path: impl AsRef<Path>) -> Result<BoxStream<'static, Result<Value>>> {
-    let bytes = tokio::fs::read(&path)
-        .await
-        .with_context(|| format!("opening {:?}", path.as_ref()))?;
-
-    let val = linkml_map_core::value::parse_json_bytes(&bytes).context("JSON parse error")?;
+    let text = read_text(path.as_ref()).await?;
+    let text = universal_newlines(&text);
+    let val = linkml_map_core::value::parse_json(&text).map_err(|e| {
+        match linkml_map_core::value::json_decode_error(&text) {
+            Some(message) => anyhow::anyhow!("json.decoder.JSONDecodeError: {message}"),
+            None => anyhow::anyhow!("ValueError: {e}"),
+        }
+    })?;
 
     let items = values_of(val);
     Ok(stream::iter(items.into_iter().map(Ok)).boxed())
@@ -342,12 +351,16 @@ async fn json_stream(path: impl AsRef<Path>) -> Result<BoxStream<'static, Result
 
 // ─── YAML (whole-file) ────────────────────────────────────────────────────────
 
-/// Read a file as text the way `open(path)` does: strict UTF-8.
+/// Read a whole file as text the way `open(path).read()` does: strict UTF-8, decoded in one
+/// call, so a `UnicodeDecodeError` gives positions within the file.
 async fn read_text(path: &Path) -> Result<String> {
     let bytes = tokio::fs::read(path)
         .await
         .with_context(|| format!("opening {path:?}"))?;
-    String::from_utf8(bytes).with_context(|| format!("{path:?}: UnicodeDecodeError"))
+    String::from_utf8(bytes).map_err(|e| {
+        anyhow::anyhow!(unicode_decode_error(e.as_bytes(), e.utf8_error()))
+            .context(format!("reading {path:?}"))
+    })
 }
 
 /// The records of a YAML table file, as upstream's `YamlFileLoader.iter_instances`
@@ -414,7 +427,7 @@ pub async fn load_stream_single_object(
                 // PARITY: cli.py `_map_data_single` L391-398 — the `json.loads` failure is what
                 // ends the run (`JSONDecodeError`), read from `open()`'s universal newlines.
                 match linkml_map_core::value::json_decode_error(&universal_newlines(&text)) {
-                    Some(message) => anyhow::anyhow!("JSONDecodeError: {message}"),
+                    Some(message) => anyhow::anyhow!("json.decoder.JSONDecodeError: {message}"),
                     None => anyhow::anyhow!("{path:?}: {yaml_error}; as JSON: {json_error}"),
                 }
             })?

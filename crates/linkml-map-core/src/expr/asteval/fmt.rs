@@ -1,6 +1,8 @@
 //! `format(value, spec)` (the format-spec mini-language, used by f-strings)
 //! and printf-style `str % args`.
 
+use std::sync::Arc;
+
 use super::value::*;
 use crate::pyfmt::{py_float_repr, py_repr_str};
 use crate::pynum::{self, BigInt};
@@ -375,9 +377,36 @@ fn pct_err<T>(msg: impl Into<String>) -> PyRes<T> {
     type_err(msg)
 }
 
-/// `fmt % args`.
+/// `fmt % args` for a `str` format.
 pub(crate) fn percent_format(fmt: &str, args: &Py) -> PyRes<String> {
     let chars: Vec<char> = fmt.chars().collect();
+    percent_format_chars(&chars, args, false)
+}
+
+/// `fmt % args` for a `bytes` (or `bytearray`) format. Each byte is one `char` below
+/// 256 while formatting, so the output converts back byte for byte. Matches CPython 3.12
+/// `Objects/bytesobject.c` `_PyBytes_FormatEx`: `%b`/`%s` take bytes-like objects only,
+/// `%c` an int in `range(256)` or a single byte, and `%r`/`%a` the ASCII repr; the
+/// messages and the mapping-key type (bytes) are the bytes formatter's.
+pub(crate) fn bytes_percent_format(fmt: &[u8], args: &Py) -> PyRes<Vec<u8>> {
+    let chars: Vec<char> = fmt.iter().map(|&b| char::from(b)).collect();
+    let out = percent_format_chars(&chars, args, true)?;
+    // Every character is below 256: `%r` and `%a` escape the non-ASCII characters of a repr.
+    Ok(out.chars().map(|c| c as u8).collect())
+}
+
+/// The bytes of a `bytes`-like argument as formatting characters, for `%b` and `%s`.
+fn bytes_arg_text(arg: &Py) -> PyRes<String> {
+    match arg {
+        Py::Bytes(b) | Py::ByteArray(b) => Ok(b.iter().map(|&x| char::from(x)).collect()),
+        other => pct_err(format!(
+            "%b requires a bytes-like object, or an object that implements __bytes__, not '{}'",
+            other.type_name()
+        )),
+    }
+}
+
+fn percent_format_chars(chars: &[char], args: &Py, bytes: bool) -> PyRes<String> {
     let tuple_args: Vec<Py>;
     let mapping: Option<&Py> = match args {
         Py::Dict(_) => Some(args),
@@ -437,12 +466,18 @@ pub(crate) fn percent_format(fmt: &str, args: &Py) -> PyRes<String> {
         }
         let take_arg = |next_arg: &mut usize| -> PyRes<Py> {
             if let (Some(k), Some(Py::Dict(d))) = (&key, mapping) {
-                let hk = HKey::Str(k.as_str().into());
+                // A bytes format looks its key up as bytes.
+                let (hk, arg) = if bytes {
+                    let b: Arc<[u8]> = k.chars().map(|c| c as u8).collect();
+                    (HKey::Bytes(b.clone()), Py::Bytes(b))
+                } else {
+                    (HKey::Str(k.as_str().into()), Py::str(k.as_str()))
+                };
                 return match d.borrow().get(&hk) {
                     Some((_, v)) => Ok(v.clone()),
                     None => Err(Box::new(ExcObj {
                         class: "KeyError",
-                        args: vec![Py::str(k.as_str())],
+                        args: vec![arg],
                     })),
                 };
             }
@@ -523,11 +558,13 @@ pub(crate) fn percent_format(fmt: &str, args: &Py) -> PyRes<String> {
             ty: None,
         };
         let piece = match conv {
-            's' | 'r' | 'a' => {
-                let t = if conv == 's' {
-                    to_str_checked(&arg)?
-                } else {
-                    repr_checked(&arg)?
+            's' | 'r' | 'a' | 'b' if conv != 'b' || bytes => {
+                let t = match conv {
+                    's' | 'b' if bytes => bytes_arg_text(&arg)?,
+                    's' => to_str_checked(&arg)?,
+                    // `%r` and `%a` of a bytes format are the `ascii()` of the repr.
+                    'r' | 'a' if bytes => ascii_escape(&repr_checked(&arg)?),
+                    _ => repr_checked(&arg)?,
                 };
                 let t: String = match precision {
                     Some(p) => t.chars().take(p).collect(),
@@ -614,6 +651,28 @@ pub(crate) fn percent_format(fmt: &str, args: &Py) -> PyRes<String> {
                     },
                 )?
             }
+            'c' if bytes => {
+                let ch = match &arg {
+                    Py::Int(n) => match u8::try_from(*n) {
+                        Ok(b) => char::from(b),
+                        Err(_) => return overflow_err("%c arg not in range(256)"),
+                    },
+                    Py::Bytes(b) | Py::ByteArray(b) if b.len() == 1 => char::from(b[0]),
+                    _ => {
+                        return pct_err("%c requires an integer in range(256) or a single byte");
+                    }
+                };
+                pad(
+                    &ch.to_string(),
+                    "",
+                    &Spec {
+                        zero: false,
+                        ..spec
+                    },
+                    '>',
+                    false,
+                )
+            }
             'c' => match &arg {
                 Py::Int(n) => match u32::try_from(*n).ok().and_then(char::from_u32) {
                     Some(ch) => pad(
@@ -651,7 +710,11 @@ pub(crate) fn percent_format(fmt: &str, args: &Py) -> PyRes<String> {
         out.push_str(&piece);
     }
     if mapping.is_none() && next_arg < positional.len() && !matches!(args, Py::Dict(_)) {
-        return pct_err("not all arguments converted during string formatting");
+        return pct_err(if bytes {
+            "not all arguments converted during bytes formatting"
+        } else {
+            "not all arguments converted during string formatting"
+        });
     }
     let _ = py_repr_str;
     Ok(out)

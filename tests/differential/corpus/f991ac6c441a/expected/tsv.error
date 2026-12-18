@@ -1,5 +1,5 @@
 {
   "exit_code": 1,
-  "class": "Error",
+  "class": "ClickException",
   "message": "Class derivation 'Agent' does not derive identifier slot 'id' and mint_ids is not true; derive it explicitly or set mint_ids: true"
 }

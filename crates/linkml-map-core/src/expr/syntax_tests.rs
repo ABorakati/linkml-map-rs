@@ -1806,7 +1806,7 @@ fn syntax_errors() {
 #[test]
 fn a_set_is_a_deduplicated_list_in_insertion_order() {
     // Python iterates `set([3, 1, 2])` as {1, 2, 3} (small ints hash to
-    // themselves): the table order of CPython 3.13 is reproduced for elements
+    // themselves): the table order of CPython 3.12.3 is reproduced for elements
     // with a deterministic hash (see `crate::pyset`).
     expect("list(set([3, 1, 2, 3, 1]))", json!({}), json!([1, 2, 3]));
     expect(
@@ -1862,7 +1862,7 @@ fn comprehension_tuple_targets_zip_like_simpleeval() {
 }
 
 // Big integers and complex numbers as set elements and dict keys, ordered and
-// merged as CPython 3.13 does (expected values from CPython itself).
+// merged as CPython 3.12.3 does (expected values from CPython itself).
 #[test]
 fn sets_and_dicts_hold_big_integers_and_complex_numbers_like_cpython() {
     let none = || json!({});

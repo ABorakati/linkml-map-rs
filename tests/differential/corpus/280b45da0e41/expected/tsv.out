@@ -1,0 +1,2 @@
+out	out2
+b'ab'	[True, True, True]

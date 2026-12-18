@@ -6,7 +6,8 @@
 //! counterexamples) and `tests/differential/examples_sweep.py`; see `tests/differential/README.md`.
 //!
 //! * [`corpus_matches_upstream`] must pass: every case without an `expected_divergence.md` has to reproduce
-//!   upstream byte for byte (or fail with a non-zero exit where upstream failed).
+//!   upstream byte for byte (or fail with a non-zero exit where upstream failed, with an `Error:` line naming the
+//!   exception class upstream's traceback ends with, exactly: `yaml.scanner.ScannerError`, not `ScannerError`).
 //! * [`validate_spec_corpus_matches_upstream`] replays the `validate-spec` cases under
 //!   `tests/differential/corpus-validate-spec/<hash>/` (written by
 //!   `tests/differential/record_validate_spec_cases.py`): stdout, stderr and the exit code must be
@@ -137,12 +138,35 @@ fn replay(dir: &Path) -> Vec<String> {
                 ));
             } else if code == Some(101) || stderr.contains("panicked at") {
                 problems.push(format!("{fmt}: Rust panicked: {stderr}"));
+            } else if let Some(want) = traceback_class(&info)
+                && !stderr.lines().any(|line| {
+                    line.starts_with(&format!("Error: {want}: "))
+                        || line == format!("Error: {want}")
+                })
+            {
+                problems.push(format!(
+                    "{fmt}: upstream's traceback ends with {want}, but Rust's error does not name it: {}",
+                    stderr.lines().find(|l| l.starts_with("Error:")).unwrap_or("")
+                ));
             }
         } else {
             problems.push(format!("{fmt}: case has no expected/{fmt}.out or .error"));
         }
     }
     problems
+}
+
+/// The exception class upstream's traceback ends with, as it names it (`module.Class` outside
+/// `builtins`), for an `expected/<fmt>.error`; `None` for click's `Error: msg` and an explicit
+/// `SystemExit`, which print no traceback.
+fn traceback_class(info: &str) -> Option<String> {
+    let class = serde_json::from_str::<Value>(info)
+        .ok()?
+        .get("class")?
+        .as_str()?
+        .to_owned();
+    (!class.is_empty() && !matches!(class.as_str(), "ClickException" | "SystemExit"))
+        .then_some(class)
 }
 
 fn reason(note: &str) -> String {

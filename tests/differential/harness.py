@@ -192,8 +192,15 @@ def run_upstream(args: list[str], mode: str = "inproc", timeout: int = TIMEOUT) 
             cls = "ClickException" if "Error:" in res.stderr else "SystemExit"
             msg = rust_error_message(res.stderr) or res.stderr.strip()
         else:
-            cls, msg = type(exc).__name__, str(exc)
+            cls, msg = py_class_name(type(exc)), str(exc)
     return Run(res.exit_code, res.stdout_bytes, res.stderr, cls, msg or "")
+
+
+def py_class_name(exc_type: type) -> str:
+    """The exception class as the last line of Python's traceback names it: ``module.Qualname``, or the bare name of a
+    builtin (``traceback.TracebackException.format_exception_only``)."""
+    module, name = exc_type.__module__, exc_type.__qualname__
+    return name if module in ("builtins", "__main__") else f"{module}.{name}"
 
 
 def parse_upstream_traceback(err: str) -> tuple[str, str]:
@@ -201,7 +208,7 @@ def parse_upstream_traceback(err: str) -> tuple[str, str]:
     for ln in reversed(lines):
         m = re.match(r"^([A-Za-z_][\w.]*(?:Error|Exception|Exit)?):? ?(.*)$", ln)
         if m and ("Error" in m.group(1) or "Exception" in m.group(1)):
-            return m.group(1).split(".")[-1], m.group(2)
+            return m.group(1), m.group(2)
     for ln in lines:
         if ln.startswith("Error:"):
             return "ClickException", ln[6:].strip()
@@ -215,24 +222,34 @@ _STOP = {"error", "the", "for", "not", "with", "and", "row", "class", "slot", "f
 
 
 # (a bare ``Error`` too: DuckDB raises ``_duckdb.Error`` itself for some CSV reader failures)
-_PY_CLASS = re.compile(r"^(?:[A-Za-z_]\w*\.)*((?:[A-Z]\w*)?(?:Error|Exception|Warning|Exit|Interrupt)): ")
+_PY_CLASS = re.compile(r"^((?:[A-Za-z_]\w*\.)*(?:[A-Z]\w*)?(?:Error|Exception|Warning|Exit|Interrupt)): ")
+
+
+#: what upstream's CLI reports without a traceback: click's ``Error: msg`` and an explicit ``SystemExit`` message
+NO_TRACEBACK = ("ClickException", "SystemExit")
 
 
 def rust_py_message(up: Run, rs: Run) -> str:
-    """The Rust message with its ``Type: `` prefix dropped when ``Type`` is upstream's exception class.
+    """The Rust message with its ``Type: `` prefix dropped when ``Type`` is upstream's exception class, exactly.
 
-    The Rust CLI ends with ``Error: Type: str(exc)``, the last line of upstream's traceback; ``up.exc_msg`` is
-    ``str(exc)``. A prefix naming another class is kept, so the messages then differ.
+    The Rust CLI ends with ``Error: Type: str(exc)``, the last line of upstream's traceback, which names a class outside
+    ``builtins`` by its module (``yaml.scanner.ScannerError``); ``up.exc_class`` is that name and ``up.exc_msg`` is
+    ``str(exc)``. A prefix naming another class (a bare ``ScannerError`` too) is kept, so the messages then differ; so
+    does a message without the prefix, when upstream's exception ends in a traceback (a ``ClickException`` or
+    ``SystemExit`` has none, so its message is compared as it is).
     """
     msg = rs.exc_msg or rs.err
-    m = _PY_CLASS.match(msg)
-    if m and m.group(1) == up.exc_class:
-        return msg[m.end():]
-    return msg
+    if up.exc_class in NO_TRACEBACK:
+        return msg
+    prefix = f"{up.exc_class}: "
+    if msg.startswith(prefix):
+        return msg[len(prefix):]
+    # another class keeps its prefix; a missing one is marked, so that the text cannot equal ``str(exc)``
+    return msg if _PY_CLASS.match(msg) else f"\N{EMPTY SET} {msg}"
 
 
 def msg_level(up: Run, rs: Run) -> str:
-    """Grade error-message similarity: ``same`` / ``overlap`` (shared salient words) / ``differs``."""
+    """Grade error-message similarity: ``same`` (class and message) / ``overlap`` (shared salient words) / ``differs``."""
     a, b = norm_msg(up.exc_msg), norm_msg(rust_py_message(up, rs))
     if a and a == b:
         return "same"
@@ -399,7 +416,7 @@ def run_upstream_validate_spec(spec_text: bytes) -> dict:
         exc = res.exception
         escaped = None
         if exc is not None and not isinstance(exc, SystemExit):
-            escaped = f"Error: {type(exc).__name__}: {exc}"
+            escaped = f"Error: {py_class_name(type(exc))}: {exc}"
 
         def mask(text: str) -> str:
             return text.replace(str(d), CASE_DIR_MASK)

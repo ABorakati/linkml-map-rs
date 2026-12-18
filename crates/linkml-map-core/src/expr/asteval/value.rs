@@ -16,7 +16,7 @@ use super::ast::FuncDef;
 use crate::pyfmt::{py_float_repr, py_repr_str};
 use crate::pynum::{self, BigInt, IntRef};
 use crate::temporal::Temporal;
-use crate::value::{ProxyObject, Value};
+use crate::value::{Form, ProxyObject, PyObject, Repr, Value, fresh_id, singleton_id};
 
 pub(crate) type Rf<T> = Rc<RefCell<T>>;
 
@@ -26,7 +26,7 @@ pub(crate) fn rf<T>(v: T) -> Rf<T> {
 
 /// A hashable dictionary/set key (Python's `hash`/`==` identity of values:
 /// `True`, `1` and `1.0` are one key).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) enum HKey {
     None,
     Int(i64),
@@ -36,6 +36,8 @@ pub(crate) enum HKey {
     Str(Arc<str>),
     Bytes(Arc<[u8]>),
     Tuple(Vec<HKey>),
+    /// A frozenset: its elements' keys in sorted order, so equal frozensets are one key.
+    Frozen(Vec<HKey>),
     /// Hashable by identity (objects, functions, types, ranges by value are
     /// tuples instead).
     Id(usize),
@@ -53,7 +55,7 @@ impl crate::pyset::SetItem for Py {
     type Key = HKey;
 
     fn py_hash(&self) -> Result<Option<i64>, String> {
-        use crate::pyset::{HASH_NONE, hash_f64, hash_i64, hash_tuple};
+        use crate::pyset::{HASH_NONE, hash_f64, hash_frozenset, hash_i64, hash_tuple};
         // The hash of a tuple of hashes; `None` when any of them is randomised.
         fn tuple_of(items: &[Option<i64>]) -> Option<i64> {
             let hashes: Option<Vec<i64>> = items.iter().copied().collect();
@@ -93,8 +95,16 @@ impl crate::pyset::SetItem for Py {
                 };
                 tuple_of(&parts)
             }
-            Py::List(_) | Py::Dict(_) | Py::Set(_) => {
+            Py::List(_) | Py::Dict(_) | Py::Set(_) | Py::ByteArray(_) => {
                 return Err(format!("unhashable type: '{}'", self.type_name()));
+            }
+            Py::FrozenSet(s) => {
+                let mut hashes = Vec::with_capacity(s.borrow().len());
+                for item in s.borrow().iter() {
+                    hashes.push(item.py_hash()?);
+                }
+                let hashes: Option<Vec<i64>> = hashes.into_iter().collect();
+                hashes.map(|h| hash_frozenset(&h))
             }
             // str and bytes are randomised per process; everything else hashes
             // by address.
@@ -149,10 +159,15 @@ pub(crate) enum Py {
     Complex(f64, f64),
     Str(Arc<str>),
     Bytes(Arc<[u8]>),
+    /// A `bytearray` (CPython 3.12 `Objects/bytearrayobject.c`). Its contents are fixed:
+    /// no mutating method exists here, so `append` and item assignment are not supported.
+    ByteArray(Arc<[u8]>),
     List(Rf<Vec<Py>>),
     Tuple(Rc<[Py]>),
     Dict(Rf<PyDict>),
     Set(Rf<PySet>),
+    /// A `frozenset`: a set that is hashable and has no mutating method.
+    FrozenSet(Rf<PySet>),
     /// `range(start, stop, step)`.
     Range(i64, i64, i64),
     Slice(Rc<(Py, Py, Py)>),
@@ -175,6 +190,9 @@ pub(crate) enum Py {
     Ellipsis,
     /// A `datetime.date` / `datetime.datetime` PyYAML built from the data.
     Temporal(Temporal),
+    /// An object the engine holds (a function or method another slot's
+    /// expression produced, read back through `slot()`).
+    Opaque(Arc<PyObject>),
 }
 
 pub(crate) type PyRes<T> = Result<T, Box<ExcObj>>;
@@ -254,10 +272,12 @@ impl Py {
             Py::Complex(..) => "complex".into(),
             Py::Str(_) => "str".into(),
             Py::Bytes(_) => "bytes".into(),
+            Py::ByteArray(_) => "bytearray".into(),
             Py::List(_) => "list".into(),
             Py::Tuple(_) => "tuple".into(),
             Py::Dict(_) => "dict".into(),
             Py::Set(_) => "set".into(),
+            Py::FrozenSet(_) => "frozenset".into(),
             Py::Range(..) => "range".into(),
             Py::Slice(_) => "slice".into(),
             Py::Iter(it) => it.borrow().kind.into(),
@@ -273,6 +293,7 @@ impl Py {
             Py::Ast(k) => (*k).into(),
             Py::Ellipsis => "ellipsis".into(),
             Py::Temporal(t) => t.type_name().into(),
+            Py::Opaque(o) => o.type_name().into(),
         }
     }
 
@@ -286,12 +307,13 @@ impl Py {
             Py::Float(f) => *f != 0.0,
             Py::Complex(r, i) => *r != 0.0 || *i != 0.0,
             Py::Str(s) => !s.is_empty(),
-            Py::Bytes(b) => !b.is_empty(),
+            Py::Bytes(b) | Py::ByteArray(b) => !b.is_empty(),
             Py::List(l) => !l.borrow().is_empty(),
             Py::Tuple(t) => !t.is_empty(),
             Py::Dict(d) => !d.borrow().is_empty(),
-            Py::Set(s) => !s.borrow().is_empty(),
+            Py::Set(s) | Py::FrozenSet(s) => !s.borrow().is_empty(),
             Py::Range(a, b, c) => range_len(*a, *b, *c) > 0,
+            Py::Opaque(o) => o.truthy(),
             _ => true,
         }
     }
@@ -312,11 +334,13 @@ impl Py {
                     || a.is_empty() && b.is_empty()
                     || (a == b && a.chars().count() == 1 && a.chars().all(|c| (c as u32) < 256))
             }
-            (Py::Bytes(a), Py::Bytes(b)) => Arc::ptr_eq(a, b),
+            (Py::Bytes(a), Py::Bytes(b)) | (Py::ByteArray(a), Py::ByteArray(b)) => {
+                Arc::ptr_eq(a, b)
+            }
             (Py::List(a), Py::List(b)) => Rc::ptr_eq(a, b),
             (Py::Tuple(a), Py::Tuple(b)) => Rc::ptr_eq(a, b) || (a.is_empty() && b.is_empty()),
             (Py::Dict(a), Py::Dict(b)) => Rc::ptr_eq(a, b),
-            (Py::Set(a), Py::Set(b)) => Rc::ptr_eq(a, b),
+            (Py::Set(a), Py::Set(b)) | (Py::FrozenSet(a), Py::FrozenSet(b)) => Rc::ptr_eq(a, b),
             (Py::Iter(a), Py::Iter(b)) => Rc::ptr_eq(a, b),
             (Py::Obj(a), Py::Obj(b)) => Rc::ptr_eq(a, b),
             (Py::Proxy(a), Py::Proxy(b)) => a.borrow().identity() == b.borrow().identity(),
@@ -326,6 +350,7 @@ impl Py {
             (Py::Method(a), Py::Method(b)) => Rc::ptr_eq(a, b),
             (Py::Builtin(a), Py::Builtin(b)) | (Py::Type(a), Py::Type(b)) => a == b,
             (Py::Ast(a), Py::Ast(b)) => a == b,
+            (Py::Opaque(a), Py::Opaque(b)) => a.id() == b.id(),
             (Py::Range(..), Py::Range(..)) => false,
             _ => false,
         }
@@ -337,7 +362,7 @@ impl Py {
             Py::List(a) => Rc::as_ptr(a) as *const u8 as usize,
             Py::Tuple(a) => Rc::as_ptr(a) as *const u8 as usize,
             Py::Dict(a) => Rc::as_ptr(a) as *const u8 as usize,
-            Py::Set(a) => Rc::as_ptr(a) as *const u8 as usize,
+            Py::Set(a) | Py::FrozenSet(a) => Rc::as_ptr(a) as *const u8 as usize,
             Py::Obj(a) => Rc::as_ptr(a) as *const u8 as usize,
             Py::Proc(a) => Rc::as_ptr(a) as *const u8 as usize,
             Py::Exc(a) => Rc::as_ptr(a) as *const u8 as usize,
@@ -549,7 +574,12 @@ pub(crate) fn hkey(v: &Py) -> PyRes<HKey> {
             HKey::Name(t.type_name()),
             HKey::Str(t.eq_key().into()),
         ]),
-        Py::List(_) | Py::Dict(_) | Py::Set(_) => {
+        Py::FrozenSet(s) => {
+            let mut keys = s.borrow().iter().map(hkey).collect::<PyRes<Vec<HKey>>>()?;
+            keys.sort();
+            HKey::Frozen(keys)
+        }
+        Py::List(_) | Py::Dict(_) | Py::Set(_) | Py::ByteArray(_) => {
             return type_err(format!("unhashable type: '{}'", v.type_name()));
         }
         Py::Slice(s) => HKey::Tuple(vec![hkey(&s.0)?, hkey(&s.1)?, hkey(&s.2)?]),
@@ -610,7 +640,7 @@ pub(crate) fn py_eq(a: &Py, b: &Py) -> bool {
     match (a, b) {
         (Py::None, Py::None) | (Py::Ellipsis, Py::Ellipsis) => true,
         (Py::Str(x), Py::Str(y)) => x == y,
-        (Py::Bytes(x), Py::Bytes(y)) => x == y,
+        (Py::Bytes(x) | Py::ByteArray(x), Py::Bytes(y) | Py::ByteArray(y)) => x == y,
         (Py::List(x), Py::List(y)) => {
             if Rc::ptr_eq(x, y) {
                 return true;
@@ -630,7 +660,7 @@ pub(crate) fn py_eq(a: &Py, b: &Py) -> bool {
                 && x.iter()
                     .all(|(k, (_, v))| y.get(k).is_some_and(|(_, w)| v.is(w) || py_eq(v, w)))
         }
-        (Py::Set(x), Py::Set(y)) => {
+        (Py::Set(x) | Py::FrozenSet(x), Py::Set(y) | Py::FrozenSet(y)) => {
             if Rc::ptr_eq(x, y) {
                 return true;
             }
@@ -653,7 +683,7 @@ fn py_cmp_opt(a: &Py, b: &Py, sym: &str) -> PyRes<Option<Ordering>> {
     }
     match (a, b) {
         (Py::Str(x), Py::Str(y)) => Ok(Some(x.as_bytes().cmp(y.as_bytes()))),
-        (Py::Bytes(x), Py::Bytes(y)) => Ok(Some(x.cmp(y))),
+        (Py::Bytes(x) | Py::ByteArray(x), Py::Bytes(y) | Py::ByteArray(y)) => Ok(Some(x.cmp(y))),
         (Py::List(x), Py::List(y)) => {
             let (x, y) = (x.borrow().clone(), y.borrow().clone());
             seq_cmp(&x, &y, sym)
@@ -703,7 +733,7 @@ pub(crate) fn py_rel(a: &Py, b: &Py, rel: Rel) -> PyRes<bool> {
         Rel::Gt => ">",
         Rel::Ge => ">=",
     };
-    let ord = if let (Py::Set(x), Py::Set(y)) = (a, b) {
+    let ord = if let (Py::Set(x) | Py::FrozenSet(x), Py::Set(y) | Py::FrozenSet(y)) = (a, b) {
         set_cmp(&x.borrow(), &y.borrow())
     } else {
         py_cmp_opt(a, b, sym)?
@@ -741,7 +771,7 @@ pub(crate) fn check_str_digits(v: &Py) -> PyRes<()> {
                 .map_err(super::ops::num_err),
             Py::List(l) => l.borrow().iter().try_for_each(|x| walk(x, depth + 1)),
             Py::Tuple(t) => t.iter().try_for_each(|x| walk(x, depth + 1)),
-            Py::Set(s) => s.borrow().iter().try_for_each(|x| walk(x, depth + 1)),
+            Py::Set(s) | Py::FrozenSet(s) => s.borrow().iter().try_for_each(|x| walk(x, depth + 1)),
             Py::Dict(d) => d
                 .borrow()
                 .values()
@@ -760,6 +790,23 @@ pub(crate) fn to_str_checked(v: &Py) -> PyRes<String> {
 }
 
 /// [`repr`], raising where Python's `repr()` would.
+/// `ascii()` of a repr: its non-ASCII characters escaped as `\\x`, `\\u` or `\\U`.
+pub(crate) fn ascii_escape(r: &str) -> String {
+    let mut out = String::new();
+    for c in r.chars() {
+        if c.is_ascii() {
+            out.push(c);
+        } else if (c as u32) < 0x100 {
+            out.push_str(&format!("\\x{:02x}", c as u32));
+        } else if (c as u32) < 0x10000 {
+            out.push_str(&format!("\\u{:04x}", c as u32));
+        } else {
+            out.push_str(&format!("\\U{:08x}", c as u32));
+        }
+    }
+    out
+}
+
 pub(crate) fn repr_checked(v: &Py) -> PyRes<String> {
     check_str_digits(v)?;
     Ok(repr(v))
@@ -780,6 +827,7 @@ pub(crate) fn to_str(v: &Py) -> String {
         // `ProxyObject.__str__`; a nested object's address is written as its
         // identity, as a `DynObj`'s is above.
         Py::Proxy(p) => p.borrow().python_str_lossy(),
+        Py::Opaque(o) => o.str_lossy(),
         other => repr(other),
     }
 }
@@ -837,6 +885,11 @@ fn write_repr(v: &Py, out: &mut String, seen: &mut Vec<usize>, _top: bool) {
         Py::Complex(r, i) => out.push_str(&complex_repr(*r, *i)),
         Py::Str(s) => out.push_str(&py_repr_str(s)),
         Py::Bytes(b) => out.push_str(&bytes_repr(b)),
+        Py::ByteArray(b) => {
+            out.push_str("bytearray(");
+            out.push_str(&bytes_repr(b));
+            out.push(')');
+        }
         Py::List(l) => {
             let id = v.addr();
             if seen.contains(&id) {
@@ -886,20 +939,21 @@ fn write_repr(v: &Py, out: &mut String, seen: &mut Vec<usize>, _top: bool) {
             out.push('}');
             seen.pop();
         }
-        Py::Set(s) => {
+        Py::Set(s) | Py::FrozenSet(s) => {
+            let frozen = matches!(v, Py::FrozenSet(_));
             let s = s.borrow();
             if s.is_empty() {
-                out.push_str("set()");
+                out.push_str(if frozen { "frozenset()" } else { "set()" });
                 return;
             }
-            out.push('{');
+            out.push_str(if frozen { "frozenset({" } else { "{" });
             for (i, x) in s.iter().enumerate() {
                 if i > 0 {
                     out.push_str(", ");
                 }
                 write_repr(x, out, seen, false);
             }
-            out.push('}');
+            out.push_str(if frozen { "})" } else { "}" });
         }
         Py::Range(a, b, c) => {
             if *c == 1 {
@@ -974,6 +1028,7 @@ fn write_repr(v: &Py, out: &mut String, seen: &mut Vec<usize>, _top: bool) {
         Py::Ast(k) => out.push_str(&format!("<ast.{k} object at 0x{:x}>", v.addr())),
         Py::Ellipsis => out.push_str("Ellipsis"),
         Py::Temporal(t) => out.push_str(&t.repr()),
+        Py::Opaque(o) => out.push_str(&o.repr_lossy()),
     }
 }
 
@@ -1001,6 +1056,12 @@ pub(crate) fn from_value(v: &Value) -> Py {
         Value::Set(s) => Py::Set(rf(s.map_items(from_value))),
         Value::Dict(d) => plain_dict(d.iter().map(|(k, v)| (from_value(k), from_value(v)))),
         Value::Proxy(p) => Py::Proxy(rf((**p).clone())),
+        // PARITY: `bytes` is data asteval computes with; any other object is
+        // handed over as itself (its identity kept, its operations not ported).
+        Value::Opaque(o) => match o.as_bytes() {
+            Some(b) => Py::Bytes(b.into()),
+            None => Py::Opaque(o.clone()),
+        },
     }
 }
 
@@ -1017,9 +1078,39 @@ fn plain_dict(pairs: impl Iterator<Item = (Py, Py)>) -> Py {
 }
 
 /// `target`'s final value as an engine [`Value`]: a tuple, set or dict stays
-/// one (a dict whose keys are all strings becomes a record map), objects with
-/// no engine counterpart become their `repr()`.
+/// one (a dict whose keys are all strings becomes a record map), any other
+/// object becomes a [`Value::Opaque`].
 pub(crate) fn to_value(v: &Py, depth: usize) -> Value {
+    to_value_in(v, depth, &mut Objects::default())
+}
+
+/// The engine objects one conversion has made: one per Python object, so an
+/// object met twice is the same [`PyObject`] (a YAML alias), as upstream.
+#[derive(Default)]
+pub(crate) struct Objects {
+    ids: std::collections::HashMap<usize, u64>,
+    /// The row's `slot` function, as the engine made it (see
+    /// [`crate::value::PyObject`]); a fresh one when the engine has none.
+    pub(crate) slot: Option<Arc<PyObject>>,
+}
+
+impl Objects {
+    /// A conversion whose `slot` function is `slot`.
+    pub(crate) fn with_slot(slot: Option<Arc<PyObject>>) -> Self {
+        Self {
+            ids: std::collections::HashMap::new(),
+            slot,
+        }
+    }
+
+    /// The identity of the object at `addr`.
+    fn id(&mut self, addr: usize) -> u64 {
+        *self.ids.entry(addr).or_insert_with(fresh_id)
+    }
+}
+
+/// [`to_value`] within one conversion.
+pub(crate) fn to_value_in(v: &Py, depth: usize, objs: &mut Objects) -> Value {
     if depth > 200 {
         return Value::Null;
     }
@@ -1032,21 +1123,38 @@ pub(crate) fn to_value(v: &Py, depth: usize) -> Value {
         Py::Complex(r, i) => Value::from_complex(crate::pynum::complex::Complex64::new(*r, *i)),
         Py::Str(s) => Value::Str(s.to_string()),
         Py::Temporal(t) => Value::Temporal(*t),
-        Py::List(l) => Value::List(l.borrow().iter().map(|x| to_value(x, depth + 1)).collect()),
-        Py::Tuple(t) => Value::Tuple(t.iter().map(|x| to_value(x, depth + 1)).collect()),
-        Py::Set(s) => crate::value::set_value(s.borrow().map_items(|x| to_value(x, depth + 1))),
+        Py::List(l) => Value::List(
+            l.borrow()
+                .iter()
+                .map(|x| to_value_in(x, depth + 1, objs))
+                .collect(),
+        ),
+        Py::Tuple(t) => Value::Tuple(t.iter().map(|x| to_value_in(x, depth + 1, objs)).collect()),
+        Py::Set(s) => {
+            // `map_items` takes an `Fn`.
+            let objs = RefCell::new(objs);
+            crate::value::set_value(
+                s.borrow()
+                    .map_items(|x| to_value_in(x, depth + 1, &mut objs.borrow_mut())),
+            )
+        }
         Py::Dict(d) => {
             let d = d.borrow();
             if d.values().all(|(k, _)| matches!(k, Py::Str(_))) {
                 Value::Map(
                     d.values()
-                        .map(|(k, v)| (to_str(k), to_value(v, depth + 1)))
+                        .map(|(k, v)| (to_str(k), to_value_in(v, depth + 1, objs)))
                         .collect(),
                 )
             } else {
                 crate::value::dict_value(
                     d.values()
-                        .map(|(k, v)| (to_value(k, depth + 1), to_value(v, depth + 1)))
+                        .map(|(k, v)| {
+                            (
+                                to_value_in(k, depth + 1, objs),
+                                to_value_in(v, depth + 1, objs),
+                            )
+                        })
                         .filter(|(k, _)| k.py_key().is_ok())
                         .collect(),
                 )
@@ -1055,11 +1163,247 @@ pub(crate) fn to_value(v: &Py, depth: usize) -> Value {
         Py::Obj(o) => Value::Map(
             o.borrow()
                 .iter()
-                .map(|(k, v)| (k.clone(), to_value(v, depth + 1)))
+                .map(|(k, v)| (k.clone(), to_value_in(v, depth + 1, objs)))
                 .collect(),
         ),
         Py::Proxy(p) => Value::Proxy(Box::new(p.borrow().clone())),
-        other => Value::Str(repr(other)),
+        Py::Opaque(o) => Value::Opaque(o.clone()),
+        other => Value::Opaque(object(other, depth, objs)),
+    }
+}
+
+/// The module `asteval` takes a built-in function from: its `math` names
+/// shadow the builtins (`pow` is `math.pow`).
+fn builtin_module(name: &str) -> &'static str {
+    const MATH: &[&str] = &[
+        "acos",
+        "acosh",
+        "asin",
+        "asinh",
+        "atan",
+        "atan2",
+        "atanh",
+        "ceil",
+        "copysign",
+        "cos",
+        "cosh",
+        "degrees",
+        "exp",
+        "fabs",
+        "factorial",
+        "floor",
+        "fmod",
+        "frexp",
+        "fsum",
+        "hypot",
+        "isinf",
+        "isnan",
+        "ldexp",
+        "log",
+        "log10",
+        "log1p",
+        "modf",
+        "pow",
+        "radians",
+        "sin",
+        "sinh",
+        "sqrt",
+        "tan",
+        "tanh",
+        "trunc",
+    ];
+    if MATH.contains(&name) {
+        "math"
+    } else {
+        "builtins"
+    }
+}
+
+/// `pickle`'s refusal of an object holding the interpreter's output stream
+/// (a `Procedure`, `print`): what PyYAML's `represent_object` raises.
+fn unpicklable_stream() -> Form {
+    Form::Refused {
+        class: "TypeError",
+        message: "cannot pickle 'TextIOWrapper' instances".to_owned(),
+    }
+}
+
+/// A function `<function name at 0x…>` of `module`.
+fn function(name: &str, module: &str) -> Arc<PyObject> {
+    PyObject::named(
+        singleton_id("asteval", name),
+        "function",
+        Repr::Addressed {
+            before: format!("<function {name} at "),
+            after: ">".to_owned(),
+        },
+        format!("{module}.{name}"),
+    )
+}
+
+/// The engine object for a Python object with no data form.
+fn object(v: &Py, depth: usize, objs: &mut Objects) -> Arc<PyObject> {
+    match v {
+        Py::Builtin("slot") => objs
+            .slot
+            .get_or_insert_with(crate::expr::eval::slot_function)
+            .clone(),
+        Py::Builtin("type") => function("_type", "asteval.astutils"),
+        Py::Builtin("open") => function("_open", "asteval.astutils"),
+        Py::Builtin("uuid5") => function("_uuid5", "linkml_map.utils.eval_utils"),
+        // `Interpreter._printer`, bound to the interpreter.
+        Py::Builtin("print") => PyObject::other(
+            singleton_id("asteval", "print"),
+            "method",
+            Repr::Addressed {
+                before:
+                    "<bound method Interpreter._printer of <asteval.asteval.Interpreter object at "
+                        .to_owned(),
+                after: ">>".to_owned(),
+            },
+            None,
+            true,
+            unpicklable_stream(),
+        ),
+        Py::Builtin(name) => PyObject::named(
+            singleton_id("builtin", name),
+            "builtin_function_or_method",
+            Repr::Exact(format!("<built-in function {name}>")),
+            format!("{}.{name}", builtin_module(name)),
+        ),
+        Py::Type(name) => PyObject::builtin_class(name),
+        Py::Method(m) => {
+            let id = objs.id(Rc::as_ptr(m) as *const u8 as usize);
+            let receiver = to_value_in(&m.0, depth + 1, objs);
+            PyObject::method_with_id(id, m.1, receiver, &m.0.type_name())
+        }
+        Py::Proc(p) => PyObject::other(
+            objs.id(Rc::as_ptr(p) as *const u8 as usize),
+            "Procedure",
+            Repr::Exact(repr(v)),
+            None,
+            true,
+            unpicklable_stream(),
+        ),
+        // `BaseException.__reduce__`: `(type(self), self.args)`.
+        Py::Exc(e) => PyObject::other(
+            objs.id(Rc::as_ptr(e) as *const u8 as usize),
+            e.class,
+            Repr::Exact(repr(v)),
+            Some(to_str(v)),
+            true,
+            Form::Apply {
+                function: format!("builtins.{}", e.class),
+                args: e
+                    .args
+                    .iter()
+                    .map(|a| to_value_in(a, depth + 1, objs))
+                    .collect(),
+            },
+        ),
+        Py::Iter(it) => {
+            let id = objs.id(Rc::as_ptr(it) as *const u8 as usize);
+            let it = it.borrow();
+            match it.kind {
+                // A dict view: `dict_keys([1, 2])`; pickling refuses it.
+                kind @ ("dict_keys" | "dict_values" | "dict_items") => {
+                    let items = Py::list(it.items.iter().cloned().collect());
+                    PyObject::other(
+                        id,
+                        kind,
+                        Repr::Exact(format!("{kind}({})", repr(&items))),
+                        None,
+                        !it.items.is_empty(),
+                        Form::Refused {
+                            class: "TypeError",
+                            message: format!("cannot pickle '{kind}' object"),
+                        },
+                    )
+                }
+                // PARITY: an iterator reduces to its source and position
+                // (`map(f, iter([1, 2]))`), which the materialised iterator here
+                // no longer has.
+                kind => PyObject::other(
+                    id,
+                    kind,
+                    Repr::Addressed {
+                        before: format!("<{kind} object at "),
+                        after: ">".to_owned(),
+                    },
+                    None,
+                    true,
+                    Form::Unported,
+                ),
+            }
+        }
+        // PARITY: a `range` is a value here; two names for one `range` object
+        // are two objects (no YAML alias).
+        Py::Range(a, b, c) => PyObject::range(fresh_id(), *a, *b, *c),
+        Py::Slice(s) => PyObject::other(
+            objs.id(Rc::as_ptr(s) as *const u8 as usize),
+            "slice",
+            Repr::Exact(repr(v)),
+            None,
+            true,
+            Form::Apply {
+                function: "builtins.slice".to_owned(),
+                args: vec![
+                    to_value_in(&s.0, depth + 1, objs),
+                    to_value_in(&s.1, depth + 1, objs),
+                    to_value_in(&s.2, depth + 1, objs),
+                ],
+            },
+        ),
+        Py::Bytes(b) => PyObject::bytes(b),
+        // PARITY: a `bytearray` or `frozenset` result has no data form; it is an
+        // object, as a function is.
+        Py::ByteArray(_) | Py::FrozenSet(_) => PyObject::other(
+            fresh_id(),
+            if matches!(v, Py::ByteArray(_)) {
+                "bytearray"
+            } else {
+                "frozenset"
+            },
+            Repr::Exact(repr(v)),
+            Some(to_str(v)),
+            v.truthy(),
+            Form::Unported,
+        ),
+        Py::Ellipsis => PyObject::ellipsis(),
+        Py::Ast(kind) => PyObject::other(
+            fresh_id(),
+            kind,
+            Repr::Addressed {
+                before: format!("<ast.{kind} object at "),
+                after: ">".to_owned(),
+            },
+            None,
+            true,
+            Form::Unported,
+        ),
+        Py::Opaque(o) => o.clone(),
+        // Data, converted by `to_value_in`.
+        Py::None
+        | Py::Bool(_)
+        | Py::Int(_)
+        | Py::BigInt(_)
+        | Py::Float(_)
+        | Py::Complex(..)
+        | Py::Str(_)
+        | Py::List(_)
+        | Py::Tuple(_)
+        | Py::Dict(_)
+        | Py::Set(_)
+        | Py::Obj(_)
+        | Py::Proxy(_)
+        | Py::Temporal(_) => PyObject::other(
+            fresh_id(),
+            "object",
+            Repr::Exact(repr(v)),
+            None,
+            v.truthy(),
+            Form::Unported,
+        ),
     }
 }
 
@@ -1116,39 +1460,6 @@ pub(crate) fn frexp(x: f64) -> (f64, i32) {
     }
     let m = f64::from_bits((bits & !(0x7ffu64 << 52)) | (1022u64 << 52));
     (m, exp - 1022)
-}
-
-/// The kind of the first value inside `v` that has no engine [`Value`] form.
-pub(crate) fn unrepresentable_kind(v: &Py, depth: usize) -> Option<&'static str> {
-    if depth > 200 {
-        return None;
-    }
-    match v {
-        Py::Bytes(_) => Some("bytes"),
-        Py::Builtin(_) | Py::Type(_) | Py::Method(_) | Py::Proc(_) => Some("function"),
-        Py::Iter(_) | Py::Range(..) => Some("iterator"),
-        Py::Exc(_) => Some("exception"),
-        Py::Slice(_) => Some("slice"),
-        Py::Ellipsis => Some("ellipsis"),
-        Py::Ast(_) => Some("object"),
-        Py::List(l) => l
-            .borrow()
-            .iter()
-            .find_map(|x| unrepresentable_kind(x, depth + 1)),
-        Py::Tuple(t) => t.iter().find_map(|x| unrepresentable_kind(x, depth + 1)),
-        Py::Set(s) => s
-            .borrow()
-            .iter()
-            .find_map(|x| unrepresentable_kind(x, depth + 1)),
-        Py::Dict(d) => d.borrow().values().find_map(|(k, x)| {
-            unrepresentable_kind(k, depth + 1).or_else(|| unrepresentable_kind(x, depth + 1))
-        }),
-        Py::Obj(o) => o
-            .borrow()
-            .values()
-            .find_map(|x| unrepresentable_kind(x, depth + 1)),
-        _ => None,
-    }
 }
 
 /// A number as `(real, imag)` (an integer beyond the float range is `inf`; a

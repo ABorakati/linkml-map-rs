@@ -1,5 +1,5 @@
 {
   "exit_code": 2,
-  "class": "Error",
+  "class": "ClickException",
   "message": "No such option '--entit'. (Did you mean one of: '--entity', '--no-strict', '--strict'?)"
 }

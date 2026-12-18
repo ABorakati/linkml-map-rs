@@ -3,7 +3,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use super::funcs::{Caller, Kwargs, py_round, sort_items};
+use super::funcs::{Caller, Kwargs, py_round, sort_items, unpack_keywords};
 use super::ops::*;
 use super::value::*;
 use crate::expr::pystr;
@@ -94,6 +94,17 @@ const SET_METHODS: &[&str] = &[
     "union",
     "update",
 ];
+/// `frozenset`'s methods: the set's, less the ones that change it.
+const FROZENSET_METHODS: &[&str] = &[
+    "copy",
+    "difference",
+    "intersection",
+    "isdisjoint",
+    "issubset",
+    "issuperset",
+    "symmetric_difference",
+    "union",
+];
 const TUPLE_METHODS: &[&str] = &["count", "index"];
 const BYTES_METHODS: &[&str] = &["decode", "hex", "startswith", "endswith"];
 const INT_METHODS: &[&str] = &[
@@ -114,8 +125,9 @@ fn table(v: &Py) -> &'static [&'static str] {
         Py::List(_) => LIST_METHODS,
         Py::Dict(_) => DICT_METHODS,
         Py::Set(_) => SET_METHODS,
+        Py::FrozenSet(_) => FROZENSET_METHODS,
         Py::Tuple(_) => TUPLE_METHODS,
-        Py::Bytes(_) => BYTES_METHODS,
+        Py::Bytes(_) | Py::ByteArray(_) => BYTES_METHODS,
         Py::Int(_) | Py::BigInt(_) | Py::Bool(_) => INT_METHODS,
         Py::Float(_) => FLOAT_METHODS,
         Py::Complex(..) => COMPLEX_METHODS,
@@ -229,6 +241,19 @@ fn want_str<'a>(name: &str, v: &'a Py, what: &str) -> PyRes<&'a str> {
     }
 }
 
+/// A `str` argument checked as `PyUnicode_FromObject`'s callers in CPython
+/// 3.12 check it: the message names neither the method nor the argument
+/// (`str.find`, `str.count`, `str.partition`, ...).
+///
+/// PARITY: 3.13's Argument Clinic versions of the search methods name both
+/// ("find() argument 1 must be str, not int").
+fn bare_str(v: &Py) -> PyRes<&str> {
+    match v {
+        Py::Str(s) => Ok(s),
+        other => type_err(format!("must be str, not {}", other.type_name())),
+    }
+}
+
 fn int_of(v: &Py) -> PyRes<i64> {
     match v {
         Py::Int(i) => Ok(*i),
@@ -285,14 +310,20 @@ pub(crate) fn call_method(
     args: Vec<Py>,
     kwargs: Kwargs,
 ) -> PyRes<Py> {
+    if !kwargs.is_empty()
+        && let Some(message) = crate::expr::pymethods::keyword_refusal(&recv.type_name(), name)
+    {
+        return type_err(message);
+    }
     match recv {
         Py::Str(s) => str_method(s, name, args, kwargs),
         Py::List(l) => list_method(c, recv, l, name, args, kwargs),
         Py::Dict(d) => dict_method(recv, d, name, args, kwargs),
-        Py::Set(s) => set_method(s, name, args),
+        Py::Set(s) => set_method(s, name, args, false),
+        Py::FrozenSet(s) => set_method(s, name, args, true),
         Py::Tuple(t) => seq_method(name, t.to_vec(), args),
         Py::Range(..) => seq_method(name, to_vec(recv)?, args),
-        Py::Bytes(b) => bytes_method(b, name, args),
+        Py::Bytes(b) | Py::ByteArray(b) => bytes_method(b, name, args),
         Py::Int(_) | Py::BigInt(_) | Py::Bool(_) | Py::Float(_) | Py::Complex(..) => {
             num_method(recv, name)
         }
@@ -593,10 +624,12 @@ fn list_method(
             Ok(Py::None)
         }
         "sort" => {
-            nargs(name, &args, 0, 0)?;
+            if !args.is_empty() {
+                return type_err("sort() takes no positional arguments");
+            }
             for (k, _) in &kwargs {
                 if k != "key" && k != "reverse" {
-                    return type_err(format!("sort() got an unexpected keyword argument '{k}'"));
+                    return type_err(format!("'{k}' is an invalid keyword argument for sort()"));
                 }
             }
             let items = l.borrow().clone();
@@ -753,7 +786,15 @@ fn type_error(message: String) -> Box<ExcObj> {
     exc("TypeError", message)
 }
 
-fn set_method(s: &Rf<PySet>, name: &str, args: Vec<Py>) -> PyRes<Py> {
+/// A set method on `s`; `frozen` is a `frozenset`, whose new sets are frozensets.
+fn set_method(s: &Rf<PySet>, name: &str, args: Vec<Py>, frozen: bool) -> PyRes<Py> {
+    let wrap = |out: PySet| {
+        if frozen {
+            Py::FrozenSet(rf(out))
+        } else {
+            Py::Set(rf(out))
+        }
+    };
     match name {
         "add" => {
             nargs(name, &args, 1, 1)?;
@@ -764,6 +805,7 @@ fn set_method(s: &Rf<PySet>, name: &str, args: Vec<Py>) -> PyRes<Py> {
             s.borrow_mut().clear();
             Ok(Py::None)
         }
+        "copy" if frozen => Ok(Py::FrozenSet(s.clone())),
         "copy" => Ok(Py::Set(rf(s.borrow().copy()))),
         "discard" | "remove" => {
             nargs(name, &args, 1, 1)?;
@@ -789,7 +831,7 @@ fn set_method(s: &Rf<PySet>, name: &str, args: Vec<Py>) -> PyRes<Py> {
                     SetArg::Items(items) => out.update_items(items).map_err(type_error)?,
                 }
             }
-            Ok(Py::Set(rf(out)))
+            Ok(wrap(out))
         }
         "update" => {
             for a in &args {
@@ -826,7 +868,7 @@ fn set_method(s: &Rf<PySet>, name: &str, args: Vec<Py>) -> PyRes<Py> {
                 *s.borrow_mut() = out;
                 Ok(Py::None)
             } else {
-                Ok(Py::Set(rf(out)))
+                Ok(wrap(out))
             }
         }
         "difference" => {
@@ -854,7 +896,7 @@ fn set_method(s: &Rf<PySet>, name: &str, args: Vec<Py>) -> PyRes<Py> {
                     },
                 }
             }
-            Ok(Py::Set(rf(out.unwrap_or_else(|| s.borrow().copy()))))
+            Ok(wrap(out.unwrap_or_else(|| s.borrow().copy())))
         }
         "difference_update" => {
             for a in &args {
@@ -884,7 +926,7 @@ fn set_method(s: &Rf<PySet>, name: &str, args: Vec<Py>) -> PyRes<Py> {
                 *s.borrow_mut() = out;
                 Ok(Py::None)
             } else {
-                Ok(Py::Set(rf(out)))
+                Ok(wrap(out))
             }
         }
         "isdisjoint" | "issubset" | "issuperset" => {
@@ -925,6 +967,30 @@ fn is_printable(c: char) -> bool {
 }
 
 fn str_method(s: &Arc<str>, name: &'static str, args: Vec<Py>, kwargs: Kwargs) -> PyRes<Py> {
+    // The methods that take keywords bind them as CPython 3.12.3's
+    // `_PyArg_UnpackKeywords` does; the arms below read positions only (an
+    // unset parameter before a set one gets its default).
+    let keywords: Option<(&[&str], Py)> = match name {
+        "split" | "rsplit" => Some((&["sep", "maxsplit"], Py::None)),
+        "splitlines" => Some((&["keepends"], Py::None)),
+        "expandtabs" => Some((&["tabsize"], Py::None)),
+        "encode" => Some((&["encoding", "errors"], Py::str("utf-8"))),
+        _ => None,
+    };
+    let (args, kwargs) = match keywords {
+        Some((params, default)) => {
+            let mut slots = unpack_keywords(name, params, 0, 0, args, &kwargs)?;
+            while slots.last().is_some_and(Option::is_none) {
+                slots.pop();
+            }
+            let args = slots
+                .into_iter()
+                .map(|v| v.unwrap_or_else(|| default.clone()))
+                .collect();
+            (args, Kwargs::new())
+        }
+        None => (args, kwargs),
+    };
     let sv: &str = s;
     let st = |x: String| Ok(Py::str(x));
     match name {
@@ -1074,17 +1140,25 @@ fn str_method(s: &Arc<str>, name: &'static str, args: Vec<Py>, kwargs: Kwargs) -
             st(out)
         }
         "replace" => {
-            nargs(name, &args, 2, 3)?;
+            // PARITY: CPython 3.12's `str.replace` takes no keywords (see
+            // `keyword_refusal`; 3.13 added `count=`) and checks its arity
+            // with `_PyArg_CheckPositional`.
+            if !(2..=3).contains(&args.len()) {
+                return type_err(format!(
+                    "replace expected {} arguments, got {}",
+                    if args.len() < 2 {
+                        "at least 2"
+                    } else {
+                        "at most 3"
+                    },
+                    args.len()
+                ));
+            }
             let old = want_str(name, &args[0], "argument 1")?;
             let new = want_str(name, &args[1], "argument 2")?;
             let count = match args.get(2) {
                 Some(v) => int_of(v)?,
-                None => kwargs
-                    .iter()
-                    .find(|(k, _)| k == "count")
-                    .map(|(_, v)| int_of(v))
-                    .transpose()?
-                    .unwrap_or(-1),
+                None => -1,
             };
             if count < 0 {
                 st(sv.replace(old, new))
@@ -1137,7 +1211,7 @@ fn str_method(s: &Arc<str>, name: &'static str, args: Vec<Py>, kwargs: Kwargs) -
         }
         "find" | "rfind" | "index" | "rindex" => {
             nargs(name, &args, 1, 3)?;
-            let needle: Vec<char> = want_str(name, &args[0], "argument")?.chars().collect();
+            let needle: Vec<char> = bare_str(&args[0])?.chars().collect();
             let hay: Vec<char> = sv.chars().collect();
             let (a, b) = clamp_range(
                 opt_int(args.get(1))?,
@@ -1157,7 +1231,7 @@ fn str_method(s: &Arc<str>, name: &'static str, args: Vec<Py>, kwargs: Kwargs) -
         }
         "count" => {
             nargs(name, &args, 1, 3)?;
-            let needle: Vec<char> = want_str(name, &args[0], "argument")?.chars().collect();
+            let needle: Vec<char> = bare_str(&args[0])?.chars().collect();
             let hay: Vec<char> = sv.chars().collect();
             let (a, b) = clamp_range(
                 opt_int(args.get(1))?,
@@ -1226,7 +1300,7 @@ fn str_method(s: &Arc<str>, name: &'static str, args: Vec<Py>, kwargs: Kwargs) -
         }
         "partition" | "rpartition" => {
             nargs(name, &args, 1, 1)?;
-            let sep = want_str(name, &args[0], "argument")?;
+            let sep = bare_str(&args[0])?;
             if sep.is_empty() {
                 return value_err("empty separator");
             }

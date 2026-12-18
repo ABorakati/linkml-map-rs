@@ -82,7 +82,7 @@ fn write_json(
         Value::Float(f) => out.push_str(&json_float(*f)),
         // simplejson: `TypeError: Object of type complex is not JSON serializable`.
         Value::Complex(_) => {
-            return Err("Object of type complex is not JSON serializable".to_owned());
+            return Err("TypeError: Object of type complex is not JSON serializable".to_owned());
         }
         // simplejson(use_decimal=True) writes `str(Decimal)` as a numeric literal.
         Value::Decimal(d) => out.push_str(&d.to_sci_string()),
@@ -150,13 +150,19 @@ fn write_json(
             out.push('{');
             for (i, (key, member)) in members.enumerate() {
                 write_item_separator(out, i == 0, indent, level + 1);
-                write_json_str(out, &linkml_map_core::value::simplejson_key(key)?);
+                write_json_str(
+                    out,
+                    &linkml_map_core::value::simplejson_key(key)
+                        .map_err(|e| format!("TypeError: {e}"))?,
+                );
                 out.push_str(": ");
                 write_json(out, member, indent, level + 1, skip_null)?;
             }
             write_close(out, '}', indent, level);
         }
-        Value::Set(_) => return Err("Object of type set is not JSON serializable".to_owned()),
+        Value::Set(_) => {
+            return Err("TypeError: Object of type set is not JSON serializable".to_owned());
+        }
         // PARITY: simplejson probes `_asdict`, which `ProxyObject.__getattr__` refuses
         // (`ValueError: No such slot _asdict ...`, corpus case 9bcfde5d19ed).
         Value::Proxy(p) => {
@@ -165,6 +171,16 @@ fn write_json(
                 |e| format!("{}: {}", e.class, e.message),
             ));
         }
+        // simplejson writes `bytes` as its UTF-8 text (`o.decode(encoding)`) and
+        // hands any other object to `default`, which raises.
+        Value::Opaque(o) => match o.as_bytes() {
+            Some(b) => write_json_str(
+                out,
+                linkml_map_core::value::decode_utf8(b)
+                    .map_err(|e| format!("UnicodeDecodeError: {e}"))?,
+            ),
+            None => return Err(o.json_error()),
+        },
     }
     Ok(())
 }
@@ -225,7 +241,9 @@ fn json_float(f: f64) -> String {
 /// render as `True` / `False` and `None` as the empty string.
 ///
 /// # Errors
-/// The `TypeError` of `dumps_json` for a list or dict holding a set.
+/// The `TypeError` of `dumps_json` for a list or dict holding a set or an
+/// object with no data form; and, for a value whose `str()` holds a memory
+/// address (a function), `unrepresentable value` (see [`checked_str`]).
 pub fn tabular_cell(value: &Value) -> Result<String, String> {
     Ok(match value {
         Value::Null => String::new(),
@@ -241,8 +259,42 @@ pub fn tabular_cell(value: &Value) -> Result<String, String> {
         Value::Str(s) => s.clone(),
         Value::List(_) | Value::Map(_) | Value::Dict(_) => dumps_json(value, None, false)?,
         // `str(tuple)` / `str(set)`: not a list or dict, so not JSON.
-        Value::Tuple(_) | Value::Set(_) | Value::Proxy(_) => py_repr(value),
+        Value::Tuple(_) | Value::Set(_) | Value::Proxy(_) | Value::Opaque(_) => checked_str(value)?,
     })
+}
+
+/// Python `str(value)` where it is the same in every run.
+///
+/// # Errors
+/// PARITY: `unrepresentable value: a Python <type>` when the text holds an
+/// object's memory address (CPython's `id()`), as the `str()` of a function or
+/// bound method does, which no port reproduces.
+pub fn checked_str(value: &Value) -> Result<String, String> {
+    fn address(v: &Value, top: bool) -> Option<&'static str> {
+        match v {
+            Value::Opaque(o) => {
+                let text = if top {
+                    o.str_checked()
+                } else {
+                    o.repr_checked()
+                };
+                text.is_none().then(|| o.type_name())
+            }
+            Value::List(items) | Value::Tuple(items) => {
+                items.iter().find_map(|x| address(x, false))
+            }
+            Value::Map(m) => m.values().find_map(|x| address(x, false)),
+            Value::Dict(d) => d
+                .iter()
+                .find_map(|(k, x)| address(k, false).or_else(|| address(x, false))),
+            Value::Set(s) => s.iter().find_map(|x| address(x, false)),
+            _ => None,
+        }
+    }
+    match address(value, true) {
+        Some(type_name) => Err(format!("unrepresentable value: a Python {type_name}")),
+        None => Ok(py_str(value)),
+    }
 }
 
 /// Python `str(value)`: scalars as printed, containers as their `repr`.
@@ -251,6 +303,7 @@ pub fn py_str(value: &Value) -> String {
         Value::Str(s) => s.clone(),
         Value::Decimal(d) => d.to_sci_string(),
         Value::Temporal(t) => t.to_string(),
+        Value::Opaque(o) => o.str_lossy(),
         other => py_repr(other),
     }
 }
@@ -305,6 +358,8 @@ pub fn py_repr(value: &Value) -> String {
                 .collect();
             format!("{{{}}}", inner.join(", "))
         }
+        // An address in it is made up (see `checked_str`).
+        Value::Opaque(o) => o.repr_lossy(),
     }
 }
 
@@ -353,7 +408,8 @@ pub fn strip_nulls(value: &Value) -> Value {
         | Value::Str(_)
         | Value::Tuple(_)
         | Value::Set(_)
-        | Value::Proxy(_)) => scalar.clone(),
+        | Value::Proxy(_)
+        | Value::Opaque(_)) => scalar.clone(),
     }
 }
 
@@ -391,7 +447,8 @@ pub fn strip_empty(value: &Value) -> Value {
         | Value::Str(_)
         | Value::Tuple(_)
         | Value::Set(_)
-        | Value::Proxy(_)) => scalar.clone(),
+        | Value::Proxy(_)
+        | Value::Opaque(_)) => scalar.clone(),
     }
 }
 
@@ -412,7 +469,8 @@ fn is_empty(value: &Value) -> bool {
         | Value::Str(_)
         | Value::Tuple(_)
         | Value::Set(_)
-        | Value::Proxy(_) => false,
+        | Value::Proxy(_)
+        | Value::Opaque(_) => false,
     }
 }
 
@@ -442,6 +500,7 @@ pub fn sort_keys(value: &Value) -> Value {
         | Value::Tuple(_)
         | Value::Set(_)
         | Value::Proxy(_)
+        | Value::Opaque(_)
         | Value::Dict(_)) => scalar.clone(),
     }
 }
@@ -504,7 +563,8 @@ fn flatten_value<'a>(
         | Value::List(_)
         | Value::Tuple(_)
         | Value::Set(_)
-        | Value::Proxy(_)) => {
+        | Value::Proxy(_)
+        | Value::Opaque(_)) => {
             flat.insert(flat_key, leaf);
         }
     }
@@ -575,6 +635,36 @@ mod tests {
         assert_eq!(
             dumps_json(&Value::Float(f64::NEG_INFINITY), None, false).unwrap(),
             "-Infinity"
+        );
+    }
+
+    /// simplejson's refusals are `TypeError`s, so the CLI's last line reads
+    /// `Error: TypeError: <str(exc)>` as upstream's traceback does.
+    #[test]
+    fn dumps_json_refusals_name_type_error() {
+        use linkml_map_core::pynum::complex::Complex64;
+        use linkml_map_core::value::{PyDict, PyObject};
+        let complex = Value::Complex(Box::new(Complex64::new(1.0, 2.0)));
+        assert_eq!(
+            dumps_json(&complex, None, false).unwrap_err(),
+            "TypeError: Object of type complex is not JSON serializable"
+        );
+        let set = linkml_map_core::value::set_value(Default::default());
+        assert_eq!(
+            dumps_json(&set, None, false).unwrap_err(),
+            "TypeError: Object of type set is not JSON serializable"
+        );
+        let mut d = PyDict::new();
+        d.insert(Value::Tuple(vec![Value::Int(1)]), Value::Int(2))
+            .unwrap();
+        assert_eq!(
+            dumps_json(&Value::Dict(Box::new(d)), None, false).unwrap_err(),
+            "TypeError: keys must be str, int, float, bool or None, not tuple"
+        );
+        let method = Value::Opaque(PyObject::method("count", Value::List(vec![]), "list"));
+        assert_eq!(
+            dumps_json(&method, None, false).unwrap_err(),
+            "TypeError: Object of type builtin_function_or_method is not JSON serializable"
         );
     }
 

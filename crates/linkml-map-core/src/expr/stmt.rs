@@ -208,7 +208,7 @@ impl Program {
             Some(row) => asteval::src_from_value(&Value::Proxy(Box::new(row.context_object()))),
             None => asteval::build_src(vars.iter(), self.0.src_attrs.as_deref()),
         };
-        self.run(src, slot_values, raise_undefined)
+        self.run(src, slot_values, slot_function(vars), raise_undefined)
     }
 
     /// As [`Program::eval_vars`] with the source object given as a value (the
@@ -224,29 +224,34 @@ impl Program {
             _ => None,
         };
         // The enum path hands `src` over as the plain source object (a dict).
-        self.run(asteval::src_from_value(src), slots, raise_undefined)
+        self.run(asteval::src_from_value(src), slots, None, raise_undefined)
     }
 
     fn run(
         &self,
         src: asteval::PySrc,
         slot_values: Option<&indexmap::IndexMap<String, Value>>,
+        slot_function: Option<&std::sync::Arc<crate::value::PyObject>>,
         raise_undefined: bool,
     ) -> ExprResult<Value> {
         let Ok(parsed) = &self.0.compiled else {
             // asteval swallows the SyntaxError: `target` stays None.
             return Ok(Value::Null);
         };
-        match asteval::execute(parsed, &self.0.text, src, slot_values, raise_undefined) {
+        match asteval::execute(
+            parsed,
+            &self.0.text,
+            src,
+            slot_values,
+            slot_function,
+            raise_undefined,
+        ) {
             Ok(v) => Ok(v),
             Err(asteval::ExecError::Undefined { name, message }) => {
                 let _ = name;
                 Err(ExprError::Eval(message))
             }
             Err(asteval::ExecError::Uncaught(m)) => Err(ExprError::Uncaught(m)),
-            // A result Python builds but `Value` cannot hold (bytes, a function)
-            // is no error upstream: do not turn it into an unset `target`.
-            Err(asteval::ExecError::Unrepresentable(what)) => Err(ExprError::unrepresentable(what)),
         }
     }
 
@@ -626,6 +631,14 @@ fn split_assignment(text: &str) -> Option<(&str, &str)> {
         i += 1;
     }
     None
+}
+
+/// The row's `slot` function the engine bound (see [`super::eval::slot_function`]).
+fn slot_function(vars: &Bindings) -> Option<&std::sync::Arc<crate::value::PyObject>> {
+    match vars.get(super::eval::SLOT_FUNCTION) {
+        Some(Value::Opaque(o)) => Some(o),
+        _ => None,
+    }
 }
 
 #[cfg(test)]

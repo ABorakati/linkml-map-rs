@@ -321,7 +321,7 @@ fn single_object_input_is_parsed_and_indexed_before_the_derived_spec() {
         err.trim_end()
             .lines()
             .last()
-            .is_some_and(|line| line.starts_with("Error: JSONDecodeError: ")),
+            .is_some_and(|line| line.starts_with("Error: json.decoder.JSONDecodeError: ")),
         "{err}"
     );
     fails_with(

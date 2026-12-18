@@ -2,7 +2,7 @@
 //!
 //! Produces a flat token stream consumed by the Pratt parser in
 //! [`crate::expr::parser`]. The grammar is the Python expression grammar
-//! CPython 3.13's tokenizer accepts: the lexer follows `Parser/tokenizer.c`
+//! CPython 3.12.3's tokenizer accepts: the lexer follows `Parser/tokenizer.c`
 //! closely (numeric literal forms, string prefixes, escapes, f-strings per PEP
 //! 701) so that an expression that parses upstream lexes here, and one that does
 //! not is refused, even when the offending part would never be evaluated.
@@ -1101,7 +1101,7 @@ fn number_token(text: &str, is_float: bool) -> ExprResult<Token> {
 
 #[cfg(test)]
 mod tests {
-    //! Cases checked against CPython 3.13's tokenizer/`ast.parse`.
+    //! Cases checked against CPython 3.12.3's tokenizer/`ast.parse`.
 
     use super::*;
 
@@ -1152,7 +1152,7 @@ mod tests {
 
     #[test]
     fn a_number_may_run_into_a_keyword() {
-        // CPython 3.13 accepts `1if 1else 2` (with a warning).
+        // CPython 3.12.3 accepts `1if 1else 2` (with a SyntaxWarning).
         let tokens = lex("1if 1else 2").unwrap();
         assert_eq!(tokens[0], Token::Int(1));
         assert_eq!(tokens[1], Token::Name("if".into()));

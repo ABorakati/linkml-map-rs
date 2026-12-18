@@ -33,8 +33,13 @@ pub enum PyKey {
     /// A complex number with a non-zero imaginary part (the bits of both
     /// parts, a zero of either sign as `0.0`); one without is its real part.
     Complex(u64, u64),
-    /// An object that hashes by identity (a `ProxyObject`).
+    /// An object that hashes by identity (a `ProxyObject`, a function).
     Object(u64),
+    /// `bytes`: never equal to a `str`.
+    Bytes(Vec<u8>),
+    /// An object that compares by value (a `range`, a `slice`, a bound
+    /// method): its type and what `==` compares.
+    Opaque(&'static str, Box<PyKey>),
 }
 
 /// `TypeError: unhashable type: '...'`.
@@ -60,6 +65,7 @@ impl Value {
             Value::Tuple(_) => "tuple",
             Value::Set(_) => "set",
             Value::Proxy(_) => "ProxyObject",
+            Value::Opaque(o) => o.type_name(),
         }
     }
 
@@ -98,6 +104,7 @@ impl Value {
             // PARITY: `ProxyObject` (linkml_runtime/index/object_index.py) hashes and compares by
             // identity.
             Value::Proxy(p) => PyKey::Object(p.identity()),
+            Value::Opaque(o) => o.py_key()?,
             other => return Err(unhashable(other)),
         })
     }
@@ -133,6 +140,11 @@ impl Value {
             }
             // By address.
             Value::Proxy(_) => None,
+            // Randomised (`bytes`) or by address; a `slice` of unhashable bounds raises.
+            Value::Opaque(o) => {
+                o.py_key()?;
+                None
+            }
             other => return Err(unhashable(other)),
         })
     }
@@ -378,7 +390,8 @@ impl Value {
             | Value::Str(_)
             | Value::Decimal(_)
             | Value::Temporal(_)
-            | Value::Proxy(_) => self,
+            | Value::Proxy(_)
+            | Value::Opaque(_) => self,
             Value::List(mut items) => {
                 items
                     .iter_mut()

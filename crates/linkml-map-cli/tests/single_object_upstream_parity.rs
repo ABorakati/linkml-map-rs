@@ -237,7 +237,7 @@ fn text_neither_parser_reads_is_a_json_decode_error() {
         let stderr = case.fails_without_output(&input, &["-f", "json"]);
         assert_eq!(
             stderr.lines().last(),
-            Some(format!("Error: JSONDecodeError: {want}").as_str()),
+            Some(format!("Error: json.decoder.JSONDecodeError: {want}").as_str()),
             "{stderr}"
         );
     }
@@ -437,7 +437,7 @@ fn jsonl_input_is_single_object_input() {
     for format in ["yaml", "jsonl"] {
         let stderr = case.fails_without_output(&two, &["-f", format]);
         assert!(
-            stderr.contains("Error: JSONDecodeError: Extra data: line 2 column 1 (char 23)"),
+            stderr.contains("Error: json.decoder.JSONDecodeError: Extra data: line 2 column 1 (char 23)"),
             "{stderr}"
         );
     }

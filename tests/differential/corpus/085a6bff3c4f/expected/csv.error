@@ -1,5 +1,5 @@
 {
   "exit_code": 1,
-  "class": "TransformationError",
+  "class": "linkml_map.transformer.errors.TransformationError",
   "message": "Sorry, Yield is not available in this evaluator; class_derivation=Person (from Person); slot_derivation=name"
 }
