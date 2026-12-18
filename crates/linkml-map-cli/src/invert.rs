@@ -52,6 +52,11 @@ pub fn run_invert(opts: &InvertOptions) -> Result<String, String> {
     // `normalize_spec` expands the short key/value forms first, which raises for a falsy
     // scalar value (`check_keyval_mappings`), as `map-data`'s loader does.
     linkml_map_core::datamodel::check_keyval_mappings(&obj)?;
+    // `ReferenceValidator` then checks `publication_date` and shapes the `Agent` lists, which
+    // can raise, as `map-data`'s loader does.
+    linkml_map_core::datamodel::reference_validate_publication_date(&mut obj)
+        .map_err(|e| format!("TypeError: {e}"))?;
+    linkml_map_core::datamodel::reference_validate_agents(&mut obj)?;
     // `normalize_spec` scans the merged spec first (`tr.spec_messages`) and raises for its
     // errors (spec_normalizer.py L83-86).
     let scan = check_deprecated_fields(&obj);
@@ -73,17 +78,19 @@ pub fn run_invert(opts: &InvertOptions) -> Result<String, String> {
     // As `load_transform_specs_scanned`: pydantic's `ValidationError`, unless the
     // model's own validator raised first (`NotImplementedError: List of Lists`), whose text
     // serde already carries.
-    let spec: TransformationSpecification = serde_json::from_value(obj.clone()).map_err(|e| {
-        match linkml_map_core::datamodel::pydantic_validation_error(&obj) {
-            Some(text) => format!("pydantic_core._pydantic_core.ValidationError: {text}"),
-            None => e.to_string(),
-        }
-    })?;
+    // pydantic also rejects some specs serde takes (a list field's `null`, as `[None]`).
+    if let Some(text) = linkml_map_core::datamodel::pydantic_validation_error(&obj) {
+        return Err(format!(
+            "pydantic_core._pydantic_core.ValidationError: {text}"
+        ));
+    }
+    let spec: TransformationSpecification =
+        serde_json::from_value(obj.clone()).map_err(|e| e.to_string())?;
 
     // `_pre_flight_validate(tr, source_schema=schema)`, before `SchemaView(schema)`. Its
     // validator induces the slots of every source class the spec reads, which can raise before
     // any finding is printed (`preflight_source_classes`).
-    let loaded = linkml_map_pipeline::check_schema_readable(Path::new(&opts.schema))
+    let loaded = linkml_map_pipeline::check_schema_loadable(Path::new(&opts.schema))
         .map_err(|e| e.to_string())
         .and_then(|()| {
             SchemaView::from_path(Path::new(&opts.schema)).map_err(|e| format!("Exception: {e}"))

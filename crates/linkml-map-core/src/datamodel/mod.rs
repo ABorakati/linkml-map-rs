@@ -13,7 +13,10 @@ mod rust_extensions;
 
 pub use pydantic::validation_error as pydantic_validation_error;
 // gate:internal — spec loading, not part of the binding-consumed surface.
-pub use pydantic::{datetime_json, publication_date_rejected, reference_validate_publication_date};
+pub use pydantic::{
+    datetime_json, publication_date_rejected, reference_validate_agents,
+    reference_validate_publication_date,
+};
 
 pub use rust_extensions::mark_rust_extension_fields;
 
@@ -1215,10 +1218,16 @@ fn expand_list_forms(root: &mut serde_json::Value) {
 /// name. Smart-mode union validation keeps the members that accept the entry and, when several
 /// set the same fields, the first of them: an entry with only `id` / `name` is a `Person`, one
 /// with `url` an `Organization`, one with `version` a `Software`. `None` when no member accepts
-/// its fields; the entry is then left as it is, for validation to reject.
+/// it (a field it lacks, no string `id`, or a value that is neither a string nor `None`); the
+/// entry is then left as it is, for validation to reject as pydantic does, every member's errors.
 fn agent_type_for_fields(
     agent: &serde_json::Map<String, serde_json::Value>,
 ) -> Option<&'static str> {
+    if !agent.get("id").is_some_and(serde_json::Value::is_string)
+        || !agent.values().all(|v| v.is_string() || v.is_null())
+    {
+        return None;
+    }
     const MEMBERS: [(&str, [&str; 2]); 3] = [
         ("Person", ["orcid", "affiliation"]),
         ("Organization", ["ror_id", "url"]),

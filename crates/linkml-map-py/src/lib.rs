@@ -363,7 +363,7 @@ fn value_to_bound<'py>(py: Python<'py>, val: &Value) -> PyResult<Bound<'py, PyAn
             }
             dict.into_any()
         }
-        // The engine refuses a proxy in a target object, so none is returned.
+        // A proxy (an expression's `{boss}` over indexed input) has no Python value here.
         Value::Proxy(p) => {
             return Err(PyValueError::new_err(
                 p.getattr("_asdict").err().map_or_else(
@@ -518,22 +518,18 @@ fn schema_to_json_str(py: Python<'_>, sv: &Bound<'_, PyAny>) -> PyResult<String>
 fn spec_to_json_value(py: Python<'_>, spec: &Bound<'_, PyAny>) -> PyResult<serde_json::Value> {
     if let Some(path) = fspath(spec)? {
         let content = read_text(&path, "spec")?;
-        return serde_yaml_ng::from_str(&content)
-            .map_err(|e| PyValueError::new_err(format!("Failed to parse spec: {e}")));
+        return safe_load_spec(&content, Some(&path), "Failed to parse spec");
     }
 
     if spec.is_instance_of::<PyString>() {
         let s: String = spec.extract()?;
         let path = std::path::Path::new(&s);
-        let content = if path.exists() && path.is_file() {
-            std::fs::read_to_string(path)
-                .map_err(|e| PyValueError::new_err(format!("Cannot read spec file '{s}': {e}")))?
-        } else {
-            s
-        };
-        let val: serde_json::Value = serde_yaml_ng::from_str(&content)
-            .map_err(|e| PyValueError::new_err(format!("Failed to parse spec: {e}")))?;
-        return Ok(val);
+        if path.exists() && path.is_file() {
+            let content = std::fs::read_to_string(path)
+                .map_err(|e| PyValueError::new_err(format!("Cannot read spec file '{s}': {e}")))?;
+            return safe_load_spec(&content, Some(&s), "Failed to parse spec");
+        }
+        return safe_load_spec(&s, None, "Failed to parse spec");
     }
 
     if spec.is_instance_of::<PyDict>() {
@@ -550,6 +546,26 @@ fn spec_to_json_value(py: Python<'_>, spec: &Bound<'_, PyAny>) -> PyResult<serde
 
 // ── Schema / spec loading ─────────────────────────────────────────────────────
 
+/// `yaml.safe_load` of a spec, as upstream loads one: of the open file `path`, else of a
+/// string. Its failure is a `ValueError` carrying PyYAML's `Type: str(exc)` after `context`.
+///
+/// PARITY: the PyYAML port (YAML 1.1 scalars, PyYAML's error texts and marks), as the CLI's
+/// spec loader (`spec_merge.load_spec_file`) uses.
+fn safe_load_spec(text: &str, path: Option<&str>, context: &str) -> PyResult<serde_json::Value> {
+    use linkml_map_core::pyyaml::{YamlSource, safe_load};
+    let loaded = match path {
+        // `open()` in text mode: universal newlines.
+        Some(name) => safe_load(
+            &text.replace("\r\n", "\n").replace('\r', "\n"),
+            YamlSource::Stream(name),
+        ),
+        None => safe_load(text, YamlSource::Str),
+    };
+    loaded
+        .map(|value| serde_json::Value::from(&value))
+        .map_err(|e| PyValueError::new_err(format!("{context}: {e}")))
+}
+
 fn load_spec(spec_path: &str) -> PyResult<TransformationSpecification> {
     parse_spec_yaml(&read_text(spec_path, "spec")?)
 }
@@ -557,8 +573,7 @@ fn load_spec(spec_path: &str) -> PyResult<TransformationSpecification> {
 /// Parse a transform spec from a YAML string (the in-memory entry point used by
 /// the `linkml_map`-compatible shim, which dumps spec objects to YAML).
 fn parse_spec_yaml(yaml_str: &str) -> PyResult<TransformationSpecification> {
-    let mut obj: serde_json::Value = serde_yaml_ng::from_str(yaml_str)
-        .map_err(|e| PyValueError::new_err(format!("Failed to parse YAML spec: {e}")))?;
+    let mut obj = safe_load_spec(yaml_str, None, "Failed to parse YAML spec")?;
     linkml_map_core::datamodel::normalise_spec_json(&mut obj);
     serde_json::from_value(obj)
         .map_err(|e| PyValueError::new_err(format!("Failed to parse spec: {e}")))
@@ -1337,8 +1352,11 @@ fn load_specification(py: Python<'_>, spec: &Bound<'_, PyAny>) -> PyResult<PyObj
         dict_to_json_value(py, spec)?
     } else {
         let path = PathArg::extract_bound(spec)?.0;
-        serde_yaml_ng::from_str(&read_text(&path, "spec")?)
-            .map_err(|e| PyValueError::new_err(format!("Failed to parse spec: {e}")))?
+        safe_load_spec(
+            &read_text(&path, "spec")?,
+            Some(&path),
+            "Failed to parse spec",
+        )?
     };
     linkml_map_core::datamodel::normalise_spec_json(&mut value);
     serde_json::from_value::<TransformationSpecification>(value.clone())
@@ -1357,6 +1375,10 @@ fn load_specification(py: Python<'_>, spec: &Bound<'_, PyAny>) -> PyResult<PyObj
 /// `linkml_map_rs` Python package (`python/linkml_map_rs/__init__.py`).
 #[pymodule]
 fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    // The schema loaders of `linkml-map-core` report libyaml's errors, as linkml-runtime does.
+    linkml_map_core::schema::imports::set_schema_yaml_check(
+        linkml_map_schemaview::schema_yaml_error,
+    );
     m.add_class::<PyTransformer>()?;
     m.add_class::<PyValidationMessage>()?;
     m.add_function(wrap_pyfunction!(transform_object, m)?)?;

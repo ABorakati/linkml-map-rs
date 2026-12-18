@@ -337,6 +337,9 @@ pub fn exception_class(message: &str) -> Option<&'static str> {
     if message == REMOTE_DISCONNECTED {
         return Some("http.client.RemoteDisconnected");
     }
+    if message.starts_with("IncompleteRead(") {
+        return Some("http.client.IncompleteRead");
+    }
     if message.starts_with("could not determine a constructor for the tag ") {
         return Some("yaml.constructor.ConstructorError");
     }
@@ -411,6 +414,26 @@ fn url_join(base: &str, relative: &str) -> String {
     format!("{head}{}", segments.join("/"))
 }
 
+/// What linkml-runtime's schema loader (`yaml.load(text, DupCheckYamlLoader)`, a libyaml
+/// `CSafeLoader`) raises for a document named `name`, as `Type: str(exc)`; `None` when it
+/// loads. The libyaml port lives in `linkml-map-schemaview`, which registers it here.
+pub type SchemaYamlCheck = fn(&str, &str) -> Option<String>;
+
+static SCHEMA_YAML_CHECK: std::sync::OnceLock<SchemaYamlCheck> = std::sync::OnceLock::new();
+
+/// Register the [`SchemaYamlCheck`] the schema loaders of this crate run (the first
+/// registration wins).
+// gate:internal — wiring for the CLI and bindings, not part of the binding-consumed surface.
+pub fn set_schema_yaml_check(check: SchemaYamlCheck) {
+    let _ = SCHEMA_YAML_CHECK.set(check);
+}
+
+/// The registered [`SchemaYamlCheck`]'s verdict on `text`; `None` when none is registered.
+// gate:internal — import resolution helper.
+pub fn schema_yaml_error(text: &str, name: &str) -> Option<String> {
+    SCHEMA_YAML_CHECK.get().and_then(|check| check(text, name))
+}
+
 /// What loading a [`SchemaSource::Data`] import raises: `hbreader` hands the string itself to
 /// `YAMLLoader` as the document.
 ///
@@ -419,9 +442,14 @@ fn url_join(base: &str, relative: &str) -> String {
 /// (`ValueError: Unexpected type <text>`, `loaders/loader_root.py` `_construct_target_class`),
 /// an empty document after a leading `#` (`Loader.load`'s `ValueError: Result is not an
 /// instance of BaseModel or YAMLRoot: <class 'NoneType'>`), or a YAML error (a quoted scalar,
-/// alias, anchor or tag), whose text is PyYAML's and differs here.
+/// alias, anchor or tag), whose text is libyaml's: the registered [`SchemaYamlCheck`]'s, as
+/// `Type: str(exc)` (`hbreader` wraps the string in an unnamed `StringIO`, so the marks name
+/// `<file>`).
 // gate:internal — import resolution helper.
 pub fn inline_data_error(text: &str) -> String {
+    if let Some(error) = schema_yaml_error(text, "<file>") {
+        return error;
+    }
     match serde_yaml_ng::from_str::<serde_yaml_ng::Value>(text) {
         Ok(serde_yaml_ng::Value::String(s)) => format!("Unexpected type {s}"),
         Ok(serde_yaml_ng::Value::Null) => {
@@ -433,7 +461,7 @@ pub fn inline_data_error(text: &str) -> String {
         ),
         // Unreachable for a valid `URIorCURIE`, which has no `: ` to start a mapping.
         Ok(other) => format!("Unexpected type {other:?}"),
-        // PARITY (divergence): PyYAML's scanner and parser messages are not reproduced.
+        // Without a registered check, libyaml's scanner and parser messages are not reproduced.
         Err(e) => format!("while parsing {text:?}: {e}"),
     }
 }
@@ -533,12 +561,44 @@ pub fn fetch_url(url: &str) -> Result<Fetched, String> {
     if !(200..300).contains(&status) {
         return Err(format!("HTTP Error {status}: {final_url}"));
     }
-    let bytes = response
-        .body_mut()
-        .with_config()
-        .limit(u64::MAX)
-        .read_to_vec()
-        .map_err(|e| format!("<urlopen error {}>", url_error_reason(&e)))?;
+    let header = |name: &str| {
+        response
+            .headers()
+            .get(name)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_owned)
+    };
+    let chunked = header("transfer-encoding").is_some_and(|v| v.eq_ignore_ascii_case("chunked"));
+    let content_length = header("content-length").and_then(|v| v.trim().parse::<u64>().ok());
+    let mut bytes = Vec::new();
+    let mut reader = response.body_mut().with_config().limit(u64::MAX).reader();
+    let mut buf = [0u8; 8192];
+    loop {
+        match std::io::Read::read(&mut reader, &mut buf) {
+            Ok(0) => break,
+            Ok(n) => bytes.extend_from_slice(&buf[..n]),
+            Err(e) => match content_length.filter(|_| !chunked) {
+                // PARITY: `hbreader._auto_decode` reads 4 bytes (`read(4)`, which returns what
+                // it gets) and then the rest (`read()`, whose `_safe_read` raises
+                // `IncompleteRead` for a body shorter than its `Content-Length`;
+                // http/client.py L466-478, L631-643). A body cut within its first 4 bytes is
+                // taken as it is.
+                Some(_) if bytes.len() < 4 => break,
+                Some(length) => {
+                    let got = bytes.len() as u64;
+                    return Err(format!(
+                        "IncompleteRead({} bytes read, {} more expected)",
+                        got - 4,
+                        length.saturating_sub(got)
+                    ));
+                }
+                None => {
+                    let e = ureq::Error::Io(e);
+                    return Err(format!("<urlopen error {}>", url_error_reason(&e)));
+                }
+            },
+        }
+    }
     // `_auto_decode`: UTF-8 unless a BOM says otherwise (`json.detect_encoding`).
     let text = String::from_utf8(bytes).map_err(|e| e.to_string())?;
     let text = match text.strip_prefix('\u{feff}') {

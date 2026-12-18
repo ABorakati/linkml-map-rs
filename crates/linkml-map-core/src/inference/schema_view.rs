@@ -87,6 +87,14 @@ fn read_schema_file(path: &str) -> MetamodelResult<String> {
 /// `YAMLLoader().load(path, target_class=SchemaDefinition)` followed by
 /// `source_file` bookkeeping.
 fn load_schema_text(text: &str, source_file: Option<&str>) -> MetamodelResult<Shared<Object>> {
+    // PARITY: a document libyaml rejects fails with its error (`Type: str(exc)`), the stream
+    // named after the file (`os.path.relpath(source_file, base_path)`).
+    if let Some(path) = source_file {
+        let name = path.rsplit('/').next().unwrap_or(path);
+        if let Some(error) = imports::schema_yaml_error(text, name) {
+            return Err(super::metamodel::MetamodelError(error));
+        }
+    }
     let value = parse_yaml(text)?;
     let Value::Map(map) = value else {
         return err("schema YAML must be a mapping");

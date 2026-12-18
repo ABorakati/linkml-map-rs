@@ -157,6 +157,47 @@ fn strict_mode_enabled() -> bool {
     STRICT_MODE.with(|m| m.get())
 }
 
+/// The names an evaluator has already warned about as unbound: upstream's
+/// `LinkMLEvaluator._warned_unbound`, shared by every row of a transformer
+/// (`ObjectTransformer._warned_unbound_names`).
+pub type WarnedUnbound = crate::log_capture::OnceSet;
+
+thread_local! {
+    /// The [`WarnedUnbound`] set of the evaluation in progress (see [`with_warned_unbound`]).
+    static WARNED_UNBOUND: RefCell<Option<Arc<WarnedUnbound>>> = const { RefCell::new(None) };
+}
+
+/// Run `f` with `warned` as the set that dedupes the unbound-name warning, restoring the
+/// prior one afterwards (nesting-safe).
+pub(crate) fn with_warned_unbound<T>(warned: &Arc<WarnedUnbound>, f: impl FnOnce() -> T) -> T {
+    let prev = WARNED_UNBOUND.with(|w| w.replace(Some(Arc::clone(warned))));
+    let out = f();
+    WARNED_UNBOUND.with(|w| *w.borrow_mut() = prev);
+    out
+}
+
+/// Run `f` with a set of its own when none is installed: an evaluator built without the
+/// transformer's set dedupes the warning within one evaluation only (`eval_utils.py` L644,
+/// L939).
+pub(crate) fn with_warned_unbound_scope<T>(f: impl FnOnce() -> T) -> T {
+    if WARNED_UNBOUND.with(|w| w.borrow().is_some()) {
+        return f();
+    }
+    with_warned_unbound(&Arc::default(), f)
+}
+
+/// Log the lax evaluator's warning for an unbound `name`, once per name and set.
+///
+/// PARITY: `eval_utils.LinkMLEvaluator._eval_name` (L715-726): `logger.warning("%s Returning
+/// None (run in strict mode to surface as an error).", msg)` the first time a name is met.
+fn warn_unbound(name: &str, message: &str) {
+    let message = format!("{message} Returning None (run in strict mode to surface as an error).");
+    match WARNED_UNBOUND.with(|w| w.borrow().clone()) {
+        Some(seen) => crate::log_capture::warn_once(&seen, name, message),
+        None => warn!("{message}"),
+    }
+}
+
 thread_local! {
     /// The slots the source class declares, for the evaluation in progress.
     ///
@@ -289,18 +330,19 @@ fn resolve_name(name: &str, vars: &Bindings) -> ExprResult<Value> {
         // which has no `Value`.
         None if is_function_name(name) => Err(ExprError::unrepresentable("function")),
         None => {
+            let message = format!(
+                "Expression references '{name}' which is not a slot on the source \
+                 class. Typo or stale reference?"
+            );
             if strict_mode_enabled() {
                 // PARITY: utils/eval_utils.py::RestrictedEvaluator._eval_name re-raises
                 // simpleeval's `NameNotDefined` as this `NameError` in strict mode.
-                let message = format!(
-                    "Expression references '{name}' which is not a slot on the source \
-                     class. Typo or stale reference?"
-                );
                 Err(ExprError::Undefined {
                     name: name.to_string(),
                     message,
                 })
             } else {
+                warn_unbound(name, &message);
                 Ok(Value::Null)
             }
         }
@@ -1060,8 +1102,12 @@ fn eval_single_compare(op: CmpOp, left: &Value, right: &Value) -> ExprResult<Val
                         (Some(a), Some(b)) => {
                             ordering_compare(op, &Value::Float(a), &Value::Float(b))
                         }
-                        // Non-numeric operands: warn + None (mirrors Python).
-                        _ => Ok(Value::Null),
+                        // Non-numeric operands: warn + None (mirrors Python). The
+                        // operator `_null_propagating` names is the `_coercing` wrapper.
+                        _ => {
+                            warn_non_numeric("wrapper", left, right);
+                            Ok(Value::Null)
+                        }
                     }
                 }
             }
@@ -1087,7 +1133,8 @@ fn eval_single_compare(op: CmpOp, left: &Value, right: &Value) -> ExprResult<Val
                     if retry_numeric(left).is_some() && retry_numeric(right).is_some() {
                         Err(e)
                     } else {
-                        warn_non_numeric(cmp_symbol(op), left, right);
+                        // simpleeval's `In` / `NotIn` operators are lambdas.
+                        warn_non_numeric("<lambda>", left, right);
                         Ok(Value::Null)
                     }
                 }
@@ -1307,9 +1354,16 @@ fn maybe_coerce_arithmetic(left: &Value, right: &Value) -> (Value, Value) {
 }
 
 /// Log that an operator got a non-numeric operand and is returning None.
-/// Mirrors Python `_warn_non_numeric`.
+///
+/// PARITY: `eval_utils._warn_non_numeric` (L502-504): `logger.warning("Non-numeric operand in
+/// %s: %r, %r; returning None", op.__name__, left, right)`, `op` being the operator function
+/// the null-propagating wrapper holds (see [`binop_name`]).
 fn warn_non_numeric(op_name: &str, left: &Value, right: &Value) {
-    warn!("Non-numeric operand in {op_name}: {left:?}, {right:?}; returning None");
+    warn!(
+        "Non-numeric operand in {op_name}: {}, {}; returning None",
+        py_repr(left),
+        py_repr(right)
+    );
 }
 
 // --- binary arithmetic / bitwise (null-propagating with numeric retry) ---
@@ -1419,21 +1473,28 @@ pub(super) fn binop_symbol(op: BinOp) -> &'static str {
 }
 
 /// Human-readable name for a binary operator, used in warning messages.
+/// The `__name__` of the operator function `simpleeval.EvalWithCompoundTypes.operators` maps
+/// `op` to, which `_null_propagating_arithmetic` hands `_warn_non_numeric`.
+///
+/// PARITY: simpleeval's `DEFAULT_OPERATORS`: its own `safe_add`, `safe_mult`, `safe_power`,
+/// `safe_lshift` and `safe_rshift`, and the `operator` module's functions for the rest.
+/// `@` has no operator there (simpleeval raises `OperatorNotDefined` before any wrapper runs);
+/// its name here is `operator.matmul`'s.
 fn binop_name(op: BinOp) -> &'static str {
     use BinOp::*;
     match op {
-        Add => "add",
+        Add => "safe_add",
         Sub => "sub",
-        Mul => "mul",
-        Div => "div",
+        Mul => "safe_mult",
+        Div => "truediv",
         FloorDiv => "floordiv",
         Mod => "mod",
-        Pow => "pow",
-        LShift => "lshift",
-        RShift => "rshift",
-        BitAnd => "bitand",
-        BitOr => "bitor",
-        BitXor => "bitxor",
+        Pow => "safe_power",
+        LShift => "safe_lshift",
+        RShift => "safe_rshift",
+        BitAnd => "and_",
+        BitOr => "or_",
+        BitXor => "xor",
         MatMul => "matmul",
     }
 }

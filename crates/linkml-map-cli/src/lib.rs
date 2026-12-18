@@ -166,25 +166,10 @@ pub async fn run_map_data_config_with_options(
         entity: cfg.entity.clone(),
     };
 
-    eprintln!(
-        "linkml-tr-rs map-data: {} -> {} (spec: {})",
-        cfg.input,
-        cfg.output,
-        cfg.specs.join(", ")
-    );
-
-    let stats =
-        linkml_map_pipeline::run_pipeline_with_options(pipeline_cfg, continue_on_error).await?;
-
-    eprintln!(
-        "rows_in={} rows_out={} elapsed={:.3}s throughput={:.0} rows/s",
-        stats.rows_in,
-        stats.rows_out,
-        stats.elapsed.as_secs_f64(),
-        stats.rows_per_sec,
-    );
-
-    Ok(stats)
+    // PARITY: upstream's `map-data` prints nothing to stderr on a successful run but the
+    // pre-flight findings and what its loggers emit at WARNING or above (cli.py `map_data`);
+    // the run's statistics are returned for the caller instead.
+    linkml_map_pipeline::run_pipeline_with_options(pipeline_cfg, continue_on_error).await
 }
 
 // ── validate: programmatic entry point ────────────────────────────────────────

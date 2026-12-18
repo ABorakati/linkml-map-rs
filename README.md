@@ -178,7 +178,9 @@ traceback upstream prints: `Error: ValueError: No such slot ...`, or `Error: Tra
 ...; class_derivation=Agent (from Person); slot_derivation=x` for a failed slot derivation.
 A spec upstream's pydantic model rejects ends with pydantic's `ValidationError` text: the error
 count, then each error's location, message and documentation link.
-`-v` logs the Rust context (which step failed, on which file). A `--continue-on-error` run
+A successful run prints nothing to stderr but the pre-flight findings and the warnings
+upstream's loggers emit, each as its bare message (Python's `logging.lastResort`): `-v` and
+`-vv` add nothing, as upstream installs no log handler, and `-q` hides the warnings. A `--continue-on-error` run
 reports each failed row as upstream does, `  - <TransformationError>; row=N` (`N` is the row's
 position in its class derivation's rows), and ends with `N transformation error(s)`; an error
 that is not a `TransformationError` still ends the run. On single-object input the one error is

@@ -72,23 +72,27 @@ fn resolve_log_level(verbose: u8, quiet: bool) -> log::LevelFilter {
     }
 }
 
-/// Minimal `log::Log` implementation for the CLI.
+/// Minimal `log::Log` implementation for the CLI: Python's `logging.lastResort`.
 ///
-/// Writes every record to stderr so log output never contaminates the `-o -`
-/// stdout data path (the `map-data` subcommand can stream transformed rows to
-/// stdout). Level filtering is enforced by the global `log::set_max_level`
-/// call in `main`, not re-implemented here.
+/// PARITY: upstream's `main()` sets the root logger's level but installs no handler
+/// (cli.py L59-69), so a record that passes the level goes to `logging.lastResort`, a
+/// `StreamHandler` on stderr at level `WARNING` with the default `%(message)s` format: a
+/// warning or error is its bare message, and an info or debug record is never printed,
+/// whatever `-v` says. `-q` (root level `ERROR`) still hides warnings, through the global
+/// `log::set_max_level` set in `main`. Writing to stderr keeps log output off the `-o -`
+/// stdout data path.
 struct StderrLogger;
 
 impl log::Log for StderrLogger {
-    fn enabled(&self, _metadata: &log::Metadata) -> bool {
-        // The `log!` macros check the global max level (set via
-        // `log::set_max_level`) before calling this; accept what reaches us.
-        true
+    fn enabled(&self, metadata: &log::Metadata) -> bool {
+        metadata.level() <= log::Level::Warn
     }
 
     fn log(&self, record: &log::Record) {
-        eprintln!("{}: {}", record.level(), record.args());
+        // A row mapped on a worker holds its records back, to be replayed in input order.
+        if self.enabled(record.metadata()) && !linkml_map_core::log_capture::try_capture(record) {
+            eprintln!("{}", record.args());
+        }
     }
 
     fn flush(&self) {}
@@ -630,7 +634,7 @@ fn dispatch_derive_schema(args: DeriveSchemaArgs) -> Result<()> {
     // `check_click_params` has refused a run without a schema.
     let schema = args.schema.or(args.schema_option).unwrap_or_default();
     linkml_map_cli::validate_spec::pre_flight_validate(&spec, messages, &schema)?;
-    linkml_map_pipeline::check_schema_readable(std::path::Path::new(&schema))?;
+    linkml_map_pipeline::check_schema_loadable(std::path::Path::new(&schema))?;
     // PARITY: cli.py `derive_schema` builds `SchemaMapper` over a plain
     // `SchemaView(schema)`; `source_schema_patches` are not applied to it.
     let mut mapper = SchemaMapper::from_path(std::path::Path::new(&schema))?;
@@ -671,7 +675,9 @@ fn dispatch_invert(args: InvertArgs) -> Result<()> {
             Ok(())
         }
         Err(message) => {
-            eprintln!("{message}");
+            // PARITY: upstream dies with the traceback whose last line this is, as every
+            // other command's error (see `report_error`).
+            eprintln!("Error: {message}");
             std::process::exit(1);
         }
     }
@@ -724,6 +730,10 @@ fn check_click_params(matches: &clap::ArgMatches) {
 
 #[tokio::main]
 async fn main() {
+    // The schema loaders of `linkml-map-core` report libyaml's errors, as linkml-runtime does.
+    linkml_map_core::schema::imports::set_schema_yaml_check(
+        linkml_map_schemaview::schema_yaml_error,
+    );
     // PARITY: click parses the whole command line (unknown options, a missing option value)
     // before it checks any parameter, and refuses extra positionals after those checks.
     let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
@@ -772,9 +782,8 @@ async fn main() {
 /// End a failed run the way upstream's CLI does: one `Error: <message>` line. A
 /// `click.ClickException` prints exactly this line; any other exception ends its
 /// traceback with `Type: str(exc)`, which is the message here (`Error: ValueError:
-/// ...`). The Rust context chain (which step failed, on which file) is logged at `-v`.
+/// ...`).
 fn report_error(err: &anyhow::Error) {
-    log::info!("{err:?}");
     // PARITY: cli.py `_map_data_streaming` / `_map_data_single` end a run whose errors were
     // reported as they happened with `click.echo(f"\n{n} transformation error(s)")` and
     // `SystemExit(1)`: no `Error:` prefix.

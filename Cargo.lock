@@ -1174,7 +1174,6 @@ dependencies = [
  "linkml-map-schemaview",
  "pyo3",
  "serde_json",
- "serde_yaml_ng",
 ]
 
 [[package]]

@@ -66,11 +66,11 @@ impl EvalMode {
 /// PARITY: `simpleeval` evaluates only the first statement of a block (see
 /// [`super::stmt::Program`]), and the bindings carry no `src`.
 pub(super) fn eval_restricted(parsed: &ParsedExpr, vars: &Bindings) -> ExprResult<Value> {
-    match &parsed.inner {
+    super::eval::with_warned_unbound_scope(|| match &parsed.inner {
         ParsedInner::NoneLiteral => Ok(Value::Null),
         ParsedInner::Single(ast) => super::eval::eval_ast_public(ast, vars).map(record_form),
         ParsedInner::Program(program) => program.eval_first_statement(vars).map(record_form),
-    }
+    })
 }
 
 /// [`Value::into_record_form`] for the values that can hold a dict; a scalar

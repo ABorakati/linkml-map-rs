@@ -5,6 +5,7 @@ pub mod enum_index;
 pub mod error;
 pub mod expr;
 pub mod inference;
+pub mod log_capture;
 pub mod normalize;
 pub mod pyfmt;
 pub mod pynum;

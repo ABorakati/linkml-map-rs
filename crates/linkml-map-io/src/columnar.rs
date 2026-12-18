@@ -34,7 +34,8 @@ fn contains_decimal(value: &Value) -> bool {
         | Value::Complex(_)
         | Value::Str(_)
         | Value::Temporal(_)
-        | Value::Set(_) => false,
+        | Value::Set(_)
+        | Value::Proxy(_) => false,
     }
 }
 
@@ -63,7 +64,8 @@ fn decimals_as_strings(value: &Value) -> Value {
         | Value::Complex(_)
         | Value::Str(_)
         | Value::Temporal(_)
-        | Value::Set(_)) => scalar.clone(),
+        | Value::Set(_)
+        | Value::Proxy(_)) => scalar.clone(),
     }
 }
 
@@ -140,10 +142,11 @@ impl StreamWriter for ColumnarStreamWriter {
             }
         };
         // PARITY: upstream unlinks the staging file only after a successful
-        // conversion and leaves it behind on failure (no `finally`).  Removing it
-        // either way is a deliberate divergence with no effect on the artifact.
+        // conversion and leaves it behind on failure (no `finally`, output_streams.py
+        // L504-520). Suggested upstream issue (docs/suggested-upstream-issues.md).
+        result.with_context(|| format!("writing {}", target.display()))?;
         let _ = std::fs::remove_file(staged);
-        result.with_context(|| format!("writing {}", target.display()))
+        Ok(())
     }
 }
 
@@ -411,9 +414,30 @@ mod tests {
         assert_eq!(names, ["id", "y"]);
     }
 
-    /// A failed conversion leaves no staging file behind (deliberate divergence).
+    /// A run that fails part-way leaves its staging file behind, as upstream's
+    /// `write_all` (no `finally`) does.
     #[tokio::test]
-    async fn failed_conversion_leaves_no_staging_file() {
+    async fn failed_run_leaves_the_staging_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("o.parquet");
+        let stream = futures::stream::iter(vec![
+            Ok(rows(r#"[{"id": "a"}]"#).remove(0)),
+            Err(anyhow::anyhow!("row failed")),
+        ]);
+        let err = write_all_with(&target, Format::Parquet, &WriteOptions::default(), stream)
+            .await
+            .unwrap_err();
+        assert_eq!(err.to_string(), "row failed");
+        let staged = ColumnarStreamWriter::new(Format::Parquet, None)
+            .staging_path(&target)
+            .unwrap();
+        assert!(staged.exists());
+        assert!(!target.exists());
+    }
+
+    /// A failed conversion leaves its staging file behind, as upstream's does.
+    #[tokio::test]
+    async fn failed_conversion_leaves_the_staging_file() {
         let dir = tempfile::tempdir().unwrap();
         // The staging file is created beside the target, so make conversion fail by
         // pointing the target into a directory that DuckDB cannot write.
@@ -427,7 +451,7 @@ mod tests {
             .finalize_path(&target, Some(&staged))
             .unwrap_err();
         assert!(format!("{err:#}").contains("o.parquet"), "{err:#}");
-        assert!(!staged.exists());
+        assert!(staged.exists());
     }
 
     /// Table names with `"` and paths with `'` are quoted, not interpolated.

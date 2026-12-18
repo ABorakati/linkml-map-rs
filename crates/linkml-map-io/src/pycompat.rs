@@ -157,12 +157,12 @@ fn write_json(
             write_close(out, '}', indent, level);
         }
         Value::Set(_) => return Err("Object of type set is not JSON serializable".to_owned()),
-        // PARITY: simplejson probes `_asdict`, which `ProxyObject.__getattr__` refuses. The
-        // engine refuses a proxy in a target object first, so this is not reached from it.
+        // PARITY: simplejson probes `_asdict`, which `ProxyObject.__getattr__` refuses
+        // (`ValueError: No such slot _asdict ...`, corpus case 9bcfde5d19ed).
         Value::Proxy(p) => {
             return Err(p.getattr("_asdict").err().map_or_else(
-                || "Object of type ProxyObject is not JSON serializable".to_owned(),
-                |e| e.message,
+                || "TypeError: Object of type ProxyObject is not JSON serializable".to_owned(),
+                |e| format!("{}: {}", e.class, e.message),
             ));
         }
     }

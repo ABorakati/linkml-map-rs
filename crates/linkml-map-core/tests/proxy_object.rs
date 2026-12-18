@@ -192,14 +192,19 @@ fn str_of_a_reference_is_proxy_for() {
     );
 }
 
-// Corpus case 9bcfde5d19ed: upstream dumps the proxy (a different text each run) or fails.
+// Corpus case 9bcfde5d19ed: upstream keeps the proxy in the target object; its JSON writer
+// refuses it (see `linkml-map-io`).
 #[test]
-fn a_bare_reference_is_unrepresentable() {
-    let e = err("{boss}");
-    assert!(
-        e.contains("unrepresentable value: a Python ProxyObject"),
-        "{e}"
-    );
+fn a_bare_reference_stays_a_proxy() {
+    let got = xs("{boss}");
+    let first = got
+        .iter()
+        .map(|v| match v {
+            Value::Proxy(p) => p.getattr("id").expect("id"),
+            other => panic!("expected a proxy, got {other:?}"),
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(first, strs(["B", "C", "A"]));
 }
 
 #[test]

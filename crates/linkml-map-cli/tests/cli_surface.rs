@@ -246,15 +246,15 @@ fn spec_loading_failures_are_upstreams() {
     for (args, want) in [
         (
             vec!["map-data", "-s", "schema.yaml", "data"],
-            "Error: SpecMergeError: No YAML files found in the provided paths",
+            "Error: linkml_map.utils.spec_merge.SpecMergeError: No YAML files found in the provided paths",
         ),
         (
             vec!["map-data", "-T", "emptydir", "-s", "schema.yaml", "data"],
-            "Error: SpecMergeError: No YAML files found in the provided paths",
+            "Error: linkml_map.utils.spec_merge.SpecMergeError: No YAML files found in the provided paths",
         ),
         (
             vec!["map-data", "-T", "empty.yaml", "-s", "schema.yaml", "data"],
-            "Error: SpecMergeError: No valid spec dicts found in the provided files",
+            "Error: linkml_map.utils.spec_merge.SpecMergeError: No valid spec dicts found in the provided files",
         ),
         (
             vec!["map-data", "-T", "nope.yaml", "-s", "schema.yaml", "data"],
@@ -841,13 +841,11 @@ class_derivations:
     ]);
     assert_eq!(out.status.code(), Some(1));
     assert!(out.stdout.is_empty());
-    assert!(
-        stderr(&out).ends_with(
-            "\n\n1 transformation error:\n  - invalid literal for int() with base 10: 'x'; \
-             class_derivation=Agent (from Person); slot_derivation=x (from age)\n"
-        ),
-        "{}",
-        stderr(&out)
+    // Upstream prints no statistics, so the summary's leading blank line opens stderr.
+    assert_eq!(
+        stderr(&out),
+        "\n1 transformation error:\n  - invalid literal for int() with base 10: 'x'; \
+         class_derivation=Agent (from Person); slot_derivation=x (from age)\n"
     );
     // No `--source-type` and no `tree_root`: `tr.index` raises `ValueError`.
     let out = f.run(&[
@@ -921,6 +919,6 @@ fn derive_schema_takes_a_positional_schema_and_several_specs() {
     assert_eq!(out.status.code(), Some(1));
     assert_eq!(
         last_line(&out),
-        "Error: SpecMergeError: No YAML files found in the provided paths"
+        "Error: linkml_map.utils.spec_merge.SpecMergeError: No YAML files found in the provided paths"
     );
 }

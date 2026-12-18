@@ -497,6 +497,215 @@ fn read_expr(format: Format) -> &'static str {
     }
 }
 
+/// `lookup_index._duckdb_read_expr` for a CSV, TSV or JSON table (L134-149).
+fn lookup_read_expr(format: Format) -> &'static str {
+    if format == Format::Json {
+        "SELECT CAST(columns(*) AS VARCHAR) FROM read_json_auto(?)"
+    } else {
+        read_expr(format)
+    }
+}
+
+/// The words DuckDB's parser (1.5) refuses as a bare table or column name, in any case: the
+/// `reserved` and `type_function` keywords of `duckdb_keywords()` but for `columns`, `generated`,
+/// `map`, `struct` and `try_cast`.
+const UNUSABLE_NAMES: [&str; 105] = [
+    "all",
+    "analyse",
+    "analyze",
+    "and",
+    "anti",
+    "any",
+    "array",
+    "as",
+    "asc",
+    "asof",
+    "asymmetric",
+    "at",
+    "authorization",
+    "binary",
+    "both",
+    "by",
+    "case",
+    "cast",
+    "check",
+    "collate",
+    "collation",
+    "column",
+    "concurrently",
+    "constraint",
+    "create",
+    "cross",
+    "default",
+    "deferrable",
+    "desc",
+    "describe",
+    "distinct",
+    "do",
+    "else",
+    "end",
+    "except",
+    "false",
+    "fetch",
+    "for",
+    "foreign",
+    "freeze",
+    "from",
+    "full",
+    "glob",
+    "group",
+    "having",
+    "ilike",
+    "in",
+    "initially",
+    "inner",
+    "intersect",
+    "into",
+    "is",
+    "isnull",
+    "join",
+    "lambda",
+    "lateral",
+    "leading",
+    "left",
+    "like",
+    "limit",
+    "natural",
+    "not",
+    "notnull",
+    "null",
+    "offset",
+    "on",
+    "only",
+    "or",
+    "order",
+    "outer",
+    "overlaps",
+    "pivot",
+    "pivot_longer",
+    "pivot_wider",
+    "placing",
+    "positional",
+    "primary",
+    "qualify",
+    "references",
+    "returning",
+    "right",
+    "select",
+    "semi",
+    "show",
+    "similar",
+    "some",
+    "summarize",
+    "symmetric",
+    "table",
+    "tablesample",
+    "then",
+    "to",
+    "trailing",
+    "true",
+    "union",
+    "unique",
+    "unpack",
+    "unpivot",
+    "using",
+    "variadic",
+    "verbose",
+    "when",
+    "where",
+    "window",
+    "with",
+];
+
+/// Of [`UNUSABLE_NAMES`], those the parser accepts as the start of an expression, so that as the
+/// column of `CREATE INDEX ... ({key})` it reports the `)` after it instead.
+const REPORTED_AT_THE_PAREN: [&str; 27] = [
+    "asof",
+    "at",
+    "authorization",
+    "binary",
+    "cast",
+    "collation",
+    "concurrently",
+    "cross",
+    "freeze",
+    "full",
+    "glob",
+    "ilike",
+    "inner",
+    "is",
+    "isnull",
+    "join",
+    "left",
+    "like",
+    "natural",
+    "notnull",
+    "outer",
+    "overlaps",
+    "positional",
+    "right",
+    "similar",
+    "tablesample",
+    "verbose",
+];
+
+fn is_one_of(name: &str, words: &[&str]) -> bool {
+    words.iter().any(|word| word.eq_ignore_ascii_case(name))
+}
+
+/// DuckDB's `ParserException` for `sql`, which it cannot parse at byte `location` (`token`).
+fn parser_error(sql: &str, token: &str, location: usize) -> anyhow::Error {
+    let message = format!("Parser Error: syntax error at or near \"{token}\"");
+    anyhow::anyhow!(
+        "duckdb.ParserException: {}",
+        query_context(sql, &message, location)
+    )
+}
+
+/// `lookup_index._validate_identifier` (L128-132): a join's table and keys must match
+/// `^[a-zA-Z_][a-zA-Z0-9_]*$`, checked by `LookupIndex.register_table` and by the join engine's
+/// `_build_join_sql` before either reads the table.
+pub(crate) fn validate_identifier(name: &str) -> anyhow::Result<()> {
+    let mut chars = name.chars();
+    let valid = chars
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_');
+    anyhow::ensure!(
+        valid,
+        "ValueError: Invalid identifier: {}",
+        linkml_map_core::pyfmt::py_repr_str(name)
+    );
+    Ok(())
+}
+
+/// PARITY: `LookupIndex.register_table` (L206-209) runs `CREATE OR REPLACE TABLE {name} AS ...`
+/// with the name unquoted, so DuckDB's parser refuses a name that is a keyword before the file is
+/// read. Suggested upstream issue: quote the identifiers, as the join engine does.
+pub(crate) fn check_create_table(name: &str, format: Format) -> anyhow::Result<()> {
+    if !is_one_of(name, &UNUSABLE_NAMES) {
+        return Ok(());
+    }
+    let prefix = "CREATE OR REPLACE TABLE ";
+    let sql = format!("{prefix}{name} AS {}", lookup_read_expr(format));
+    Err(parser_error(&sql, name, prefix.len()))
+}
+
+/// PARITY: `LookupIndex.register_table` (L210-212) then runs
+/// `CREATE INDEX IF NOT EXISTS idx_{name}_{key} ON {name} ({key})`, the key unquoted.
+pub(crate) fn check_create_index(name: &str, key: &str) -> anyhow::Result<()> {
+    if !is_one_of(key, &UNUSABLE_NAMES) {
+        return Ok(());
+    }
+    let prefix = format!("CREATE INDEX IF NOT EXISTS idx_{name}_{key} ON {name} (");
+    let sql = format!("{prefix}{key})");
+    Err(if is_one_of(key, &REPORTED_AT_THE_PAREN) {
+        parser_error(&sql, ")", prefix.len() + key.len())
+    } else {
+        parser_error(&sql, key, prefix.len())
+    })
+}
+
 /// The statement in which upstream's DuckDB first reads a table, whose text a binding error quotes.
 pub(crate) enum Statement<'a> {
     /// `join_engine._readable_columns`: `DESCRIBE SELECT ...` (the join engine's tables).

@@ -156,7 +156,13 @@ impl Loader {
                     (fetched.text, fetched.url)
                 }
             },
-            SchemaSource::Data(text) => return Err(ImportError(inline_data_error(&text))),
+            // `hbreader` hands the string to the loader in an unnamed `StringIO` (`<file>`).
+            SchemaSource::Data(text) => {
+                return Err(ImportError(
+                    crate::schema_yaml_error(&text, "<file>")
+                        .unwrap_or_else(|| inline_data_error(&text)),
+                ));
+            }
         };
         // A YAML error is upstream's exception as it stands (`Type: str(exc)`).
         check_schema_yaml(&text, &location).map_err(|e| ImportError(e.0))?;

@@ -38,6 +38,7 @@ use futures::{StreamExt, stream::BoxStream};
 use linkml_map_core::{
     datamodel::{AliasedClass, ClassDerivation},
     engine::LookupIndex,
+    pyfmt::py_repr_str,
     value::Value,
 };
 use linkml_map_io::{Format, load_all_with_numeric_hints};
@@ -249,6 +250,33 @@ impl<T> JoinOrder<T> {
     }
 }
 
+/// `_readable_columns`: the columns DuckDB's `DESCRIBE` finds in `file`. A JSON
+/// file's are the keys of its records, first seen first; a file that is not a
+/// list of records has none here.
+async fn describe_columns(
+    file: &std::path::Path,
+    format: Format,
+    path: &str,
+) -> Result<Vec<String>> {
+    if matches!(format, Format::Csv | Format::Tsv) {
+        return duckdb_csv::describe(file, format, path, &duckdb_csv::Statement::Describe).await;
+    }
+    let text = tokio::fs::read_to_string(file).await.unwrap_or_default();
+    let mut columns: Vec<String> = Vec::new();
+    if let Ok(Value::List(records)) = linkml_map_core::value::parse_json(text.trim()) {
+        for record in records.iter() {
+            if let Value::Map(m) = record {
+                for key in m.keys() {
+                    if !columns.iter().any(|c| c == key) {
+                        columns.push(key.clone());
+                    }
+                }
+            }
+        }
+    }
+    Ok(columns)
+}
+
 // ── When it applies ───────────────────────────────────────────────────────────
 
 /// A join of the engine's star query: where the primary row's key is looked up.
@@ -257,6 +285,7 @@ struct EngineJoin {
     /// The table in the [`LookupIndex`].
     table: String,
     source_key: String,
+    lookup_key: String,
     /// The table's file and format.
     file: PathBuf,
     format: Format,
@@ -270,6 +299,8 @@ pub(crate) struct JoinEngine {
     format: Format,
     /// The primary table's path as upstream hands it to DuckDB (`_table_path`).
     primary_path: String,
+    /// The primary table (`class_deriv.populated_from or class_deriv.name`).
+    primary: String,
 }
 
 /// `join_engine._collect_joins`: this derivation's joins and its nested ones'.
@@ -364,7 +395,7 @@ impl JoinEngine {
             }
             // PARITY: `source_key = join.source_key or join.join_on` (likewise the
             // lookup key), with Python truthiness: `join_keys` without the raise.
-            let (source_key, _) =
+            let (source_key, lookup_key) =
                 linkml_map_core::normalize::join_conflicts::join_keys(join).ok()?;
             if !primary_cols.iter().any(|c| c == source_key) {
                 return None;
@@ -372,6 +403,7 @@ impl JoinEngine {
             joins.push(EngineJoin {
                 table: table.to_owned(),
                 source_key: source_key.to_owned(),
+                lookup_key: lookup_key.to_owned(),
                 file,
                 format,
             });
@@ -382,12 +414,17 @@ impl JoinEngine {
             joins,
             format: seg.format,
             primary_path: duckdb_csv::upstream_path(loader, &seg.file),
+            primary: primary.to_owned(),
         })
     }
 
     /// `_build_join_sql`'s probes before the query runs: `_readable_columns` binds a `DESCRIBE` over
     /// the primary table and then over each joined one, so DuckDB sniffs a CSV or TSV file there
     /// first and a file it cannot sniff fails the block before any is read.
+    ///
+    /// PARITY: a join whose key column the probe does not find is left out of the
+    /// query with a warning (join_engine.py L226-236); [`Self::matches`] then finds
+    /// no row for it.
     ///
     /// # Errors
     /// The `InvalidInputException` of the first file DuckDB cannot sniff.
@@ -396,18 +433,34 @@ impl JoinEngine {
         loader: &DataLoader,
         seg: &RowSegment,
     ) -> Result<()> {
-        let primary = (seg.file.as_path(), self.format, self.primary_path.clone());
-        let joins = self.joins.iter().map(|j| {
-            (
-                j.file.as_path(),
-                j.format,
-                duckdb_csv::upstream_path(loader, &j.file),
-            )
-        });
-        for (file, format, path) in std::iter::once(primary).chain(joins) {
-            if matches!(format, Format::Csv | Format::Tsv) {
-                duckdb_csv::describe(file, format, &path, &duckdb_csv::Statement::Describe).await?;
+        let primary_cols = describe_columns(&seg.file, self.format, &self.primary_path).await?;
+        for join in &self.joins {
+            // PARITY: `_build_join_sql` (join_engine.py L221-222) checks each join's identifiers
+            // with `_validate_identifier` before it reads the table.
+            for identifier in [&join.table, &join.source_key, &join.lookup_key] {
+                duckdb_csv::validate_identifier(identifier)?;
             }
+            let path = duckdb_csv::upstream_path(loader, &join.file);
+            let joined_cols = describe_columns(&join.file, join.format, &path).await?;
+            let missing = if !primary_cols.contains(&join.source_key) {
+                format!(
+                    "source_key {} not in primary {}",
+                    py_repr_str(&join.source_key),
+                    py_repr_str(&self.primary)
+                )
+            } else if !joined_cols.contains(&join.lookup_key) {
+                format!(
+                    "lookup_key {} not in {}",
+                    py_repr_str(&join.lookup_key),
+                    py_repr_str(&join.table)
+                )
+            } else {
+                continue;
+            };
+            log::warn!(
+                "Join {} skipped for this input: {missing}; emitting null.",
+                py_repr_str(&join.table)
+            );
         }
         Ok(())
     }

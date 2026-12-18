@@ -210,8 +210,8 @@ impl SchemaViewProvider {
         patch: Option<&serde_json::Value>,
     ) -> anyhow::Result<Self> {
         let loaded = load_schema_definition_from_path(path).map_err(|e| {
-            // A YAML error is upstream's own exception; keep it as the root cause.
-            if e.is::<SchemaYamlError>() {
+            // A YAML or fetch error is upstream's own exception; keep it as the root cause.
+            if e.is::<SchemaYamlError>() || e.is::<SchemaFetchError>() {
                 e.context(format!("failed to load schema from {}", path.display()))
             } else {
                 anyhow::anyhow!("failed to load schema from {}: {}", path.display(), e)
@@ -397,10 +397,43 @@ impl SlotOrder {
 }
 
 fn load_schema_definition_from_path(path: &Path) -> anyhow::Result<LoadedSchema> {
-    let yaml = std::fs::read_to_string(path)?;
+    let location = path.to_string_lossy();
+    // PARITY: `SchemaView(source)` hands an `http(s)` URL to `hbreader`, which reads it with
+    // `urlopen` (the imports' fetcher); its error escapes as it stands.
+    let yaml = if location.starts_with("http://") || location.starts_with("https://") {
+        linkml_map_core::schema::imports::fetch_url(&location)
+            .map_err(SchemaFetchError)?
+            .text
+    } else {
+        std::fs::read_to_string(path)?
+    };
     check_schema_yaml(&yaml, &path.to_string_lossy())?;
     load_schema_definition_from_str(&yaml)
 }
+
+/// A schema named by an `http(s)` URL that `urlopen` fails to read: `str(exc)` of urllib's
+/// error (`HTTP Error 404: <url>`, `<urlopen error [Errno 111] Connection refused>`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+// gate:internal — CLI error classification, not part of the binding-consumed surface.
+pub struct SchemaFetchError(pub String);
+
+impl SchemaFetchError {
+    /// The last line of upstream's traceback, `Type: str(exc)`.
+    pub fn py_line(&self) -> String {
+        match linkml_map_core::schema::imports::exception_class(&self.0) {
+            Some(class) => format!("{class}: {}", self.0),
+            None => self.0.clone(),
+        }
+    }
+}
+
+impl std::fmt::Display for SchemaFetchError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for SchemaFetchError {}
 
 /// A schema file that `yaml.load(..., DupCheckYamlLoader)` rejects: the last line of
 /// upstream's traceback, `Type: str(exc)` (see [`cyaml`]).

@@ -64,8 +64,9 @@ use crate::{
     },
     error::{Error, Result},
     expr::{
-        Bindings, DeclaredSlots, EvalMode, ExprResult, ParsedExpr, eval_enum_parsed,
+        Bindings, DeclaredSlots, EvalMode, ExprResult, ParsedExpr, WarnedUnbound, eval_enum_parsed,
         eval_parsed_gated, parse_expr, with_ambiguous_names, with_declared_slots,
+        with_warned_unbound,
     },
     normalize::inheritance::Inheritance,
     schema::{
@@ -391,6 +392,12 @@ pub struct ObjectTransformer<'s> {
     /// `molecular_weight` / `valence` unit bridges. Default off: upstream v0.6.0
     /// has none of them. Set via [`with_rust_extensions`].
     rust_extensions: bool,
+    /// The names the lax evaluator has warned about as unbound, shared by every row
+    /// (upstream's `ObjectTransformer._warned_unbound_names`); see
+    /// [`ObjectTransformer::with_warned_unbound`]. Without a shared set, the engine's own,
+    /// built on first use.
+    warned_unbound: Option<&'s Arc<WarnedUnbound>>,
+    local_warned_unbound: OnceLock<Arc<WarnedUnbound>>,
 }
 
 impl<'s> ObjectTransformer<'s> {
@@ -422,6 +429,8 @@ impl<'s> ObjectTransformer<'s> {
             owned_content_ids: Default::default(),
             emit_without_identifiers: false,
             rust_extensions: false,
+            warned_unbound: None,
+            local_warned_unbound: OnceLock::new(),
         }
     }
 
@@ -454,6 +463,8 @@ impl<'s> ObjectTransformer<'s> {
             owned_content_ids: Default::default(),
             emit_without_identifiers: false,
             rust_extensions: false,
+            warned_unbound: None,
+            local_warned_unbound: OnceLock::new(),
         }
     }
 
@@ -539,6 +550,22 @@ impl<'s> ObjectTransformer<'s> {
     pub fn with_unrestricted_eval(mut self, unrestricted: bool) -> Self {
         self.unrestricted_eval = unrestricted;
         self
+    }
+
+    /// Share `warned` as the set of names the lax evaluator has warned about as unbound, so
+    /// that a run warns once per name whatever the number of per-row engines.
+    ///
+    /// PARITY: `ObjectTransformer._warned_unbound_names` (object_transformer.py L315) is
+    /// handed to every evaluator the transformer builds (L703, L1353).
+    pub fn with_warned_unbound(mut self, warned: &'s Arc<WarnedUnbound>) -> Self {
+        self.warned_unbound = Some(warned);
+        self
+    }
+
+    /// The set [`ObjectTransformer::with_warned_unbound`] attached, else the engine's own.
+    fn warned_unbound(&self) -> &Arc<WarnedUnbound> {
+        self.warned_unbound
+            .unwrap_or_else(|| self.local_warned_unbound.get_or_init(Arc::default))
     }
 
     /// Enable the port's own extensions, none of which upstream v0.6.0 has
@@ -795,7 +822,18 @@ impl<'s> ObjectTransformer<'s> {
         let source_map = match source_obj {
             Value::Map(m) => m,
             other => {
-                // Graceful degradation — return as-is with a warning path.
+                // PARITY: object_transformer.py L424-429 — a scalar is a reference, kept as is;
+                // for a class with no identifier slot (`get_identifier_slot`, keys not counted)
+                // upstream warns first.
+                if let Some(ss) = self.source_schema
+                    && ss.get_class(source_type).is_ok()
+                    && ss.identifier_slot_without_key(source_type).is_none()
+                {
+                    log::warn!(
+                        "Expected an object for {source_type}, which has no identifier, got: {}",
+                        crate::expr::eval::py_repr(other)
+                    );
+                }
                 return Ok(other.clone());
             }
         };
@@ -905,8 +943,6 @@ impl<'s> ObjectTransformer<'s> {
                 tgt_attrs.shift_remove(slot_deriv.name.as_str());
             }
         }
-        reject_proxies(&tgt_attrs, class_deriv)?;
-
         self.with_synthesized_id(tgt_attrs, class_deriv)
     }
 
@@ -990,7 +1026,6 @@ impl<'s> ObjectTransformer<'s> {
                 tgt_attrs.shift_remove(slot_deriv.name.as_str());
             }
         }
-        reject_proxies(&tgt_attrs, class_deriv)?;
         self.with_synthesized_id(tgt_attrs, class_deriv)
     }
 
@@ -1924,11 +1959,11 @@ impl<'s> ObjectTransformer<'s> {
         expr: &str,
         bindings: &Bindings,
     ) -> ExprResult<Value> {
-        match cached {
+        with_warned_unbound(self.warned_unbound(), || match cached {
             Some(parsed) => eval_parsed_gated(parsed, bindings, self.eval_mode()),
             None => parse_expr(expr)
                 .and_then(|parsed| eval_parsed_gated(&parsed, bindings, self.eval_mode())),
-        }
+        })
     }
 
     /// The restricted-eval bindings of one source row: every source slot,
@@ -3232,14 +3267,16 @@ impl<'s> ObjectTransformer<'s> {
                 bindings.insert("NULL".to_string(), Value::Null);
                 // Cached-AST fast path mirrors the slot path; falls back to the
                 // string parse when no compiled cache is attached.
-                let evaled = match self.compiled.and_then(|c| c.enum_exprs.get(ed_key)) {
-                    Some(parsed) => {
-                        eval_enum_parsed(parsed, &bindings, source_obj, self.eval_mode())
+                let evaled = with_warned_unbound(self.warned_unbound(), || {
+                    match self.compiled.and_then(|c| c.enum_exprs.get(ed_key)) {
+                        Some(parsed) => {
+                            eval_enum_parsed(parsed, &bindings, source_obj, self.eval_mode())
+                        }
+                        None => parse_expr(expr).and_then(|p| {
+                            eval_enum_parsed(&p, &bindings, source_obj, self.eval_mode())
+                        }),
                     }
-                    None => parse_expr(expr).and_then(|p| {
-                        eval_enum_parsed(&p, &bindings, source_obj, self.eval_mode())
-                    }),
-                };
+                });
                 match evaled {
                     Ok(v) if !v.is_null() => return Ok(v),
                     // A null result still falls through to the PV derivations
@@ -3788,37 +3825,6 @@ fn apply_aggregation(agg: &AggregationOperation, value: Value, slot: &str) -> Re
         }
     };
     Ok(v)
-}
-
-/// Refuse a target object that holds a `ProxyObject` (an expression's `{boss}` over indexed
-/// input, see [`crate::value::ProxyObject`]).
-///
-/// PARITY: upstream keeps the proxy in the target object and fails only when writing it as JSON
-/// (`ValueError: No such slot _asdict ...`, simplejson's probe); YAML dumps it as a
-/// `!!python/object` holding the whole index and schema view, and CSV / TSV write its `repr`, an
-/// address. Those outputs differ from run to run, so like any value Rust cannot represent the
-/// proxy is an error in every format.
-fn reject_proxies(
-    tgt_attrs: &IndexMap<String, Value>,
-    class_deriv: &ClassDerivation,
-) -> Result<()> {
-    fn holds_proxy(v: &Value) -> bool {
-        match v {
-            Value::Proxy(_) => true,
-            Value::List(items) | Value::Tuple(items) => items.iter().any(holds_proxy),
-            Value::Map(m) => m.values().any(holds_proxy),
-            Value::Dict(d) => d.iter().any(|(k, v)| holds_proxy(k) || holds_proxy(v)),
-            _ => false,
-        }
-    }
-    match tgt_attrs.iter().find(|(_, v)| holds_proxy(v)) {
-        Some((slot, _)) => Err(Error::SlotTransform {
-            class: class_deriv.name.clone(),
-            slot: slot.clone(),
-            cause: crate::expr::ExprError::unrepresentable("ProxyObject").to_string(),
-        }),
-        None => Ok(()),
-    }
 }
 
 /// Serialise a [`Value`] to a JSON string matching upstream's

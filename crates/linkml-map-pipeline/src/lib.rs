@@ -232,6 +232,9 @@ pub struct CompiledPlan {
     /// The port's own extensions, applied to every per-row engine (and to the spec
     /// load). See [`PipelineConfig::rust_extensions`].
     rust_extensions: bool,
+    /// The names the lax evaluator has warned about as unbound, shared by every per-row
+    /// engine: upstream's one `ObjectTransformer` warns once per name and run.
+    warned_unbound: Arc<linkml_map_core::expr::WarnedUnbound>,
     /// Resolved source class name (empty string = let engine decide per row).
     source_class: Option<String>,
     /// Cross-table join lookup index, built once when the pipeline runs in
@@ -327,8 +330,12 @@ pub fn upstream_error_message(err: &anyhow::Error) -> String {
     if let Some(import) = root.downcast_ref::<linkml_map_schemaview::ImportError>() {
         return import.py_line();
     }
+    if let Some(fetch) = root.downcast_ref::<linkml_map_schemaview::SchemaFetchError>() {
+        return fetch.py_line();
+    }
     if let Some(merge) = root.downcast_ref::<spec_merge::SpecMergeError>() {
-        return format!("SpecMergeError: {merge}");
+        // PARITY: the traceback names a class outside `builtins` by its module.
+        return format!("linkml_map.utils.spec_merge.SpecMergeError: {merge}");
     }
     if let Some(missing) = root.downcast_ref::<spec_merge::SpecPathNotFound>() {
         return format!("FileNotFoundError: {missing}");
@@ -671,6 +678,7 @@ impl CompiledPlan {
             strict: false,
             unrestricted_eval: false,
             rust_extensions,
+            warned_unbound: Arc::default(),
             source_class,
             lookup_index: None,
             blocks,
@@ -941,7 +949,8 @@ impl CompiledPlan {
             .with_source_slots(&self.source_slots)
             .with_strict_exprs(self.strict)
             .with_unrestricted_eval(self.unrestricted_eval)
-            .with_rust_extensions(self.rust_extensions);
+            .with_rust_extensions(self.rust_extensions)
+            .with_warned_unbound(&self.warned_unbound);
         if let Some(ids) = &self.content_ids {
             engine = engine.with_content_ids(ids);
         }
@@ -1324,8 +1333,11 @@ pub async fn run_pipeline_with_options(
             rows_per_sec: 0.0,
         });
     }
-    if streaming_input {
-        plan.check_derived_specification()?;
+    // PARITY: the writer has opened (and created) every output when the generator's first
+    // pull raises, so a failure up to the first block leaves them empty (and a columnar
+    // output's staging file behind).
+    if streaming_input && let Err(e) = plan.check_derived_specification() {
+        return fail_after_opening_outputs(&config, out_format, &write_options, e).await;
     }
 
     // ── 2. Plan the steps: which block reads which file ──────────────────────
@@ -1334,9 +1346,16 @@ pub async fn run_pipeline_with_options(
     // upstream's `DataLoader` does ("No input data" when no row block has one).
     // Any other input is one source class read from the one file.
     let steps = match (&loader, single_format) {
-        (Some(loader), _) => plan
-            .plan_steps(loader, config.source_class.as_deref(), config.source_format)
-            .with_context(|| format!("loading source {}", config.source_path))?,
+        (Some(loader), _) => {
+            match plan.plan_steps(loader, config.source_class.as_deref(), config.source_format) {
+                Ok(steps) => steps,
+                Err(e) => {
+                    let e = e.context(format!("loading source {}", config.source_path));
+                    return fail_after_opening_outputs(&config, out_format, &write_options, e)
+                        .await;
+                }
+            }
+        }
         (None, format) => vec![Step::Rows(Arc::new(RowSegment {
             block: None,
             table: plan.source_class.clone(),
@@ -1355,7 +1374,12 @@ pub async fn run_pipeline_with_options(
     // They are built here, on this thread, before any worker starts, so each
     // appears exactly once whatever the worker count, chunking or ordering.
     let constants = if streaming_input {
-        plan.constant_block_values(continue_on_error)?
+        match plan.constant_block_values(continue_on_error) {
+            Ok(constants) => constants,
+            Err(e) => {
+                return fail_after_opening_outputs(&config, out_format, &write_options, e).await;
+            }
+        }
     } else {
         ConstantBlocks::default()
     };
@@ -1550,6 +1574,19 @@ where
     } else {
         write_all_with(out_path, out_format, options, stream).await
     }
+}
+
+/// Fail with `error` as upstream's writer does when the transform generator raises on its
+/// first pull: every output is opened (created empty) first.
+async fn fail_after_opening_outputs(
+    config: &PipelineConfig,
+    out_format: Format,
+    options: &WriteOptions,
+    error: anyhow::Error,
+) -> Result<PipelineStats> {
+    let failing = futures::stream::once(async move { Err::<Value, _>(error) });
+    write_stream_to_output(&config.out_path, out_format, options, Box::pin(failing)).await?;
+    anyhow::bail!("internal error: a failing stream was written")
 }
 
 // ── Helpers shared with the driver ───────────────────────────────────────────
@@ -2086,8 +2123,34 @@ fn schema_os_error(path: &Path) -> Option<(&'static str, String)> {
 /// The schema file cannot be read.
 // gate:internal — CLI error text, not part of the binding-consumed surface.
 pub fn check_schema_readable(path: &Path) -> Result<()> {
+    // An `http(s)` URL is fetched, not opened (see `SchemaViewProvider::load_from_path`).
+    let location = path.to_string_lossy();
+    if location.starts_with("http://") || location.starts_with("https://") {
+        return Ok(());
+    }
     match schema_os_error(path) {
         Some((class, text)) => Err(anyhow::anyhow!("{class}: {text}")),
+        None => Ok(()),
+    }
+}
+
+/// [`check_schema_readable`], then the error PyYAML raises loading the file as linkml-runtime
+/// does (`DupCheckYamlLoader`): `SchemaView(schema)` for `derive-schema` and `invert`, whose
+/// own schema loader does not port PyYAML's errors.
+///
+/// # Errors
+/// The schema file cannot be read, or is not YAML linkml-runtime loads.
+// gate:internal — CLI error text, not part of the binding-consumed surface.
+pub fn check_schema_loadable(path: &Path) -> Result<()> {
+    check_schema_readable(path)?;
+    let location = path.to_string_lossy();
+    if location.starts_with("http://") || location.starts_with("https://") {
+        return Ok(());
+    }
+    let text = std::fs::read_to_string(path)?;
+    let name = location.rsplit('/').next().unwrap_or(&location);
+    match linkml_map_schemaview::schema_yaml_error(&text, name) {
+        Some(error) => Err(anyhow::anyhow!(error)),
         None => Ok(()),
     }
 }
@@ -2160,6 +2223,8 @@ fn spec_from_merged_json(
     // `XSDDate`, which raises a `TypeError` for a value that is not a string or date.
     linkml_map_core::datamodel::reference_validate_publication_date(&mut obj)
         .map_err(|e| anyhow::anyhow!("TypeError: {e}"))?;
+    // PARITY: and shapes the `Agent` lists, which can raise (see `reference_validate_agents`).
+    linkml_map_core::datamodel::reference_validate_agents(&mut obj).map_err(anyhow::Error::msg)?;
     // PARITY: `spec_normalizer.normalize_spec` scans the shaped dict and, unless `silent`,
     // raises `SpecificationError("; ".join(...))` for its errors (spec_normalizer.py L83-86).
     let messages = check_deprecated_fields(&obj);
@@ -2179,12 +2244,12 @@ fn spec_from_merged_json(
         linkml_map_core::datamodel::mark_rust_extension_fields(&mut obj);
     }
     let spec = match serde_json::from_value::<TransformationSpecification>(obj.clone()) {
-        // PARITY: the port holds `publication_date` as a string; pydantic parses it as a
-        // `date` and rejects what does not parse.
-        Ok(spec) => match (!rust_extensions
-            && linkml_map_core::datamodel::publication_date_rejected(&obj))
-        .then(|| linkml_map_core::datamodel::pydantic_validation_error(&obj))
-        .flatten()
+        // PARITY: pydantic rejects some specs serde takes: it parses `publication_date` as a
+        // `date` (the port holds a string), and checks the `[None]` `ReferenceValidator` makes
+        // of a list field's `null` (see `pydantic_validation_error`).
+        Ok(spec) => match (!rust_extensions)
+            .then(|| linkml_map_core::datamodel::pydantic_validation_error(&obj))
+            .flatten()
         {
             Some(text) => anyhow::bail!("pydantic_core._pydantic_core.ValidationError: {text}"),
             None => spec,
@@ -2321,6 +2386,21 @@ pub fn resolve_schemaview(
             Err(exc)
         }
         Err(exc) => {
+            // PARITY: the finding quotes `str(exc)`; a YAML error is PyYAML's own exception.
+            let root = exc.root_cause();
+            let text =
+                if let Some(yaml) = root.downcast_ref::<linkml_map_schemaview::SchemaYamlError>() {
+                    yaml.0
+                        .split_once(": ")
+                        .map_or(yaml.0.as_str(), |(_, text)| text)
+                        .to_owned()
+                } else if let Some(fetch) =
+                    root.downcast_ref::<linkml_map_schemaview::SchemaFetchError>()
+                {
+                    fetch.0.clone()
+                } else {
+                    exc.to_string()
+                };
             messages.push(ValidationMessage::new(
                 if explicit_provided {
                     Severity::Error
@@ -2328,7 +2408,10 @@ pub fn resolve_schemaview(
                     Severity::Warning
                 },
                 label,
-                format!("Could not load {} '{path}': {exc}", label.replace('_', " ")),
+                format!(
+                    "Could not load {} '{path}': {text}",
+                    label.replace('_', " ")
+                ),
             ));
             Ok(None)
         }

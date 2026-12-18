@@ -36,6 +36,7 @@ use std::{
 
 use anyhow::{Context, Result};
 use futures::{StreamExt, TryStreamExt};
+use linkml_map_core::log_capture::{CapturedLogs, capture};
 use linkml_map_core::{
     datamodel::ClassDerivation,
     engine::{LookupIndex, ObjectIndex},
@@ -406,14 +407,42 @@ async fn lookup_index_for(
         && *key == joins
         && *engine_key == engine
     {
+        // PARITY: upstream registers the tables again for each block; the files read as they
+        // did for the last one, but its statements may not have been `LookupIndex`'s.
+        if engine_block.is_none() {
+            let class_derivation = &plan.blocks[block].class_derivation;
+            for (table, (_source_key, lookup_key)) in
+                join_conflicts::collect_all_joins(class_derivation)?
+            {
+                let Some(fmt) = loader
+                    .find(table)
+                    .and_then(|file| Format::from_path(&file).ok())
+                else {
+                    continue;
+                };
+                duckdb_csv::validate_identifier(table)?;
+                duckdb_csv::validate_identifier(lookup_key)?;
+                if matches!(fmt, Format::Csv | Format::Tsv | Format::Json) {
+                    duckdb_csv::check_create_table(table, fmt)?;
+                    duckdb_csv::check_create_index(table, lookup_key)?;
+                }
+            }
+        }
         return Ok(index.clone());
     }
     let mut index = LookupIndex::new();
-    for (table, lookup_key) in &joins {
+    // PARITY: `transform_spec` registers the tables in the order `_collect_all_joins` gives them.
+    let class_derivation = &plan.blocks[block].class_derivation;
+    for (table, (_source_key, lookup_key)) in join_conflicts::collect_all_joins(class_derivation)? {
         // PARITY: engine.py::transform_spec — `if join_name in data_loader`.
         let Some(file) = loader.find(table) else {
             continue;
         };
+        let per_row = engine_block.is_none();
+        if per_row {
+            duckdb_csv::validate_identifier(table)?;
+            duckdb_csv::validate_identifier(lookup_key)?;
+        }
         let fmt = Format::from_path(&file)
             .with_context(|| format!("detecting format of joined table file {}", file.display()))?;
         // PARITY: `lookup_index._duckdb_read_expr` reads CSV, TSV and JSON only and raises
@@ -422,6 +451,10 @@ async fn lookup_index_for(
         // JSONL tables are a Rust extension (upstream's loader never finds them).
         if fmt == Format::Yaml {
             anyhow::bail!("LookupIndex does not yet support 'yaml' files");
+        }
+        let lookup_index_reads = per_row && matches!(fmt, Format::Csv | Format::Tsv | Format::Json);
+        if lookup_index_reads {
+            duckdb_csv::check_create_table(table, fmt)?;
         }
         // PARITY: `LookupIndex` reads a CSV/TSV table as all-varchar text and runs
         // `_parse_numeric` over *every* cell of a returned row, whatever the schema
@@ -446,6 +479,9 @@ async fn lookup_index_for(
                 Value::Str(text) => parse_numeric(text),
                 other => other.clone(),
             };
+            if lookup_index_reads {
+                duckdb_csv::check_create_index(table, lookup_key)?;
+            }
             if engine {
                 // PARITY: the engine joins on the keys' text, but the primary row it hands
                 // the transformer has had `_parse_numeric` run over its key cell.
@@ -470,6 +506,9 @@ async fn lookup_index_for(
         } else {
             rows
         };
+        if lookup_index_reads {
+            duckdb_csv::check_create_index(table, lookup_key)?;
+        }
         index.register_table(table, &rows, lookup_key);
     }
     // PARITY: `transform_spec` creates the `LookupIndex` for any block that is not run by the
@@ -594,7 +633,8 @@ async fn stream_segment(
     }
 
     let (work_tx, mut work_rx) = mpsc::channel::<(usize, Value)>(input.channel_depth);
-    let (res_tx, mut res_rx) = mpsc::channel::<(usize, Result<Value>)>(input.channel_depth);
+    let (res_tx, mut res_rx) =
+        mpsc::channel::<(usize, (Result<Value>, CapturedLogs))>(input.channel_depth);
 
     // Reader: feeds (row index, row) into the work channel. A read error ends the
     // block's input; it is raised once the rows read before it have been handled.
@@ -667,8 +707,10 @@ async fn stream_segment(
             // Back-pressure the dispatcher when all worker slots are busy.
             let permit = Arc::clone(&sem).acquire_owned().await.unwrap();
             tokio::task::spawn_blocking(move || {
-                let result = catch_worker_panic(|| {
-                    plan3.transform_segment(&seg3, row, lookup3.as_ref(), prejoined)
+                let result = capture(|| {
+                    catch_worker_panic(|| {
+                        plan3.transform_segment(&seg3, row, lookup3.as_ref(), prejoined)
+                    })
                 });
                 // Best-effort send; if the receiver dropped, ignore.
                 let _ = res_tx3.blocking_send((seq, result));
@@ -706,7 +748,8 @@ async fn stream_segment(
                     run.drain(&mut ready)
                 };
                 window.add_permits(drained);
-                for (emitted_seq, result) in ready.drain(..) {
+                for (emitted_seq, (result, logs)) in ready.drain(..) {
+                    logs.replay();
                     match result {
                         Ok(v) => {
                             if out_tx.send(Ok(v)).await.is_err() {
@@ -730,8 +773,9 @@ async fn stream_segment(
             window.close();
         } else {
             // Unordered: forward as they arrive (maximum throughput).
-            while let Some((seq, result)) = res_rx.recv().await {
+            while let Some((seq, (result, logs))) = res_rx.recv().await {
                 finished += 1;
+                logs.replay();
                 match result {
                     Ok(v) => {
                         if out_tx.send(Ok(v)).await.is_err() {
@@ -978,10 +1022,18 @@ async fn fk_values_segment(
         Arc::clone(seg),
         Arc::clone(&input.pool),
     );
-    let results: Vec<Result<Value>> = tokio::task::spawn_blocking(move || {
+    let results: Vec<(Result<Value>, CapturedLogs)> = tokio::task::spawn_blocking(move || {
         install(&pool, || {
             map_indexed_rows(&plan, &rows, |row| {
-                plan.transform_segment_with_index(&seg2, row, &index, lookup.as_ref(), prejoined)
+                capture(|| {
+                    plan.transform_segment_with_index(
+                        &seg2,
+                        row,
+                        &index,
+                        lookup.as_ref(),
+                        prejoined,
+                    )
+                })
             })
         })
     })
@@ -989,7 +1041,8 @@ async fn fk_values_segment(
     .context("FK transform task")?;
 
     let mut rows_out = 0;
-    for (i, result) in results.into_iter().enumerate() {
+    for (i, (result, logs)) in results.into_iter().enumerate() {
+        logs.replay();
         match result {
             Ok(v) => {
                 if !sink.push(v).await {
@@ -1040,15 +1093,24 @@ async fn fk_jsonl_segment(
     let continue_on_error = input.continue_on_error;
     let mut out = std::mem::take(buf);
     let (out, rows_out, fatal) = tokio::task::spawn_blocking(move || {
-        let outs: Vec<Result<Option<String>>> = install(&pool, || {
+        let outs: Vec<(Result<Option<String>>, CapturedLogs)> = install(&pool, || {
             map_indexed_rows(&plan, &rows, |row| {
-                plan.transform_segment_with_index(&seg2, row, &index, lookup.as_ref(), prejoined)
+                capture(|| {
+                    plan.transform_segment_with_index(
+                        &seg2,
+                        row,
+                        &index,
+                        lookup.as_ref(),
+                        prejoined,
+                    )
                     .map(|v| jsonl_line(&v).map_err(|e| eprintln!("{e}")).ok())
+                })
             })
         });
         let mut n = 0usize;
         out.reserve(outs.len() * 64);
-        for (i, o) in outs.into_iter().enumerate() {
+        for (i, (o, logs)) in outs.into_iter().enumerate() {
+            logs.replay();
             match o {
                 Ok(Some(line)) => {
                     out.push_str(&line);
@@ -1117,15 +1179,16 @@ async fn jsonl_segment(
         use rayon::prelude::*;
         let lines: Vec<&str> = data.lines().filter(|l| !l.trim().is_empty()).collect();
         let n_in = lines.len();
-        let outs: Vec<Result<Option<String>>> = install(&pool, || {
+        let outs: Vec<(Result<Option<String>>, CapturedLogs)> = install(&pool, || {
             lines
                 .par_iter()
-                .map(|l| parse_transform_serialize(&plan, &seg2, lookup.as_ref(), l))
+                .map(|l| capture(|| parse_transform_serialize(&plan, &seg2, lookup.as_ref(), l)))
                 .collect()
         });
         out.reserve(outs.len() * 64);
         let mut n_out = 0usize;
-        for (i, o) in outs.into_iter().enumerate() {
+        for (i, (o, logs)) in outs.into_iter().enumerate() {
+            logs.replay();
             match o {
                 Ok(Some(line)) => {
                     out.push_str(&line);

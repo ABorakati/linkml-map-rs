@@ -178,7 +178,9 @@ The pin-drift reviews [`upstream-sync-2026-10-27.md`](upstream-sync-2026-10-27.m
   the message differently, only the join-engine one gives the "use distinct join names" advice, and
   `_collect_joins` prints an unresolved key as `None` where the per-row path raises a different `ValueError`.
 - A table named after a SQL reserved word (for example `Order`) breaks the per-row `LookupIndex`, whose
-  `CREATE TABLE` does not quote the name.
+  `CREATE TABLE` does not quote the name; a lookup key named like one (`order`, `at`) breaks its `CREATE INDEX`
+  alike. The join engine quotes both and accepts them, so the same spec works or fails depending on which path
+  takes the block.
 - ~~`_perform_join_resolution` tests `field_path in class_induced_slots(joined_class)`, comparing a string with
   `SlotDefinition` objects, so it is always false and joined values are never range-, cardinality-, datatype- or
   enum-coerced.~~ **Resolved upstream** by #403 (closes #402, `0617b59`, in `v0.6.0`): the test is now
@@ -233,6 +235,10 @@ The pin-drift reviews [`upstream-sync-2026-10-27.md`](upstream-sync-2026-10-27.m
   every writer with CPython's `ValueError: Exceeds the limit (4300 digits)`.
 - `-O` is silently ignored for single-object input; `chunked(it, 0)` (`--chunk-size 0`) drops all output without reading any row, and a negative size
   surfaces as `islice`'s `ValueError` (click's `INT` should be `IntRange(min=1)`). The port mirrors both.
+- A failed `-f parquet`/`duckdb` run leaves `<output>.staging.jsonl` beside the output: `MultiStreamWriter.write_all`
+  has no `finally`, and `finalize_path` unlinks the staging file only after a successful conversion (an empty one
+  is left even when the run fails before any row, such as "No input data for any class derivation"). The port
+  mirrors this.
 
 ## derive-schema (`SchemaMapper`)
 

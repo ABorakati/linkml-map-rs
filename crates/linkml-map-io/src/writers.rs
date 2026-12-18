@@ -266,6 +266,7 @@ impl StreamWriter for YamlStreamWriter {
             // PARITY: `dump_yaml(_strip_nulls(obj))`; `dump_yaml` is `yaml.dump`
             // with its default `sort_keys=True`, so stream YAML is key-sorted
             // (unlike `dump_output`, which passes `sort_keys=False`).
+            refuse_proxy(obj)?;
             dump_yaml_into(&mut out, &strip_nulls(obj), true);
             self.first_chunk = false;
         }
@@ -345,6 +346,7 @@ impl StreamWriter for TabularStreamWriter {
         let mut out = String::new();
         let sep = self.separator.to_string();
         for obj in chunk {
+            refuse_proxy(obj)?;
             let flat = flatten(obj, "__")
                 .with_context(|| format!("CSV/TSV writer expects object records, got {obj:?}"))?;
 
@@ -573,19 +575,10 @@ impl<'a> MultiStreamWriter<'a> {
             writers.push(writer);
         }
 
-        let staged_files: Vec<PathBuf> = finish
-            .iter()
-            .flatten()
-            .filter_map(|(_, staged)| staged.clone())
-            .collect();
-        let result = Self::run(chunk_size, stream, writers, sinks, finish).await;
-        if result.is_err() {
-            // A failed run must not leave staging files behind.
-            for staged in staged_files {
-                let _ = std::fs::remove_file(staged);
-            }
-        }
-        result
+        // PARITY: a failed run leaves its staging files behind: `write_all` has no `finally`
+        // (output_streams.py L738-780), and only a successful `finalize_path` unlinks one
+        // (L504-520). Suggested upstream issue (docs/suggested-upstream-issues.md).
+        Self::run(chunk_size, stream, writers, sinks, finish).await
     }
 
     async fn run<S>(
@@ -695,6 +688,9 @@ pub fn dump_output(data: &Value, format: Format) -> Result<String> {
     if data.is_null() {
         bail!("ValueError: No output to be printed");
     }
+    if matches!(format, Format::Yaml | Format::Csv | Format::Tsv) {
+        refuse_proxy(data)?;
+    }
     Ok(match format {
         Format::Yaml => {
             // PARITY: cli.py::dump_output — `dump_yaml(_strip_empty(data), sort_keys=False)`.
@@ -726,6 +722,30 @@ pub fn dump_output(data: &Value, format: Format) -> Result<String> {
             )
         }
     })
+}
+
+/// Refuse a record holding a `ProxyObject` (an expression's `{boss}` over indexed input) in a
+/// YAML, CSV or TSV output.
+///
+/// PARITY (deliberate divergence): upstream's YAML dumps the proxy as a `!!python/object`
+/// holding the whole object index and schema view, and CSV / TSV write its `repr`, which holds
+/// its address; those outputs differ from run to run, so like any value Rust cannot represent,
+/// the proxy is an error here. JSON refuses it as upstream's simplejson does (see
+/// [`value_to_json`]).
+fn refuse_proxy(record: &Value) -> Result<()> {
+    fn holds_proxy(v: &Value) -> bool {
+        match v {
+            Value::Proxy(_) => true,
+            Value::List(items) | Value::Tuple(items) => items.iter().any(holds_proxy),
+            Value::Map(m) => m.values().any(holds_proxy),
+            Value::Dict(d) => d.iter().any(|(k, v)| holds_proxy(k) || holds_proxy(v)),
+            _ => false,
+        }
+    }
+    if holds_proxy(record) {
+        bail!("unrepresentable value: a Python ProxyObject");
+    }
+    Ok(())
 }
 
 /// `flatten_dict.flatten`'s refusal of a record that is not a mapping.
@@ -1066,12 +1086,13 @@ pub fn value_to_json(v: &Value) -> Result<serde_json::Value> {
             serde_json::Value::Array(items.iter().map(value_to_json).collect::<Result<_>>()?)
         }
         Value::Set(_) => anyhow::bail!("Object of type set is not JSON serializable"),
-        // The engine refuses a proxy in a target object; simplejson's `_asdict` probe fails.
+        // PARITY: simplejson probes `_asdict`, which `ProxyObject.__getattr__` refuses
+        // (`ValueError: No such slot _asdict ...`).
         Value::Proxy(p) => anyhow::bail!(
             "{}",
             p.getattr("_asdict").err().map_or_else(
-                || "Object of type ProxyObject is not JSON serializable".to_owned(),
-                |e| e.message,
+                || "TypeError: Object of type ProxyObject is not JSON serializable".to_owned(),
+                |e| format!("{}: {}", e.class, e.message),
             )
         ),
         Value::Dict(dict) => {

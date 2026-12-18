@@ -103,6 +103,25 @@ struct LineError {
 /// it), or `None` when this port finds nothing pydantic would reject.
 // gate:internal — spec loading, not part of the binding-consumed surface.
 pub fn validation_error(obj: &Json) -> Option<String> {
+    // PARITY: `spec_normalizer._coerce_schema_refs` rewrites a bare-string `source_schema` /
+    // `target_schema` to `{"name": <string>}` before pydantic sees it (the port's serde reads
+    // either form, so `normalise_spec_json` leaves it).
+    let string_ref = |field: &str| obj.get(field).is_some_and(Json::is_string);
+    let coerced;
+    let obj = if string_ref("source_schema") || string_ref("target_schema") {
+        let mut copy = obj.clone();
+        for field in ["source_schema", "target_schema"] {
+            if let Some(value) = copy.get_mut(field)
+                && let Some(name) = value.as_str()
+            {
+                *value = serde_json::json!({ "name": name });
+            }
+        }
+        coerced = copy;
+        &coerced
+    } else {
+        obj
+    };
     let mut errors = Vec::new();
     validate(
         &Ty::Model(&TRANSFORMATIONSPECIFICATION),
@@ -146,6 +165,9 @@ pub fn validation_error(obj: &Json) -> Option<String> {
 /// docs).
 fn shape(ty: &Ty, value: &Json) -> Json {
     match (ty, value) {
+        // PARITY: `ReferenceValidator` turns a multivalued field's `None` into `[None]`
+        // (a list field, not a dict-inlined one), which pydantic then checks item by item.
+        (Ty::Nullable(Ty::List(item)), Json::Null) => Json::Array(vec![shape(item, &Json::Null)]),
         (Ty::Nullable(_), Json::Null) => Json::Null,
         (Ty::Nullable(inner), v) => shape(inner, v),
         (Ty::List(item), Json::Array(items)) => {
@@ -374,6 +396,192 @@ pub fn reference_validate_publication_date(obj: &mut Json) -> Result<(), String>
     }
 }
 
+/// The classes of upstream's `transformer_model` schema (`SchemaView.all_classes()`), which
+/// `ReferenceValidator` looks an agent's `type` up among.
+const MODEL_CLASSES: [&str; 27] = [
+    "Any",
+    "SpecificationComponent",
+    "TransformationSpecification",
+    "SchemaReference",
+    "ElementDerivation",
+    "ClassDefault",
+    "ClassDerivation",
+    "ObjectDerivation",
+    "AliasedClass",
+    "SlotDerivation",
+    "EnumDerivation",
+    "PermissibleValueDerivation",
+    "PrefixDerivation",
+    "UnitConversionConfiguration",
+    "Offset",
+    "StringificationConfiguration",
+    "Inverse",
+    "TransformationOperation",
+    "AggregationOperation",
+    "GroupingOperation",
+    "PivotOperation",
+    "KeyVal",
+    "Agent",
+    "Person",
+    "Organization",
+    "Software",
+    "CopyDirective",
+];
+
+/// The range of a slot of an agent class, as `ReferenceValidator` coerces a value to it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AgentRange {
+    /// `string`: a number or boolean becomes its `str`, a mapping its `repr`.
+    Str,
+    /// `uri`: anything but a string or `None` makes `URI`'s `re.match` raise.
+    Uri,
+    /// `uriorcurie`: left as it is.
+    UriOrCurie,
+}
+
+/// The induced slots of an agent class and their ranges (transformer_model.yaml L817-870).
+fn agent_slots(class: &str) -> &'static [(&'static str, AgentRange)] {
+    use AgentRange::{Str, Uri, UriOrCurie};
+    match class {
+        "Agent" => &[("id", UriOrCurie), ("name", Str), ("type", Str)],
+        "Person" => &[
+            ("orcid", UriOrCurie),
+            ("affiliation", Str),
+            ("id", UriOrCurie),
+            ("name", Str),
+            ("type", Str),
+        ],
+        "Organization" => &[
+            ("ror_id", UriOrCurie),
+            ("url", Uri),
+            ("id", UriOrCurie),
+            ("name", Str),
+            ("type", Str),
+        ],
+        "Software" => &[
+            ("version", Str),
+            ("repository_url", Uri),
+            ("id", UriOrCurie),
+            ("name", Str),
+            ("type", Str),
+        ],
+        _ => &[],
+    }
+}
+
+/// `ReferenceValidator`'s handling of the spec's `creator`, `author` and `reviewer` (each a
+/// multivalued, inlined-as-list `Agent`), before pydantic sees them.
+///
+/// PARITY: linkml_runtime `referencevalidator.py` with the `transformer_model` schema: a
+/// mapping is keyed by identifier, each value getting its key as `id` (a value that is not a
+/// mapping cannot take the assignment: `TypeError`); a scalar is wrapped in a list, and a list
+/// whose first item is a list raises `NotImplementedError: List of Lists`. Each mapping entry
+/// is an instance of the class its `type` names (`KeyError` for a name the schema has no class
+/// for), else of `Agent`; for an agent class each of its slots is coerced to its range (see
+/// [`AgentRange`]), a list value first becoming its first item. An entry typed as another class
+/// of the model, `None` and scalars are left for pydantic.
+///
+/// # Errors
+/// The `Type: message` text of what `ReferenceValidator` raises.
+// gate:internal — spec loading, not part of the binding-consumed surface.
+pub fn reference_validate_agents(obj: &mut Json) -> Result<(), String> {
+    for field in ["creator", "author", "reviewer"] {
+        let Some(value) = obj.get_mut(field) else {
+            continue;
+        };
+        match &mut *value {
+            Json::Null => {}
+            Json::Object(map) => {
+                let mut entries = Vec::with_capacity(map.len());
+                for (key, entry) in std::mem::take(map) {
+                    let Json::Object(mut fields) = entry else {
+                        return Err(match entry {
+                            Json::Array(_) => {
+                                "TypeError: list indices must be integers or slices, not str"
+                                    .to_owned()
+                            }
+                            other => format!(
+                                "TypeError: '{}' object does not support item assignment",
+                                py_type_name(&other)
+                            ),
+                        });
+                    };
+                    fields.insert("id".to_owned(), Json::String(key));
+                    entries.push(Json::Object(fields));
+                }
+                *value = Json::Array(entries);
+            }
+            Json::Array(_) => {}
+            scalar => *value = Json::Array(vec![scalar.take()]),
+        }
+        if value
+            .as_array()
+            .and_then(|entries| entries.first())
+            .is_some_and(Json::is_array)
+        {
+            return Err(list_of_lists(value));
+        }
+        let Json::Array(entries) = value else {
+            continue;
+        };
+        for entry in entries.iter_mut() {
+            if let Json::Object(fields) = entry {
+                reference_validate_agent(fields)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// `NotImplementedError: List of Lists: <repr>`.
+fn list_of_lists(value: &Json) -> String {
+    format!(
+        "NotImplementedError: List of Lists: {}",
+        crate::expr::eval::py_repr(&Value::from(value))
+    )
+}
+
+/// One agent entry of [`reference_validate_agents`].
+fn reference_validate_agent(fields: &mut serde_json::Map<String, Json>) -> Result<(), String> {
+    let class = match fields.get("type") {
+        None => "Agent".to_owned(),
+        Some(Json::String(name)) => name.clone(),
+        Some(other) => crate::expr::eval::py_str(&Value::from(other)),
+    };
+    if !MODEL_CLASSES.contains(&class.as_str()) {
+        return Err(format!("KeyError: {}", crate::pyfmt::py_repr_str(&class)));
+    }
+    let slots = agent_slots(&class);
+    for (key, value) in fields.iter_mut() {
+        let Some(&(_, range)) = slots.iter().find(|(name, _)| name == key) else {
+            continue;
+        };
+        if let Json::Array(items) = value {
+            if items.first().is_some_and(Json::is_array) {
+                return Err(list_of_lists(value));
+            }
+            *value = items.first().cloned().unwrap_or(Json::Null);
+        }
+        match (range, &*value) {
+            (_, Json::Null | Json::String(_)) | (AgentRange::UriOrCurie, _) => {}
+            (AgentRange::Str, v) => {
+                let v = Value::from(v);
+                *value = Json::String(match v {
+                    Value::Map(_) => crate::expr::eval::py_repr(&v),
+                    _ => crate::expr::eval::py_str(&v),
+                });
+            }
+            (AgentRange::Uri, v) => {
+                return Err(format!(
+                    "TypeError: expected string or bytes-like object, got '{}'",
+                    py_type_name(v)
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Whether pydantic would reject the spec's `publication_date`, which the port's own model
 /// holds as a string (see [`date_error`]).
 // gate:internal — spec loading, not part of the binding-consumed surface.
@@ -484,18 +692,23 @@ fn parse_error_doc(e: &speedate::ParseError) -> &'static str {
     }
 }
 
-/// `ReferenceValidator`'s shaping of the value `key` maps to in a dict of `ty`: a scalar where a
-/// `ClassDefault` may be (`class_defaults: {Person: true}`) is that class's `mint_ids`.
+/// `ReferenceValidator`'s shaping of the value `key` maps to in a dict of `ty`, where a
+/// `ClassDefault` may be: a scalar (`class_defaults: {Person: true}`) is that class's
+/// `mint_ids`, and the key is the `name` of a mapping without one (or of `None`).
 fn shape_dict_value(ty: &Ty, key: &str, v: &Json) -> Json {
     let class_default =
         matches!(ty, Ty::Union(members) if members.iter().any(|(tag, _)| *tag == "ClassDefault"));
-    if class_default && !matches!(v, Json::Object(_) | Json::Null) {
-        let mut body = serde_json::Map::new();
-        body.insert("mint_ids".to_owned(), v.clone());
-        body.insert("name".to_owned(), Json::String(key.to_owned()));
-        return Json::Object(body);
+    if !class_default {
+        return v.clone();
     }
-    v.clone()
+    let mut body = match v {
+        Json::Object(map) => map.clone(),
+        Json::Null => serde_json::Map::new(),
+        scalar => serde_json::Map::from_iter([("mint_ids".to_owned(), scalar.clone())]),
+    };
+    body.entry("name")
+        .or_insert_with(|| Json::String(key.to_owned()));
+    Json::Object(body)
 }
 
 /// The error kind pydantic's lax `bool` validator gives `input`, or `None` when it accepts it.
@@ -1696,6 +1909,120 @@ mod tests {
 
     use super::*;
 
+    /// `ReferenceValidator(transformer_model).normalize({"id": "s", "creator": v})["creator"]`,
+    /// or the exception it raised, as the frozen venv gives them.
+    #[test]
+    fn agents_are_shaped_as_reference_validator_shapes_them() {
+        let shaped = |creator: Json| {
+            let mut obj = json!({"id": "s", "creator": creator});
+            reference_validate_agents(&mut obj).map(|()| obj["creator"].clone())
+        };
+        for (input, want) in [
+            (
+                json!({"a": {"name": "n"}}),
+                json!([{"name": "n", "id": "a"}]),
+            ),
+            (
+                json!({"a": {"name": "n", "id": "z"}}),
+                json!([{"name": "n", "id": "a"}]),
+            ),
+            (json!([{"url": null}]), json!([{"url": null}])),
+            (
+                json!([{"type": "Organization", "url": []}]),
+                json!([{"type": "Organization", "url": null}]),
+            ),
+            (json!([{"name": []}]), json!([{"name": null}])),
+            (json!([{"name": [1, 2]}]), json!([{"name": "1"}])),
+            (json!([{"name": true}]), json!([{"name": "True"}])),
+            (
+                json!([{"type": "Person", "orcid": [1, 2]}]),
+                json!([{"type": "Person", "orcid": 1}]),
+            ),
+            (
+                json!([{"type": "Person", "orcid": {"a": 1}}]),
+                json!([{"type": "Person", "orcid": {"a": 1}}]),
+            ),
+            (
+                json!([{"type": "Agent", "id": "x", "version": 1}]),
+                json!([{"type": "Agent", "id": "x", "version": 1}]),
+            ),
+            (
+                json!([{"type": "Software", "id": "x", "version": 1.0}]),
+                json!([{"type": "Software", "id": "x", "version": "1.0"}]),
+            ),
+            (json!(5), json!([5])),
+            (json!("x"), json!(["x"])),
+            (json!([{"id": 1.5}]), json!([{"id": 1.5}])),
+            (
+                json!([{"type": "ClassDerivation", "name": 1}]),
+                json!([{"type": "ClassDerivation", "name": 1}]),
+            ),
+            (
+                json!([{"type": "Software", "version": [1, [2]]}]),
+                json!([{"type": "Software", "version": "1"}]),
+            ),
+            (
+                json!([{"type": "Software", "version": [{"a": 1}]}]),
+                json!([{"type": "Software", "version": "{'a': 1}"}]),
+            ),
+            (json!(null), json!(null)),
+            (json!([null, "x"]), json!([null, "x"])),
+        ] {
+            assert_eq!(shaped(input.clone()), Ok(want), "{input}");
+        }
+        for (input, want) in [
+            (
+                json!({"a": null}),
+                "TypeError: 'NoneType' object does not support item assignment",
+            ),
+            (
+                json!({"a": 5}),
+                "TypeError: 'int' object does not support item assignment",
+            ),
+            (
+                json!({"id": "x"}),
+                "TypeError: 'str' object does not support item assignment",
+            ),
+            (
+                json!({"a": [1]}),
+                "TypeError: list indices must be integers or slices, not str",
+            ),
+            (
+                json!([{"type": "Organization", "url": {"a": 1}}]),
+                "TypeError: expected string or bytes-like object, got 'dict'",
+            ),
+            (
+                json!([{"type": "Organization", "url": true}]),
+                "TypeError: expected string or bytes-like object, got 'bool'",
+            ),
+            (
+                json!([{"type": "Organization", "url": [3]}]),
+                "TypeError: expected string or bytes-like object, got 'int'",
+            ),
+            (
+                json!([{"type": "Organization", "url": [[1]]}]),
+                "NotImplementedError: List of Lists: [[1]]",
+            ),
+            (
+                json!([[{"id": "x"}]]),
+                "NotImplementedError: List of Lists: [[{'id': 'x'}]]",
+            ),
+            (
+                json!([{"type": ["Software"], "id": "x"}]),
+                "KeyError: \"['Software']\"",
+            ),
+            (json!([{"type": "Element"}]), "KeyError: 'Element'"),
+            (
+                json!([{"type": "CollectionType"}]),
+                "KeyError: 'CollectionType'",
+            ),
+            (json!([{"type": null}]), "KeyError: 'None'"),
+            (json!([{"type": true}]), "KeyError: 'True'"),
+        ] {
+            assert_eq!(shaped(input.clone()), Err(want.to_owned()), "{input}");
+        }
+    }
+
     /// Messages of a `validation_error`, one `loc | message [...]` per error.
     fn lines(obj: Json) -> Vec<String> {
         let text = validation_error(&obj).unwrap_or_default();
@@ -1712,6 +2039,13 @@ mod tests {
         let spec = json!({"class_derivations": [{"name": "A", "slot_derivations": {
             "x": {"name": "x", "hide": "yes", "offset": {"offset_value": "1_0", "offset_field": "f"}}
         }}]});
+        assert_eq!(validation_error(&spec), None);
+    }
+
+    /// `_coerce_schema_refs` makes a bare string a `SchemaReference` before pydantic runs.
+    #[test]
+    fn a_bare_string_schema_reference_is_accepted() {
+        let spec = json!({"source_schema": "s1", "target_schema": "s2"});
         assert_eq!(validation_error(&spec), None);
     }
 
