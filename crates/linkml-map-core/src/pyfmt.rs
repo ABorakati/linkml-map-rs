@@ -112,7 +112,7 @@ fn even_on_tie(f: f64, digits: &str, decpt: i32) -> String {
 /// `str.isprintable()` for one character: not in `Cc`, `Cf`, `Cs`, `Co`, `Cn`, `Zl`,
 /// `Zp` or `Zs` (the ASCII space aside). Taken from CPython 3.13's Unicode 15.1
 /// data, which is older than Rust's own (see `tools/gen_pytables.py`).
-fn is_printable(c: char) -> bool {
+pub(crate) fn is_printable(c: char) -> bool {
     match c as u32 {
         0x20..=0x7E => true,
         0..=0x1F | 0x7F => false,

@@ -358,7 +358,10 @@ fn parse_single_expression(expr: &str) -> ExprResult<Ast> {
     let restricted = parse(expr.trim());
     // CPython decides what is an expression (`pass`, `def`, ... are not); the
     // restricted parser then builds the tree (it may know less than Python).
-    if !asteval::parses_as_expression(expr.trim_matches(super::pystr::is_py_space)) {
+    // Only a `SyntaxError` makes a block; the other exceptions `ast.parse`
+    // can raise (`MemoryError`, `ValueError`) come from texts that exec mode,
+    // which join synthesis runs first, has already refused.
+    if super::pegen::eval_parse_error(expr.trim_matches(super::pystr::is_py_space)).is_some() {
         return Err(restricted
             .err()
             .unwrap_or_else(|| ExprError::Parse("invalid syntax".into())));
@@ -658,6 +661,26 @@ mod tests {
             "# only a comment",
         ];
         for expr in blocks {
+            assert!(is_statement_block(expr), "{expr:?} is a statement block");
+        }
+    }
+
+    // PARITY: CPython 3.12's eval mode decides, f-strings included. A starred
+    // replacement field (`star_expressions`) is an expression, which the
+    // restricted evaluator then refuses as upstream does; a lone `}` after a
+    // backslash is a SyntaxError (`f-string: single '}' is not allowed`).
+    #[test]
+    fn is_statement_block_follows_cpythons_fstring_grammar() {
+        for expr in ["f'{*x}'", "f'{x}-{*y}'", "f'{*[1]!r:>3}'", "f'{1:{*[2]}}'"] {
+            assert!(!is_statement_block(expr), "{expr:?} is one expression");
+            let err = crate::expr::eval_expr(expr).unwrap_err();
+            assert!(
+                err.to_string()
+                    .contains("Sorry, Starred is not available in this evaluator"),
+                "{expr:?}: {err}"
+            );
+        }
+        for expr in ["F'\\}\"'", "f'- \\}'"] {
             assert!(is_statement_block(expr), "{expr:?} is a statement block");
         }
     }

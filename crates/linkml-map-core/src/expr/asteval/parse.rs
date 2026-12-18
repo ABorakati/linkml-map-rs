@@ -7,15 +7,12 @@
 //! f-string syntax, and so on. Errors carry only a message: `asteval` turns
 //! every one into a silent `None`.
 
-use std::cell::Cell;
 use std::sync::Arc;
 
 use linkml_map_verified::parser_depth::DepthTracker;
 
 use super::ast::*;
-use super::lex::{
-    FullTokens, Num, PResult, StrTok, Tok, Token, tokenize, tokenize_full, translate_newlines,
-};
+use super::lex::{Num, PResult, StrTok, Tok, Token, tokenize, translate_newlines};
 
 const STACK_OVERFLOW: &str = "parser stack overflow";
 
@@ -75,269 +72,16 @@ pub(crate) fn parse_module(text: &str) -> PResult<Parsed> {
     })
 }
 
-/// The message and line number of the `SyntaxError` (or `IndentationError`)
-/// that `ast.parse(text)` raises, `None` when the text parses.
-///
-/// CPython's parser reads tokens on demand, so a tokenizer error is reported
-/// when the parser reaches it, and reaching the end of input inside brackets
-/// is `'(' was never closed`. A parser failure short of either makes it
-/// re-parse with its error rules (`invalid_*`) for a specific message, else
-/// `invalid syntax` (or `unexpected indent` at an indent); except for the
-/// latter it then tokenizes the rest of the text, and a tokenizer error found
-/// there, or a bracket still open at the end that was opened on an earlier
-/// line than the error, is reported instead.
-pub(crate) fn syntax_error_message(text: &str) -> Option<(String, u32)> {
-    let source = translate_newlines(text);
-    let FullTokens {
-        toks,
-        unclosed,
-        error,
-    } = match tokenize_full(&source) {
-        Ok(t) => t,
-        Err(e) => return Some((e, 1)),
-    };
-    let end = toks.len() - 1;
-    let never_closed = |(open, line): (char, u32)| (format!("'{open}' was never closed"), line);
-    // What reading the last token (the end of input, or the tokenizer
-    // error) raises, if anything.
-    let at_end = match (&error, unclosed) {
-        (Some((msg, _, _)), Some(u)) if msg == "unexpected EOF while parsing" => {
-            Some(never_closed(u))
-        }
-        (Some((msg, line, _)), _) => Some((msg.clone(), *line)),
-        (None, Some(u)) => Some(never_closed(u)),
-        (None, None) => None,
-    };
-    let mut levels = Vec::with_capacity(toks.len());
-    let mut level = 0usize;
-    for t in &toks {
-        match t.tok {
-            Tok::Op("(" | "[" | "{") => level += 1,
-            Tok::Op(")" | "]" | "}") => level = level.saturating_sub(1),
-            _ => {}
-        }
-        levels.push(level);
-    }
-    let mut p = Parser::new(toks);
-    p.expr_starts = Some(Vec::new());
-    let r = p.statements(false);
-    let far = p.far.get();
-    if far >= end
-        && let Some(m) = at_end
-    {
-        return Some(m);
-    }
-    let msg = match r {
-        Ok(_) => return None,
-        Err(e) => e,
-    };
-    let far_line = p.toks[far].line;
-    if matches!(p.toks[far].tok, Tok::Indent) {
-        return Some(("unexpected indent".to_owned(), far_line));
-    }
-    let mut found = (cpython_message(msg), far_line);
-    if found.0 == "invalid syntax" {
-        let starts = p.expr_starts.take().unwrap_or_default();
-        let mut toks = std::mem::take(&mut p.toks);
-        let mut seen = std::collections::BTreeSet::new();
-        for (i, kind) in starts {
-            if !seen.insert((i, kind)) {
-                continue;
-            }
-            let probe = match kind {
-                Start::Expr => {
-                    probe_invalid_expression(&mut toks, &levels, i, end, at_end.is_some())
-                }
-                _ => probe_other(&mut toks, i, kind, end, at_end.is_some()),
-            };
-            match probe {
-                Probe::Nothing => {}
-                Probe::Message(m) => {
-                    found = (m, toks[i].line);
-                    break;
-                }
-                Probe::ReachedEnd => return at_end,
-            }
-        }
-    }
-    // The rest of the text, tokenized after the parser gave up.
-    match (&error, unclosed) {
-        (Some((e, line, true)), _) => Some((e.clone(), *line)),
-        (_, Some(u)) if far_line > u.1 => Some(never_closed(u)),
-        _ => Some(found),
-    }
-}
-
-/// What one probe of CPython's error rules at a token found.
-enum Probe {
-    Nothing,
-    Message(String),
-    /// The probe read the last token, whose reading raises.
-    ReachedEnd,
-}
-
-/// Run `f` on a parser over `toks` positioned at `pos`: its result, where it
-/// stopped and how far it looked.
-fn sub_parse<T>(
-    toks: &mut Vec<Token>,
-    pos: usize,
-    f: impl FnOnce(&mut Parser) -> PResult<T>,
-) -> (PResult<T>, usize, usize) {
-    let mut p = Parser::new(std::mem::take(toks));
-    p.pos = pos;
-    p.far.set(pos);
-    let r = f(&mut p);
-    let out = (r, p.pos, p.far.get());
-    *toks = p.toks;
-    out
-}
-
-/// CPython's `invalid_expression` and `invalid_legacy_expression` rules at a
-/// token where the parser tried an `expression`:
-///
-/// ```text
-/// invalid_expression:
-///    | !(NAME STRING | SOFT_KEYWORD) a=disjunction b=expression_without_invalid
-///        -> "invalid syntax. Perhaps you forgot a comma?" inside brackets
-///    | a=disjunction 'if' b=disjunction !('else'|':')
-///        -> "expected 'else' after 'if' expression"
-/// invalid_legacy_expression: a=NAME !'(' b=star_expressions
-///        -> "Missing parentheses in call to 'print'. Did you mean print(...)?"
-/// ```
-fn probe_invalid_expression(
-    toks: &mut Vec<Token>,
-    levels: &[usize],
-    i: usize,
-    end: usize,
-    end_raises: bool,
-) -> Probe {
-    let reached = |far: usize| end_raises && far >= end;
-    let name_at = |toks: &[Token], k: usize| -> Option<String> {
-        match &toks.get(k)?.tok {
-            Tok::Name(n) if !is_keyword(n) => Some(n.clone()),
-            Tok::KwName(n) => Some(n.clone()),
-            _ => None,
-        }
-    };
-    let legacy = |n: &Option<String>| matches!(n.as_deref(), Some("print" | "exec"));
-    let first = name_at(toks, i);
-    let excluded = (first.is_some()
-        && matches!(toks.get(i + 1).map(|t| &t.tok), Some(Tok::Str(_))))
-        || matches!(first.as_deref(), Some("match" | "case" | "_" | "type"));
-    let (a, j, far) = sub_parse(toks, i, |p| p.disjunction());
-    if reached(far) {
-        return Probe::ReachedEnd;
-    }
-    if let Ok(a) = a {
-        if !excluded {
-            let (b, k, far) = sub_parse(toks, j, |p| p.expression());
-            if reached(far) {
-                return Probe::ReachedEnd;
-            }
-            let a_legacy = matches!(&a, Expr::Name(n, _) if n == "print" || n == "exec");
-            if b.is_ok() && !a_legacy && levels[k.saturating_sub(1)] > 0 {
-                return Probe::Message("invalid syntax. Perhaps you forgot a comma?".into());
-            }
-        }
-        if matches!(&toks[j].tok, Tok::Name(n) if n == "if") {
-            let (c, k, far) = sub_parse(toks, j + 1, |p| p.disjunction());
-            if reached(far) {
-                return Probe::ReachedEnd;
-            }
-            let else_or_colon = matches!(&toks[k].tok, Tok::Name(n) if n == "else")
-                || matches!(&toks[k].tok, Tok::Op(":"));
-            if c.is_ok() && !else_or_colon {
-                return Probe::Message("expected 'else' after 'if' expression".into());
-            }
-        }
-    }
-    if legacy(&first) && !matches!(toks.get(i + 1).map(|t| &t.tok), Some(Tok::Op("("))) {
-        let (b, _, far) = sub_parse(toks, i + 1, |p| p.star_expressions());
-        if reached(far) {
-            return Probe::ReachedEnd;
-        }
-        if b.is_ok() {
-            let n = first.unwrap_or_default();
-            return Probe::Message(format!(
-                "Missing parentheses in call to '{n}'. Did you mean {n}(...)?"
-            ));
-        }
-    }
-    Probe::Nothing
-}
-
-/// CPython's error rules at a [`Start`] other than [`Start::Expr`].
-fn probe_other(
-    toks: &mut Vec<Token>,
-    i: usize,
-    kind: Start,
-    end: usize,
-    end_raises: bool,
-) -> Probe {
-    let (r, _, far) = sub_parse(toks, i, |p| -> PResult<Option<String>> {
-        Ok(match kind {
-            Start::Named => p.invalid_named_expression(i),
-            Start::Arg => p.invalid_kwarg(i),
-            Start::Star => p.invalid_star(i),
-            Start::DictKey(later) => p.invalid_kvpair(i, later),
-            Start::Expr => None,
-        })
-    });
-    if end_raises && far >= end {
-        return Probe::ReachedEnd;
-    }
-    match r {
-        Ok(Some(m)) => Probe::Message(m),
-        _ => Probe::Nothing,
-    }
-}
-
-/// The CPython wording of a parser error: this parser's messages that name
-/// the token it wanted are CPython's generic `invalid syntax`.
-fn cpython_message(msg: String) -> String {
-    if msg.starts_with("invalid syntax:") {
-        "invalid syntax".to_owned()
-    } else if msg == "unexpected dedent" {
-        "unexpected unindent".to_owned()
-    } else {
-        msg
-    }
-}
-
-/// `ast.parse(text, mode="eval")` succeeds: `expressions NEWLINE* ENDMARKER`.
-pub(crate) fn parses_as_expression(text: &str) -> bool {
-    let source = translate_newlines(text);
-    let Ok(toks) = tokenize(&source) else {
-        return false;
-    };
-    let mut p = Parser::new(toks);
-    let r = (|| -> PResult<()> {
-        p.expression()?;
-        while p.eat_op(",") {
-            if matches!(p.peek(), Tok::Newline | Tok::End) {
-                break;
-            }
-            p.expression()?;
-        }
-        p.eat_newline_opt();
-        if matches!(p.peek(), Tok::End) {
-            Ok(())
-        } else {
-            err("invalid syntax")
-        }
-    })();
-    // Past the nesting limit this parser gives up where CPython still parses:
-    // let the caller's own parser decide.
-    match r {
-        Ok(()) => true,
-        Err(e) => e == STACK_OVERFLOW,
-    }
-}
-
 /// Parse a lone expression list (an f-string replacement field's text).
 fn parse_field_expr(text: &str) -> PResult<Expr> {
+    // The brackets only keep a newline in the field from ending the line;
+    // the field itself is `star_expressions`, where `*x` stands alone.
     let wrapped = format!("({text})");
-    let toks = tokenize(&wrapped)?;
+    let mut toks = tokenize(&wrapped)?;
+    if let Some(close) = toks.iter().rposition(|t| t.tok == Tok::Op(")")) {
+        toks.remove(close);
+        toks.remove(0);
+    }
     let mut p = Parser::new(toks);
     let e = p.star_expressions_or_yield()?;
     p.eat_newline_opt();
@@ -360,28 +104,6 @@ struct Parser {
     /// What the first statement was: its kind and (for `Expr`/`Assign`) the
     /// span of its value.
     first: Option<(&'static str, Option<(usize, usize)>)>,
-    /// The furthest token looked at: where CPython's parser, which reads
-    /// tokens on demand, reports a generic syntax error.
-    far: Cell<usize>,
-    /// Where CPython's error rules would be tried, in order, when recording
-    /// for [`syntax_error_message`].
-    expr_starts: Option<Vec<(usize, Start)>>,
-}
-
-/// The kind of place a [`Parser::expr_starts`] entry records, which decides
-/// the error rules CPython's second pass tries there.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Start {
-    /// `named_expression`: `invalid_named_expression`.
-    Named,
-    /// `expression`: `invalid_expression`, `invalid_legacy_expression`.
-    Expr,
-    /// A call argument: `invalid_kwarg`, `invalid_starred_expression`.
-    Arg,
-    /// A `*` in a `star_named_expression`.
-    Star,
-    /// A dictionary key; `true` after the first pair.
-    DictKey(bool),
 }
 
 const KEYWORDS: [&str; 35] = [
@@ -418,21 +140,17 @@ impl Parser {
             spans: Vec::new(),
             last_value_span: None,
             first: None,
-            far: Cell::new(0),
-            expr_starts: None,
         }
     }
 
     // --- token helpers ----------------------------------------------------
 
     fn peek(&self) -> &Tok {
-        self.far.set(self.far.get().max(self.pos));
         &self.toks[self.pos].tok
     }
 
     fn peek_at(&self, k: usize) -> &Tok {
         let i = (self.pos + k).min(self.toks.len() - 1);
-        self.far.set(self.far.get().max(i));
         &self.toks[i].tok
     }
 
@@ -938,98 +656,6 @@ impl Parser {
                 expr_name(&a)
             )
         })
-    }
-
-    /// `invalid_named_expression` at token `s` (all three alternatives).
-    fn invalid_named_expression(&mut self, s: usize) -> Option<String> {
-        self.pos = s;
-        if let Ok(a) = self.expression()
-            && self.eat_op(":=")
-            && self.expression().is_ok()
-        {
-            return Some(format!(
-                "cannot use assignment expressions with {}",
-                expr_name(&a)
-            ));
-        }
-        self.named_assignment_at(s)
-    }
-
-    /// `invalid_kwarg` and `invalid_starred_expression` at a call argument.
-    fn invalid_kwarg(&mut self, s: usize) -> Option<String> {
-        let tok = |p: &Self, k: usize| p.toks.get(k).map(|t| t.tok.clone());
-        let is = |t: Option<Tok>, op: &str| matches!(t, Some(Tok::Op(o)) if o == op);
-        if let Some(Tok::Name(n)) = tok(self, s)
-            && matches!(n.as_str(), "True" | "False" | "None")
-            && is(tok(self, s + 1), "=")
-        {
-            return Some(format!("cannot assign to {n}"));
-        }
-        let name_eq = ident(&self.toks[s].tok).is_some() && is(tok(self, s + 1), "=");
-        if name_eq {
-            if is(tok(self, s + 2), ",") || is(tok(self, s + 2), ")") {
-                return Some("expected argument value expression".into());
-            }
-            self.pos = s + 2;
-            if self.expression().is_ok()
-                && (self.is_kw("for") || (self.is_kw("async") && self.is_kw_at(1, "for")))
-                && self.comp_clauses().is_ok()
-            {
-                return Some("invalid syntax. Maybe you meant '==' or ':=' instead of '='?".into());
-            }
-        } else {
-            self.pos = s;
-            if self.expression().is_ok() && self.is_op("=") {
-                return Some(
-                    "expression cannot contain assignment, perhaps you meant \"==\"?".into(),
-                );
-            }
-        }
-        for (star, what) in [("**", "keyword"), ("*", "iterable")] {
-            self.pos = s;
-            if self.eat_op(star)
-                && self.expression().is_ok()
-                && self.eat_op("=")
-                && self.expression().is_ok()
-            {
-                return Some(format!("cannot assign to {what} argument unpacking"));
-            }
-        }
-        if is(tok(self, s), "*") {
-            return self.invalid_star(s);
-        }
-        None
-    }
-
-    /// A `*` that no expression follows: `Invalid star expression`.
-    fn invalid_star(&mut self, s: usize) -> Option<String> {
-        self.pos = s + 1;
-        if self.expression().is_err() {
-            return Some("Invalid star expression".into());
-        }
-        None
-    }
-
-    /// `invalid_kvpair` / `invalid_double_starred_kvpairs` at a dictionary
-    /// key (`later`: after the first pair, where a key without `:` is
-    /// `':' expected after dictionary key`).
-    fn invalid_kvpair(&mut self, s: usize, later: bool) -> Option<String> {
-        self.pos = s;
-        self.expression().ok()?;
-        if !self.eat_op(":") {
-            return later.then(|| "':' expected after dictionary key".into());
-        }
-        if self.is_op("*") {
-            self.advance();
-            if self.bitwise_or().is_ok() {
-                return Some("cannot use a starred expression in a dictionary value".into());
-            }
-            return None;
-        }
-        if self.is_op("}") || self.is_op(",") {
-            return Some("expression expected after dictionary key and ':'".into());
-        }
-        None
     }
 
     fn record_span_range(&mut self, from: usize, to: usize) {
@@ -1839,9 +1465,6 @@ impl Parser {
     }
 
     fn star_named_expression(&mut self) -> PResult<Expr> {
-        if self.is_op("*") {
-            self.mark(Start::Star);
-        }
         if self.eat_op("*") {
             let e = self.bitwise_or()?;
             return Ok(Expr::Starred(Box::new(e)));
@@ -1859,7 +1482,6 @@ impl Parser {
     }
 
     fn named_expression(&mut self) -> PResult<Expr> {
-        self.mark(Start::Named);
         if ident(self.peek()).is_some() && self.is_op_at(1, ":=") {
             self.advance();
             self.advance();
@@ -1876,15 +1498,7 @@ impl Parser {
         Ok(e)
     }
 
-    /// Record that CPython's error rules of `kind` apply at the next token.
-    fn mark(&mut self, kind: Start) {
-        if let Some(starts) = &mut self.expr_starts {
-            starts.push((self.pos, kind));
-        }
-    }
-
     fn expression(&mut self) -> PResult<Expr> {
-        self.mark(Start::Expr);
         self.enter()?;
         let r = self.expression_inner();
         self.leave();
@@ -2206,7 +1820,6 @@ impl Parser {
             if self.is_op(")") {
                 break;
             }
-            self.mark(Start::Arg);
             if self.eat_op("**") {
                 let v = self.expression()?;
                 kws.push(Keyword {
@@ -2275,7 +1888,6 @@ impl Parser {
             }
             self.advance();
             // `invalid_for_target: 'for' star_expressions`.
-            self.mark(Start::Expr);
             let target = self.star_targets()?;
             self.expect_kw("in")?;
             // `iter` is a disjunction (no ternary, no lambda, no walrus).
@@ -2442,7 +2054,6 @@ impl Parser {
         if self.is_op("**") {
             return self.dict_rest(None);
         }
-        self.mark(Start::DictKey(false));
         let first = self.star_named_expression()?;
         if self.is_op(":") && !matches!(first, Expr::Starred(_)) {
             self.advance();
@@ -2476,11 +2087,10 @@ impl Parser {
 
     fn dict_rest(&mut self, first: Option<(Expr, Expr)>) -> PResult<Expr> {
         let mut items: Vec<(Option<Expr>, Expr)> = Vec::new();
-        let had_first = first.is_some();
+        let mut need_comma = first.is_some();
         if let Some((k, v)) = first {
             items.push((Some(k), v));
         }
-        let mut need_comma = had_first;
         loop {
             if need_comma {
                 if !self.eat_op(",") {
@@ -2495,7 +2105,6 @@ impl Parser {
                 let v = self.bitwise_or()?;
                 items.push((None, v));
             } else {
-                self.mark(Start::DictKey(had_first || !items.is_empty()));
                 let k = self.expression()?;
                 self.expect_op(":")?;
                 let v = self.expression()?;

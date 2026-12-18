@@ -1,0 +1,5 @@
+{
+  "exit_code": 1,
+  "class": "UnicodeDecodeError",
+  "message": "'unicodeescape' codec can't decode bytes in position 4-10: unknown Unicode character name"
+}

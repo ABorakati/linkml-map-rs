@@ -25,7 +25,7 @@ use indexmap::IndexMap;
 
 use self::ast::{Expr, Module, Stmt};
 use self::interp::Interp;
-pub(crate) use self::parse::{Parsed, parses_as_expression};
+pub(crate) use self::parse::Parsed;
 pub(crate) type PySrc = Py;
 use self::value::{Py, from_value, rf, to_value};
 use crate::value::Value;
@@ -42,29 +42,6 @@ pub(crate) fn compile(text: &str) -> Result<Parsed, String> {
         ));
     }
     parse::parse_module(text)
-}
-
-/// The exception `ast.parse(text, mode="exec")` raises for a text that is
-/// not Python: its class (`SyntaxError`, `IndentationError` or `TabError`),
-/// message (`exc.msg`) and line number (`exc.lineno`). `None` when the text
-/// parses.
-pub(crate) fn syntax_error(text: &str) -> Option<(&'static str, String, u32)> {
-    let (msg, line) = parse::syntax_error_message(text)?;
-    let class = if msg == "inconsistent use of tabs and spaces in indentation" {
-        "TabError"
-    } else if msg.starts_with("expected an indented block")
-        || matches!(
-            msg.as_str(),
-            "unexpected indent"
-                | "unexpected unindent"
-                | "unindent does not match any outer indentation level"
-        )
-    {
-        "IndentationError"
-    } else {
-        "SyntaxError"
-    };
-    Some((class, msg, line))
 }
 
 /// How a run failed in a way `_unrestricted_eval` does not swallow.

@@ -1,0 +1,10 @@
+class_derivations:
+  Agent:
+    populated_from: Person
+    slot_derivations:
+      id: {}
+      label:
+        expr: 'x = f''{*[1], 2}''
+
+          target = x'
+id: spec

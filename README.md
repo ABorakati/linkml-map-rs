@@ -554,3 +554,6 @@ original license.
 ## License
 
 Apache-2.0 — see [`LICENSE`](LICENSE).
+
+Parts of the crate are translations of CPython, PyYAML, DuckDB and pint, or are generated from
+them; their licences and copyright notices are in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).

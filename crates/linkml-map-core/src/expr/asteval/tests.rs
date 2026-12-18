@@ -338,6 +338,22 @@ fn formatting() {
     assert_eq!(run("target = f'{100:.3}'").unwrap(), Value::Null);
 }
 
+// PARITY: a replacement field is `star_expressions` (CPython 3.12), so a
+// starred field parses; asteval then refuses the `Starred` node. Parenthesised,
+// it is still `cannot use starred expression here`.
+#[test]
+fn starred_fstring_fields_parse() {
+    for text in [
+        "x = f'{*[1]}'\ntarget = 1",
+        "x = f'{*[1], 2}'\ntarget = 1",
+        "x = f'{\n*[1]\n}'\ntarget = 1",
+        "x = f'{1:{*[2]}}'\ntarget = 1",
+    ] {
+        assert!(compile(text).is_ok(), "{text:?}");
+    }
+    assert!(compile("x = f'{(*[1])}'").is_err());
+}
+
 #[test]
 fn numeric_semantics() {
     assert_eq!(
@@ -499,7 +515,7 @@ fn nan_identity_follows_the_object() {
     }
 }
 
-/// `syntax_error` reports what CPython 3.12's `ast.parse(text, mode="exec")`
+/// `python_syntax_error` reports what CPython 3.12's `ast.parse(text, mode="exec")`
 /// raises: class, `msg` and `lineno` (expected values from running it).
 /// A source and the class, message and line its `SyntaxError` has (`None`: it parses).
 type SyntaxCase<'a> = (&'a str, Option<(&'a str, &'a str, u32)>);
@@ -799,8 +815,9 @@ fn syntax_error_matches_cpython() {
         ("x = 1\nif x:\n    pass", None),
     ];
     for (text, want) in cases {
-        let got = syntax_error(text);
-        let got = got.as_ref().map(|(c, m, l)| (*c, m.as_str(), *l));
-        assert_eq!(got, *want, "{text:?}");
+        let got = crate::expr::python_syntax_error(text);
+        let got = got.as_ref().map(|e| (e.class, e.msg.as_str(), e.lineno));
+        let want = want.map(|(c, m, l)| (c, m, Some(l)));
+        assert_eq!(got, want, "{text:?}");
     }
 }

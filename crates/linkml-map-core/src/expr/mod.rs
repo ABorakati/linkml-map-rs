@@ -14,6 +14,7 @@ pub mod gate;
 pub mod lexer;
 mod numeric;
 pub mod parser;
+mod pegen;
 mod pyformat;
 mod pymethods;
 pub(crate) mod pystr;
@@ -33,29 +34,40 @@ mod syntax;
 
 pub(crate) use builtins::py_order;
 
-/// The `SyntaxError` (or `IndentationError` / `TabError`) that
-/// `ast.parse(text, mode="exec")` raises.
+/// The exception `ast.parse(text, mode="exec")` raises for a text that is
+/// not Python: a `SyntaxError` (or its `IndentationError` / `TabError`
+/// subclass), or, for the few texts CPython's parser cannot build a tree
+/// for, a `MemoryError` (nesting too deep), `ValueError` or
+/// `UnicodeDecodeError`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PySyntaxError {
     /// The exception class name.
     pub class: &'static str,
-    /// `exc.msg`: what a traceback's last line shows after the class.
+    /// `exc.msg` (`str(exc)` for the classes other than `SyntaxError`'s).
     pub msg: String,
-    /// `exc.lineno`.
-    pub lineno: u32,
+    /// `exc.lineno`; `None` when the exception has no location.
+    pub lineno: Option<u32>,
 }
 
 impl PySyntaxError {
-    /// `str(exc)`: the message and where, `msg (<unknown>, line N)`.
+    /// `str(exc)`: the message and where, `msg (<unknown>, line N)`, or the
+    /// bare message when there is no location.
     pub fn str(&self) -> String {
-        format!("{} (<unknown>, line {})", self.msg, self.lineno)
+        match self.lineno {
+            Some(line) => format!("{} (<unknown>, line {line})", self.msg),
+            None => self.msg.clone(),
+        }
     }
 }
 
 /// `ast.parse(text, mode="exec")`'s exception for a text that is not Python;
 /// `None` when it parses.
 pub fn python_syntax_error(text: &str) -> Option<PySyntaxError> {
-    asteval::syntax_error(text).map(|(class, msg, lineno)| PySyntaxError { class, msg, lineno })
+    pegen::parse_error(text).map(|e| PySyntaxError {
+        class: e.kind.class(),
+        msg: e.msg,
+        lineno: e.lineno.map(|l| u32::try_from(l).unwrap_or(0)),
+    })
 }
 pub use error::{ExprError, ExprResult};
 pub use eval::{

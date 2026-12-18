@@ -1,0 +1,5 @@
+{
+  "exit_code": 1,
+  "class": "SyntaxError",
+  "message": "f-string: single '}' is not allowed (<unknown>, line 1)"
+}

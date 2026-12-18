@@ -1,0 +1,5 @@
+{
+  "exit_code": 1,
+  "class": "MemoryError",
+  "message": "Parser stack overflowed - Python source too complex to parse"
+}
