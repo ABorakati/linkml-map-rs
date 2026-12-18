@@ -54,7 +54,7 @@ use tokio::{
     task::JoinHandle,
 };
 
-use crate::{CompiledPlan, DataLoader, join_order::JoinEngine, join_rows};
+use crate::{CompiledPlan, DataLoader, duckdb_csv, join_order::JoinEngine, join_rows};
 
 // ── Steps ─────────────────────────────────────────────────────────────────────
 
@@ -393,6 +393,15 @@ async fn lookup_index_for(
     let joins = collect_all_joins(&plan.blocks[block].class_derivation)?;
     // Whether upstream runs this block's joins in the set-based engine (see `join_rows`).
     let engine = matches!(seg.format, Format::Csv | Format::Tsv | Format::Json);
+    // PARITY: join_engine.py `_build_join_sql` binds a `DESCRIBE` over the primary table and
+    // each joined one (`_readable_columns`, L174) before its query reads any of them, so a file
+    // DuckDB cannot sniff fails the block first, quoting the `DESCRIBE`.
+    let engine_block = JoinEngine::for_segment_with(plan, Some(loader), seg, |table| {
+        joins.contains_key(table) && loader.find(table).is_some()
+    });
+    if let Some(engine_block) = &engine_block {
+        engine_block.describe_tables(loader, seg).await?;
+    }
     if let Some((key, engine_key, index)) = cache
         && *key == joins
         && *engine_key == engine
@@ -419,7 +428,16 @@ async fn lookup_index_for(
         // says about the column (`"007"` reads as 7); the key itself is matched as
         // text. A JSON table keeps the types the loader gives it.
         if matches!(fmt, Format::Csv | Format::Tsv) {
-            let rows = linkml_map_io::loaders::load_all_duckdb(&file, fmt)
+            // PARITY: DuckDB's `read_csv_auto` (lookup_index.py L141-145) sniffs the table's
+            // quote, escape, comment and header (see `duckdb_csv`), in the join engine's query
+            // or in `LookupIndex.register_table`'s `CREATE OR REPLACE TABLE` (L206-209).
+            let statement = if engine_block.is_some() {
+                duckdb_csv::Statement::Describe
+            } else {
+                duckdb_csv::Statement::CreateTable(table)
+            };
+            let path = duckdb_csv::upstream_path(loader, &file);
+            let rows = duckdb_csv::load_table(&file, fmt, &path, &statement)
                 .await
                 .with_context(|| {
                     format!("loading joined table {table:?} from {}", file.display())

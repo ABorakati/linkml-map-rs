@@ -26,6 +26,7 @@
 
 mod data_loader;
 mod driver;
+mod duckdb_csv;
 mod join_order;
 mod join_rows;
 pub mod spec_merge;

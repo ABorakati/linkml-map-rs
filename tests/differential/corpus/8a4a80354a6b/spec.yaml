@@ -1,0 +1,15 @@
+id: https://example.org/spec
+title: join csv sniffing
+class_derivations:
+  Record:
+    populated_from: Order
+    joins:
+      Person:
+        source_key: person_ref
+        lookup_key: id
+    slot_derivations:
+      id: null
+      out_a:
+        populated_from: name
+      who:
+        expr: '{Person.name}'

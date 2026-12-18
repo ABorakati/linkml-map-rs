@@ -31,7 +31,7 @@
 //! only a single primary row cannot be reordered); files over a few tens of
 //! megabytes, which DuckDB reads in more than one buffer.
 
-use std::{collections::VecDeque, sync::Arc};
+use std::{collections::VecDeque, path::PathBuf, sync::Arc};
 
 use anyhow::Result;
 use futures::{StreamExt, stream::BoxStream};
@@ -42,7 +42,7 @@ use linkml_map_core::{
 };
 use linkml_map_io::{Format, load_all_with_numeric_hints};
 
-use crate::{CompiledPlan, DataLoader, driver::RowSegment, join_rows};
+use crate::{CompiledPlan, DataLoader, driver::RowSegment, duckdb_csv, join_rows};
 
 /// `STANDARD_VECTOR_SIZE`: the rows of a chunk the CSV and JSON readers emit.
 const VECTOR_SIZE: usize = 2048;
@@ -257,6 +257,9 @@ struct EngineJoin {
     /// The table in the [`LookupIndex`].
     table: String,
     source_key: String,
+    /// The table's file and format.
+    file: PathBuf,
+    format: Format,
 }
 
 /// A block for which upstream uses the set-based join engine.
@@ -265,6 +268,8 @@ pub(crate) struct JoinEngine {
     joins: Vec<EngineJoin>,
     /// The format of the primary table.
     format: Format,
+    /// The primary table's path as upstream hands it to DuckDB (`_table_path`).
+    primary_path: String,
 }
 
 /// `join_engine._collect_joins`: this derivation's joins and its nested ones'.
@@ -317,7 +322,19 @@ impl JoinEngine {
         seg: &RowSegment,
         lookup: Option<&Arc<LookupIndex>>,
     ) -> Option<Self> {
-        let (block, loader, lookup) = (seg.block?, loader?, lookup?);
+        let lookup = lookup?;
+        Self::for_segment_with(plan, loader, seg, |table| lookup.is_registered(table))
+    }
+
+    /// [`Self::for_segment`] before the [`LookupIndex`] exists: `registered` says which tables it
+    /// will hold.
+    pub(crate) fn for_segment_with(
+        plan: &CompiledPlan,
+        loader: Option<&DataLoader>,
+        seg: &RowSegment,
+        registered: impl Fn(&str) -> bool,
+    ) -> Option<Self> {
+        let (block, loader) = (seg.block?, loader?);
         let primary = seg.table.as_deref()?;
         if !duckdb_readable(seg.format) {
             return None;
@@ -341,7 +358,8 @@ impl JoinEngine {
             // PARITY: the join name is the table (see `driver::collect_all_joins`).
             let table = *name;
             let file = loader.find(table)?;
-            if !duckdb_readable(Format::from_path(&file).ok()?) || !lookup.is_registered(table) {
+            let format = Format::from_path(&file).ok()?;
+            if !duckdb_readable(format) || !registered(table) {
                 return None;
             }
             // PARITY: `source_key = join.source_key or join.join_on` (likewise the
@@ -354,14 +372,44 @@ impl JoinEngine {
             joins.push(EngineJoin {
                 table: table.to_owned(),
                 source_key: source_key.to_owned(),
+                file,
+                format,
             });
         }
         let mut available: Vec<&str> = vec![primary];
         available.extend(found.iter().map(|(name, _)| *name));
-        refs_engine_safe(cd, &available).then_some(Self {
+        refs_engine_safe(cd, &available).then(|| Self {
             joins,
             format: seg.format,
+            primary_path: duckdb_csv::upstream_path(loader, &seg.file),
         })
+    }
+
+    /// `_build_join_sql`'s probes before the query runs: `_readable_columns` binds a `DESCRIBE` over
+    /// the primary table and then over each joined one, so DuckDB sniffs a CSV or TSV file there
+    /// first and a file it cannot sniff fails the block before any is read.
+    ///
+    /// # Errors
+    /// The `InvalidInputException` of the first file DuckDB cannot sniff.
+    pub(crate) async fn describe_tables(
+        &self,
+        loader: &DataLoader,
+        seg: &RowSegment,
+    ) -> Result<()> {
+        let primary = (seg.file.as_path(), self.format, self.primary_path.clone());
+        let joins = self.joins.iter().map(|j| {
+            (
+                j.file.as_path(),
+                j.format,
+                duckdb_csv::upstream_path(loader, &j.file),
+            )
+        });
+        for (file, format, path) in std::iter::once(primary).chain(joins) {
+            if matches!(format, Format::Csv | Format::Tsv) {
+                duckdb_csv::describe(file, format, &path, &duckdb_csv::Statement::Describe).await?;
+            }
+        }
+        Ok(())
     }
 
     /// The primary rows as upstream's engine reads them (see [`crate::join_rows`]). A
@@ -377,8 +425,18 @@ impl JoinEngine {
             let rows = join_rows::json_rows(rows)?;
             return Ok(futures::stream::iter(rows.into_iter().map(Ok)).boxed());
         }
-        // PARITY: DuckDB's `read_csv_auto` keeps a field's leading spaces and drops a byte-order mark
-        linkml_map_io::loaders::load_stream_duckdb(&seg.file, seg.format).await
+        // PARITY: join_engine.py L206 reads the primary table with DuckDB's `read_csv_auto`
+        // (`lookup_index._duckdb_read_expr`), which sniffs its own dialect and header (see
+        // `duckdb_csv`). The whole file is read first, so an error in it comes before any row
+        // (upstream streams a long table: see "Not modelled" in `duckdb_csv`).
+        let rows = duckdb_csv::load_table(
+            &seg.file,
+            seg.format,
+            &self.primary_path,
+            &duckdb_csv::Statement::Describe,
+        )
+        .await?;
+        Ok(futures::stream::iter(rows.into_iter().map(Ok)).boxed())
     }
 
     /// Whether `row` has a match in each join (a null or absent key has none).

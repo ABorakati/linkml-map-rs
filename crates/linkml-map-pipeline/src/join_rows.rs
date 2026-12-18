@@ -29,7 +29,7 @@
 //! from them beyond the common cases (an error in both).
 
 mod casts;
-mod duckdb_text;
+pub(crate) mod duckdb_text;
 
 use std::sync::OnceLock;
 

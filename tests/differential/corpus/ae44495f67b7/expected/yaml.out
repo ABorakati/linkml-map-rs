@@ -1,0 +1,10 @@
+id: o1
+out_a: first
+who: '"A ""B"" C"'
+---
+id: o2
+out_a: second
+who: '"x\"y"'
+---
+id: o3
+out_a: third

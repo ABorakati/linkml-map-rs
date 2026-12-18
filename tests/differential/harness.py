@@ -214,7 +214,8 @@ _WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]{2,}")
 _STOP = {"error", "the", "for", "not", "with", "and", "row", "class", "slot", "from", "derivation", "value", "got"}
 
 
-_PY_CLASS = re.compile(r"^(?:[A-Za-z_]\w*\.)*([A-Z]\w*(?:Error|Exception|Warning|Exit|Interrupt)): ")
+# (a bare ``Error`` too: DuckDB raises ``_duckdb.Error`` itself for some CSV reader failures)
+_PY_CLASS = re.compile(r"^(?:[A-Za-z_]\w*\.)*((?:[A-Z]\w*)?(?:Error|Exception|Warning|Exit|Interrupt)): ")
 
 
 def rust_py_message(up: Run, rs: Run) -> str:

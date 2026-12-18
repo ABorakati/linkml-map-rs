@@ -127,8 +127,11 @@ impl LookupIndex {
         let mut index: RowsByKey = HashMap::new();
         let mut parsed: RowsByKey = HashMap::new();
         for row in rows {
+            // PARITY: lookup_index.py `lookup_row` and the join engine's `LEFT JOIN ... ON`
+            // compare keys in SQL, where a `NULL` key (an empty CSV cell) matches nothing.
             if let Value::Map(m) = row
                 && let Some(key_val) = m.get(key_column)
+                && !matches!(key_val, Value::Null)
             {
                 let key_str = value_to_key(key_val);
                 let stored: IndexMap<String, Value> =
@@ -195,3 +198,28 @@ const _: () = {
 /// Wrapping in `Arc` lets a single built index be shared across parallel
 /// workers without cloning.
 pub type LookupIndexRef = Arc<LookupIndex>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `WHERE key = ?` never matches a `NULL` key, not even with the empty string.
+    #[test]
+    fn a_null_key_never_matches() {
+        let mut index = LookupIndex::new();
+        let row = |key: Value| {
+            Value::Map(IndexMap::from([
+                ("id".to_owned(), key),
+                ("name".to_owned(), Value::Str("x".into())),
+            ]))
+        };
+        index.register_table(
+            "t",
+            &[row(Value::Null), row(Value::Str(String::new()))],
+            "id",
+        );
+        assert_eq!(index.lookup_rows("t", "").len(), 1);
+        index.register_table("u", &[row(Value::Null)], "id");
+        assert!(index.lookup_row("u", "").is_none());
+    }
+}

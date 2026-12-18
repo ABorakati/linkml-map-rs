@@ -1,0 +1,5 @@
+{
+  "exit_code": 1,
+  "class": "Error",
+  "message": "CSV Error on Line: 2\n The parallel scanner does not support null_padding in conjunction with quoted new lines. Please disable the parallel csv reader with parallel=false\n  file = /tmp/dfz-case/data/Person.csv\n  delimiter = , (Set By User)\n  quote = \" (Auto-Detected)\n  escape = (empty) (Auto-Detected)\n  new_line = \\n (Auto-Detected)\n  header = true (Auto-Detected)\n  skip_rows = 0 (Auto-Detected)\n  comment = (empty) (Auto-Detected)\n  strict_mode = true (Auto-Detected)\n  date_format =  (Auto-Detected)\n  timestamp_format =  (Auto-Detected)\n  null_padding = 1\n  sample_size = 20480\n  ignore_errors = false\n  all_varchar = 1\n"
+}

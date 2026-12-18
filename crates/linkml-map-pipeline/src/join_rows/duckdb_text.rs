@@ -15,21 +15,21 @@
 //! Strings are handled as bytes, as DuckDB does; a read past the end yields NUL, as it does in C++.
 
 /// `Interval::MICROS_PER_DAY`.
-const MICROS_PER_DAY: i64 = 86_400_000_000;
+pub(crate) const MICROS_PER_DAY: i64 = 86_400_000_000;
 
-fn is_space(b: u8) -> bool {
+pub(crate) fn is_space(b: u8) -> bool {
     matches!(b, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r')
 }
 
-fn is_digit(b: u8) -> bool {
+pub(crate) fn is_digit(b: u8) -> bool {
     b.is_ascii_digit()
 }
 
 /// A byte string that reads as NUL past its end (a C string).
-struct CStr<'a>(&'a [u8]);
+pub(crate) struct CStr<'a>(pub(crate) &'a [u8]);
 
 impl CStr<'_> {
-    fn at(&self, pos: usize) -> u8 {
+    pub(crate) fn at(&self, pos: usize) -> u8 {
         self.0.get(pos).copied().unwrap_or(0)
     }
 }
@@ -42,7 +42,7 @@ fn is_leap_year(year: i32) -> bool {
 }
 
 /// `Date::IsValid` for the years a four-digit `%Y` can produce.
-fn date_is_valid(year: i32, month: i32, day: i32) -> bool {
+pub(crate) fn date_is_valid(year: i32, month: i32, day: i32) -> bool {
     if !(1..=12).contains(&month) || day < 1 {
         return false;
     }
@@ -56,7 +56,7 @@ fn date_is_valid(year: i32, month: i32, day: i32) -> bool {
 }
 
 /// Days since 1970-01-01 of a proleptic Gregorian date (astronomical year numbering, as DuckDB's).
-fn days_from_civil(year: i32, month: i32, day: i32) -> i64 {
+pub(crate) fn days_from_civil(year: i32, month: i32, day: i32) -> i64 {
     let y = i64::from(year) - i64::from(month <= 2);
     let era = y.div_euclid(400);
     let yoe = y.rem_euclid(400);
@@ -163,7 +163,7 @@ impl Spec {
 }
 
 /// A compiled `StrpTimeFormat`: `literals[i]` precedes `specs[i]`, the last literal follows the last spec.
-pub(super) struct StrpTimeFormat {
+pub(crate) struct StrpTimeFormat {
     literals: Vec<Vec<u8>>,
     specs: Vec<Spec>,
 }
@@ -176,7 +176,7 @@ struct ParseResult {
 
 impl StrpTimeFormat {
     /// `StrTimeFormat::ParseFormatSpecifier` for the specifiers the templates use.
-    fn new(format: &str) -> Self {
+    pub(crate) fn new(format: &str) -> Self {
         let mut literals = vec![Vec::new()];
         let mut specs = Vec::new();
         let mut bytes = format.bytes();
@@ -205,8 +205,14 @@ impl StrpTimeFormat {
     }
 
     /// `StrpTimeFormat::Parse` (non-strict).
-    #[allow(clippy::too_many_lines)] // one arm per specifier, as upstream
     fn parse(&self, input: &[u8]) -> Option<ParseResult> {
+        self.parse_with(input, false)
+    }
+
+    /// `StrpTimeFormat::Parse`; `strict` (the CSV sniffer's format detection) wants two digits or more of a
+    /// year.
+    #[allow(clippy::too_many_lines)] // one arm per specifier, as upstream
+    fn parse_with(&self, input: &[u8], strict: bool) -> Option<ParseResult> {
         let mut data = [1900, 1, 1, 0, 0, 0, 0, 0];
         // skip leading spaces
         let lead = input.iter().take_while(|b| is_space(**b)).count();
@@ -291,6 +297,7 @@ impl StrpTimeFormat {
                         }
                         data[1] = small;
                     }
+                    Spec::YearShort | Spec::Year if strict && digits < 2 => return None,
                     Spec::YearShort => {
                         // Python's pivot: 69 and above is 19xx
                         data[0] = if number >= 69 {
@@ -374,13 +381,18 @@ impl StrpTimeFormat {
         Some(ParseResult { data })
     }
 
+    /// Whether `StrpTimeFormat::Parse` with `strict = true` accepts `input`.
+    pub(crate) fn parses_strictly(&self, input: &[u8]) -> bool {
+        self.parse_with(input, true).is_some()
+    }
+
     /// `StrpTimeFormat::TryParseDate`: days since the epoch.
-    pub(super) fn try_parse_date(&self, input: &[u8]) -> Option<i64> {
+    pub(crate) fn try_parse_date(&self, input: &[u8]) -> Option<i64> {
         self.parse(input)?.try_to_date()
     }
 
     /// `StrpTimeFormat::TryParseTimestamp`: microseconds since the epoch.
-    pub(super) fn try_parse_timestamp(&self, input: &[u8]) -> Option<i64> {
+    pub(crate) fn try_parse_timestamp(&self, input: &[u8]) -> Option<i64> {
         self.parse(input)?.try_to_timestamp()
     }
 }
@@ -406,7 +418,7 @@ impl ParseResult {
 
 /// `Date::TryConvertDateSpecial`: `special` matched case-insensitively from the start of `buf`; the end
 /// position when it matches (in full, or as the abbreviation when the string ends there).
-fn try_convert_date_special(buf: &[u8], special: &str, abbr: usize) -> Option<usize> {
+pub(crate) fn try_convert_date_special(buf: &[u8], special: &str, abbr: usize) -> Option<usize> {
     let special = special.as_bytes();
     let mut p = 0;
     while p < buf.len() && p < special.len() {
@@ -419,7 +431,11 @@ fn try_convert_date_special(buf: &[u8], special: &str, abbr: usize) -> Option<us
 }
 
 /// `Timestamp::TryParseUTCOffset`: `±HH[[:]MM[:SS]]`; the parts carry the sign.
-fn try_parse_utc_offset(text: &CStr<'_>, pos: &mut usize, len: usize) -> Option<(i32, i32, i32)> {
+pub(crate) fn try_parse_utc_offset(
+    text: &CStr<'_>,
+    pos: &mut usize,
+    len: usize,
+) -> Option<(i32, i32, i32)> {
     let mut cur = *pos;
     if cur + 3 > len {
         return None;
@@ -498,7 +514,7 @@ pub(super) fn timestamp_formats() -> Vec<StrpTimeFormat> {
 // ─── TIME and UUID ───────────────────────────────────────────────────────────
 
 /// `Date::ParseDoubleDigit`.
-fn parse_double_digit(buf: &CStr<'_>, len: usize, pos: &mut usize) -> Option<i32> {
+pub(crate) fn parse_double_digit(buf: &CStr<'_>, len: usize, pos: &mut usize) -> Option<i32> {
     if *pos < len && is_digit(buf.at(*pos)) {
         let mut result = i32::from(buf.at(*pos) - b'0');
         *pos += 1;
@@ -514,7 +530,7 @@ fn parse_double_digit(buf: &CStr<'_>, len: usize, pos: &mut usize) -> Option<i32
 /// `Time::TryConvertInternal`: the time of day in microseconds (hours may exceed 24: intervals) and the
 /// position after it.  Non-strict, a missing minute or second reads as zero and the rest of the string is
 /// left alone.
-fn try_convert_internal(input: &[u8], strict: bool) -> Option<(i64, usize)> {
+pub(crate) fn try_convert_internal(input: &[u8], strict: bool) -> Option<(i64, usize)> {
     let buf = CStr(input);
     let len = input.len();
     let mut pos = 0;
@@ -601,7 +617,7 @@ fn try_convert_internal(input: &[u8], strict: bool) -> Option<(i64, usize)> {
 
 /// `Time::TryConvertTime` with `strict = true`: microseconds since midnight.  This is the `TIME` candidate of
 /// type detection.
-pub(super) fn try_convert_time(input: &[u8]) -> Option<i64> {
+pub(crate) fn try_convert_time(input: &[u8]) -> Option<i64> {
     let (micros, _) = try_convert_internal(input, true)?;
     (micros <= MICROS_PER_DAY).then_some(micros)
 }
